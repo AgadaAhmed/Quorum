@@ -36,9 +36,11 @@ import { useToast } from '../components/Toast';
 import { Fonts, FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../lib/theme';
 import { useTheme, useThemedStyles } from '../lib/ThemeContext';
 import { Ionicons } from '@expo/vector-icons';
+import { Image as ExpoImage } from 'expo-image';
 import ConfettiParticles, { ConfettiRef } from '../components/ConfettiParticles';
 import { useCelebration } from '../hooks/useCelebration';
 import { sendFriendRequest as sendFriendRequestData } from '../lib/friendActions';
+import { resolveAvatarSource } from '../lib/profileCustomization';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 type UserResult = {
@@ -48,6 +50,9 @@ type UserResult = {
   city?: string;
   country?: string;
   lastActive?: Timestamp | string | null;
+  avatarUrl?: string;
+  avatarGifUrl?: string;
+  avatarStillUrl?: string;
 };
 type FriendRequest = { fromId: string; fromName: string };
 type Tab = 'friends' | 'search' | 'requests';
@@ -79,18 +84,39 @@ const Avatar = React.memo(function Avatar({
   online,
   tint,
   tintBg,
+  uploadUrl,
+  gifUrl,
+  stillUrl,
 }: {
   name?: string;
   online?: boolean;
   tint?: string;
   tintBg?: string;
+  uploadUrl?: string;
+  gifUrl?: string;
+  stillUrl?: string;
 }) {
   const styles = useThemedStyles(makeStyles);
+  // Show the person's actual pfp/GIF when they have one; animate GIFs so they're
+  // visible in the list, else fall back to the tinted initials circle.
+  const src = resolveAvatarSource({ animated: true, gifUrl, stillUrl, uploadUrl });
   return (
     <View style={styles.avatarWrap}>
-      <View style={[styles.avatar, tintBg ? { backgroundColor: tintBg } : null]}>
-        <Text style={[styles.avatarText, tint ? { color: tint } : null]}>{initials(name)}</Text>
-      </View>
+      {src.kind === 'image' ? (
+        <ExpoImage
+          source={{ uri: src.uri }}
+          style={styles.avatar}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          recyclingKey={src.uri}
+          autoplay={src.animated}
+          accessibilityIgnoresInvertColors
+        />
+      ) : (
+        <View style={[styles.avatar, tintBg ? { backgroundColor: tintBg } : null]}>
+          <Text style={[styles.avatarText, tint ? { color: tint } : null]}>{initials(name)}</Text>
+        </View>
+      )}
       {online ? (
         <View style={styles.presenceRing}>
           <View style={styles.presenceDot} />
@@ -580,7 +606,12 @@ export default function SocialScreen() {
               accessibilityRole="button"
               accessibilityLabel={`View ${item.displayName || 'user'}'s profile`}
             >
-              <Avatar name={item.displayName} />
+              <Avatar
+                name={item.displayName}
+                uploadUrl={item.avatarUrl}
+                gifUrl={item.avatarGifUrl}
+                stillUrl={item.avatarStillUrl}
+              />
               <View style={styles.userInfo}>
                 <Text style={styles.userName} numberOfLines={1}>
                   {item.displayName || 'Unknown'}
@@ -682,6 +713,9 @@ export default function SocialScreen() {
               online={isUserOnline(item)}
               tint={Colors.gold}
               tintBg={Colors.gold + '44'}
+              uploadUrl={item.avatarUrl}
+              gifUrl={item.avatarGifUrl}
+              stillUrl={item.avatarStillUrl}
             />
             <View style={styles.userInfo}>
               <Text style={styles.userName} numberOfLines={1}>
@@ -715,7 +749,14 @@ export default function SocialScreen() {
         <Text style={styles.blockedSectionTitle}>Blocked Users</Text>
         {blockedProfiles.map((u) => (
           <View key={u.id} style={styles.blockedRow}>
-            <Avatar name={u.displayName} tint={Colors.textSecondary} tintBg={Colors.surfaceOverlay} />
+            <Avatar
+              name={u.displayName}
+              tint={Colors.textSecondary}
+              tintBg={Colors.surfaceOverlay}
+              uploadUrl={u.avatarUrl}
+              gifUrl={u.avatarGifUrl}
+              stillUrl={u.avatarStillUrl}
+            />
             <View style={styles.userInfo}>
               <Text style={styles.userName} numberOfLines={1}>
                 {u.displayName || 'Unknown'}

@@ -1433,6 +1433,9 @@ export default function PlanDetailScreen() {
             category={plan.category}
             seed={plan.id}
             photoRef={plan.place?.photoRef}
+            coverGifUrl={plan.coverGifUrl}
+            coverStillUrl={plan.coverStillUrl}
+            coverImageUrl={plan.coverImageUrl}
             variant="hero"
             style={styles.heroCover}
           />

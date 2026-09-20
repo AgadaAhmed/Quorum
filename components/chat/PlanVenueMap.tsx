@@ -3,9 +3,9 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Constants from 'expo-constants';
 import { Ionicons } from '@expo/vector-icons';
 import type { SharedPlace } from '../../lib/chatShares';
-import { MONO_MAP_STYLE } from '../../lib/mapStyle';
-import { FontSize, FontWeight, Spacing, type ThemePalette } from '../../lib/theme';
-import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
+import { mapStyleFor } from '../../lib/mapStyle';
+import { FontSize, FontWeight, Spacing, THEME_META, type ThemePalette } from '../../lib/theme';
+import { useTheme, useThemeControls, useThemedStyles } from '../../lib/ThemeContext';
 
 // react-native-maps is native — absent in Expo Go. Load lazily; fall back to a
 // tappable venue strip when it can't load (Expo Go, or a genuine load failure).
@@ -16,6 +16,8 @@ const isExpoGo = Constants.appOwnership === 'expo';
 export default function PlanVenueMap({ place, onPress }: { place: SharedPlace; onPress?: () => void }) {
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
+  const { name: themeName } = useThemeControls();
+  const dark = THEME_META[themeName].dark;
 
   const Maps = useMemo(() => {
     if (isExpoGo) return null;
@@ -46,7 +48,7 @@ export default function PlanVenueMap({ place, onPress }: { place: SharedPlace; o
         provider={PROVIDER_GOOGLE}
         style={StyleSheet.absoluteFill}
         pointerEvents="none"
-        customMapStyle={MONO_MAP_STYLE}
+        customMapStyle={mapStyleFor(dark)}
         initialRegion={{ latitude: place.lat, longitude: place.lng, latitudeDelta: 0.02, longitudeDelta: 0.02 }}
       >
         <Marker coordinate={{ latitude: place.lat, longitude: place.lng }} pinColor="#222222" title={place.name} />

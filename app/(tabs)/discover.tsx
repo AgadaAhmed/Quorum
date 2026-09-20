@@ -186,6 +186,9 @@ const PlanCard = React.memo(function PlanCard({
           category={item.category}
           seed={item.id}
           photoRef={item.place?.photoRef}
+          coverGifUrl={(item as any).coverGifUrl}
+          coverStillUrl={(item as any).coverStillUrl}
+          coverImageUrl={(item as any).coverImageUrl}
           variant="card"
           style={styles.cardCover}
         />

@@ -1,13 +1,13 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image as ExpoImage } from 'expo-image';
 import Constants from 'expo-constants';
 import { Ionicons } from '@expo/vector-icons';
-import PlaceCard from './PlaceCard';
 import VenueStatsLine from './VenueStatsLine';
-import type { LatLng, Place } from '../../lib/places';
-import { MONO_MAP_STYLE } from '../../lib/mapStyle';
-import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../lib/theme';
-import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
+import { placePhotoUrl, type LatLng, type Place } from '../../lib/places';
+import { mapStyleFor } from '../../lib/mapStyle';
+import { FontSize, FontWeight, Radius, Spacing, THEME_META, type ThemePalette } from '../../lib/theme';
+import { useTheme, useThemeControls, useThemedStyles } from '../../lib/ThemeContext';
 
 interface Props {
   center: LatLng;
@@ -26,7 +26,24 @@ const isExpoGo = Constants.appOwnership === 'expo';
 export default function PlacesMap({ center, places, onPickVenue, actionLabel = 'Start a plan here' }: Props) {
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
+  const { name: themeName } = useThemeControls();
+  const dark = THEME_META[themeName].dark;
   const [selected, setSelected] = useState<Place | null>(null);
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+
+  // Resolve a larger photo for the selected venue's popup.
+  useEffect(() => {
+    let cancelled = false;
+    setPhotoUrl(null);
+    if (selected?.photoRef) {
+      placePhotoUrl(selected.photoRef, 800).then((u) => {
+        if (!cancelled) setPhotoUrl(u);
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [selected?.photoRef]);
 
   const Maps = useMemo(() => {
     if (isExpoGo) return null;
@@ -64,7 +81,7 @@ export default function PlacesMap({ center, places, onPickVenue, actionLabel = '
       <MapView
         provider={PROVIDER_GOOGLE}
         style={StyleSheet.absoluteFill}
-        customMapStyle={MONO_MAP_STYLE}
+        customMapStyle={mapStyleFor(dark)}
         initialRegion={{
           latitude: center.lat,
           longitude: center.lng,
@@ -101,7 +118,34 @@ export default function PlacesMap({ center, places, onPickVenue, actionLabel = '
 
       {selected ? (
         <View style={styles.previewWrap}>
-          <PlaceCard place={selected} variant="list" onPress={onPickVenue} />
+          {photoUrl ? (
+            <ExpoImage
+              source={{ uri: photoUrl }}
+              style={styles.previewPhoto}
+              contentFit="cover"
+              cachePolicy="memory-disk"
+              recyclingKey={photoUrl}
+              transition={150}
+              accessibilityIgnoresInvertColors
+            />
+          ) : (
+            <View style={[styles.previewPhoto, styles.previewPhotoPlaceholder]}>
+              <Ionicons name="image-outline" size={28} color={Colors.textMuted} />
+            </View>
+          )}
+          <Text style={styles.previewName} numberOfLines={1}>{selected.name}</Text>
+          {selected.category || typeof selected.rating === 'number' ? (
+            <Text style={styles.previewMeta} numberOfLines={1}>
+              {[
+                selected.category || null,
+                typeof selected.rating === 'number'
+                  ? `★ ${selected.rating.toFixed(1)}${selected.userRatingCount ? ` (${selected.userRatingCount})` : ''}`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join('  ·  ')}
+            </Text>
+          ) : null}
           <VenueStatsLine placeId={selected.placeId} />
           <TouchableOpacity
             style={styles.startBtn}
@@ -144,12 +188,34 @@ const makeStyles = (Colors: ThemePalette) =>
       borderColor: Colors.border,
       padding: Spacing.sm,
     },
+    previewPhoto: {
+      width: '100%',
+      height: 150,
+      borderRadius: Radius.md,
+      marginBottom: Spacing.xs,
+    },
+    previewPhotoPlaceholder: {
+      backgroundColor: Colors.surfaceOverlay,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    previewName: {
+      fontSize: FontSize.md,
+      fontWeight: FontWeight.bold,
+      color: Colors.text,
+    },
+    previewMeta: {
+      fontSize: FontSize.xs,
+      color: Colors.textMuted,
+      marginTop: 2,
+    },
     startBtn: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
       gap: Spacing.xs,
       minHeight: 44,
+      marginTop: Spacing.xs,
       borderRadius: Radius.md,
       backgroundColor: Colors.primary,
     },

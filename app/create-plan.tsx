@@ -13,10 +13,14 @@ import {
 import DateTimePicker from '@react-native-community/datetimepicker';
 import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
+import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { onAuthStateChanged } from 'firebase/auth';
 import { addDoc, collection, doc, getDoc, setDoc, serverTimestamp, updateDoc } from 'firebase/firestore';
-import { auth, db } from '../lib/firebase';
+import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { auth, db, storage } from '../lib/firebase';
+import GifPicker from '../components/GifPicker';
+import type { GifResult } from '../lib/gifProvider';
 import { moderatePlanText } from '../lib/scamDetection';
 import { titleForTime } from '../lib/places';
 import { useCelebration } from '../hooks/useCelebration';
@@ -93,6 +97,35 @@ export default function CreatePlanScreen() {
   const [friends, setFriends] = useState<Friend[]>([]);
   const [selectedFriends, setSelectedFriends] = useState<string[]>([]);
   const [showInviteModal, setShowInviteModal] = useState(false);
+  // Optional custom title card: a picked GIF or an uploaded photo (uploaded at
+  // create time). Overrides the auto venue photo / generated banner.
+  const [coverGif, setCoverGif] = useState<{ gifUrl: string; stillUrl: string } | null>(null);
+  const [coverImageUri, setCoverImageUri] = useState<string | null>(null);
+  const [showCoverGifPicker, setShowCoverGifPicker] = useState(false);
+
+  // A GIF and an uploaded photo are mutually exclusive — picking one clears the other.
+  const handleCoverGif = useCallback((gif: GifResult) => {
+    setShowCoverGifPicker(false);
+    setCoverGif({ gifUrl: gif.gifUrl, stillUrl: gif.stillUrl });
+    setCoverImageUri(null);
+  }, []);
+
+  const handleCoverPhoto = useCallback(async () => {
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.7,
+      allowsEditing: true,
+      aspect: [16, 9],
+    });
+    if (result.canceled || !result.assets[0]) return;
+    setCoverImageUri(result.assets[0].uri);
+    setCoverGif(null);
+  }, []);
+
+  const clearCover = useCallback(() => {
+    setCoverGif(null);
+    setCoverImageUri(null);
+  }, []);
 
   const [uid, setUid] = useState(auth.currentUser?.uid || '');
 
@@ -243,6 +276,21 @@ export default function CreatePlanScreen() {
     try {
       const planRef = doc(collection(db, 'plans'));
 
+      // Upload a custom cover photo (if one was chosen) to Storage under the new
+      // plan's id. Non-fatal: a failed upload still creates the plan (no cover).
+      let coverImageUrl: string | null = null;
+      if (coverImageUri) {
+        try {
+          const resp = await fetch(coverImageUri);
+          const blob = await resp.blob();
+          const coverRef = ref(storage, `plan-covers/${planRef.id}.jpg`);
+          await uploadBytes(coverRef, blob);
+          coverImageUrl = await getDownloadURL(coverRef);
+        } catch {
+          coverImageUrl = null;
+        }
+      }
+
       // Geocode location to lat/lng so Discover can show distance. A seeded
       // venue already has coordinates from Places, so skip the geocode call.
       let lat: number | null = null;
@@ -318,6 +366,9 @@ export default function CreatePlanScreen() {
               featured: false,
             }
           : null,
+        coverGifUrl: coverGif?.gifUrl ?? null,
+        coverStillUrl: coverGif?.stillUrl ?? null,
+        coverImageUrl,
       });
       if (fromRoomId) {
         // Drop a plan link into the DM this quorum was started from.
@@ -456,6 +507,64 @@ export default function CreatePlanScreen() {
               </View>
             </View>
           ) : null}
+
+          {/* Title card — pick a GIF or upload a photo. Venue plans already use
+              the venue photo, so this is offered for non-venue plans. */}
+          {!seededPlace && (
+            <View style={styles.coverSection}>
+              <Text style={styles.coverLabel}>Title card (optional)</Text>
+              {coverGif || coverImageUri ? (
+                <PlanCover
+                  category={category}
+                  seed="cover"
+                  coverGifUrl={coverGif?.gifUrl}
+                  coverStillUrl={coverGif?.stillUrl}
+                  coverImageUrl={coverImageUri}
+                  variant="hero"
+                  style={styles.coverPreview}
+                />
+              ) : (
+                <View style={[styles.coverPreview, styles.coverPlaceholder]}>
+                  <Ionicons name="image-outline" size={26} color={Colors.textMuted} />
+                  <Text style={styles.coverPlaceholderText}>Add a GIF or photo</Text>
+                </View>
+              )}
+              <View style={styles.coverBtnRow}>
+                <TouchableOpacity
+                  style={styles.coverBtn}
+                  onPress={() => setShowCoverGifPicker(true)}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityLabel="Pick a GIF title card"
+                >
+                  <Ionicons name="sparkles-outline" size={15} color={Colors.text} />
+                  <Text style={styles.coverBtnText}>GIF</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.coverBtn}
+                  onPress={handleCoverPhoto}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityLabel="Upload a photo title card"
+                >
+                  <Ionicons name="image-outline" size={15} color={Colors.text} />
+                  <Text style={styles.coverBtnText}>Photo</Text>
+                </TouchableOpacity>
+                {coverGif || coverImageUri ? (
+                  <TouchableOpacity
+                    style={styles.coverBtn}
+                    onPress={clearCover}
+                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel="Remove title card"
+                  >
+                    <Ionicons name="close" size={15} color={Colors.text} />
+                    <Text style={styles.coverBtnText}>Remove</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            </View>
+          )}
 
           {templates.length > 0 && (
             <TouchableOpacity
@@ -1026,6 +1135,12 @@ export default function CreatePlanScreen() {
         </PickerModal>
       )}
 
+      <GifPicker
+        visible={showCoverGifPicker}
+        onSelect={handleCoverGif}
+        onClose={() => setShowCoverGifPicker(false)}
+      />
+
       <ConfettiParticles ref={confettiRef} />
     </ScreenWrapper>
   );
@@ -1145,6 +1260,41 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   },
   venueBannerName: { color: '#ffffff', fontSize: FontSize.md, fontWeight: FontWeight.heavy },
   venueBannerAddress: { color: 'rgba(255,255,255,0.8)', fontSize: FontSize.xs, marginTop: 1 },
+  coverSection: { marginBottom: Spacing.sm },
+  coverLabel: {
+    color: Colors.textSecondary,
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.bold,
+    marginBottom: Spacing.xs,
+  },
+  coverPreview: {
+    width: '100%',
+    height: 160,
+    borderRadius: Radius.md,
+  },
+  coverPlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: Colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderStyle: 'dashed',
+  },
+  coverPlaceholderText: { color: Colors.textMuted, fontSize: FontSize.sm },
+  coverBtnRow: { flexDirection: 'row', gap: Spacing.xs, marginTop: Spacing.xs },
+  coverBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surfaceRaised,
+  },
+  coverBtnText: { color: Colors.text, fontSize: FontSize.sm, fontWeight: FontWeight.semibold },
   priceRow: {
     flexDirection: 'row',
     alignItems: 'center',

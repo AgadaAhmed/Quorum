@@ -24,8 +24,10 @@ function buildUrl(path: string, params: Record<string, string>): string {
 function pickMedia(item: any): { url: string; still: string; w: number; h: number } | null {
   const container = item?.file ?? item?.files ?? {};
   if (!container || typeof container !== 'object') return null;
-  // Prefer common mid sizes first, then any remaining.
-  const preferred = ['md', 'sm', 'hd', 'lg', 'original', 'xs'];
+  // Prefer the LARGEST sizes first so pfps/banners aren't pixelated when shown
+  // big; fall back down to the smaller ones. (Images are cached client-side, so
+  // the extra bytes are paid once.)
+  const preferred = ['hd', 'lg', 'original', 'md', 'sm', 'xs'];
   const keys = [...preferred.filter((k) => container[k]), ...Object.keys(container).filter((k) => !preferred.includes(k))];
   for (const k of keys) {
     const fmt = container[k];

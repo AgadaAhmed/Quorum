@@ -167,6 +167,9 @@ const SwipeablePlanCard = React.memo(function SwipeablePlanCard({
             category={item.category}
             seed={item.id}
             photoRef={(item as any).place?.photoRef}
+            coverGifUrl={(item as any).coverGifUrl}
+            coverStillUrl={(item as any).coverStillUrl}
+            coverImageUrl={(item as any).coverImageUrl}
             variant="card"
             style={styles.coverImage}
           />

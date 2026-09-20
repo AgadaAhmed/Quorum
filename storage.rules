@@ -28,11 +28,14 @@ service firebase.storage {
                    && request.resource.size <= 5 * 1024 * 1024;
     }
 
-    // Plan covers are RETIRED — covers are now generated client-side (PlanBanner),
-    // never uploaded. Keep read for any legacy objects; deny all new writes.
+    // Plan covers — an optional custom title card uploaded at create time. The
+    // upload happens BEFORE the plan doc exists (keyed by the new plan id), so it
+    // can't be gated on plan participation; any authed user may upload one
+    // (<=10MB). NOTE: user-uploaded photos are not auto-moderated — the product
+    // decision (2026-09-20) accepted this, backed by the in-app report flow.
     match /plan-covers/{planId} {
       allow read: if isAuth();
-      allow write: if false;
+      allow write: if isAuth() && request.resource.size <= 10 * 1024 * 1024;
     }
 
     // Post-event photos on the plan doc (path: plan-photos/{planId}/{photoId}).
