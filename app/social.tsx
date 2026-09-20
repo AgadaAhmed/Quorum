@@ -38,6 +38,7 @@ import { useTheme, useThemedStyles } from '../lib/ThemeContext';
 import { Ionicons } from '@expo/vector-icons';
 import ConfettiParticles, { ConfettiRef } from '../components/ConfettiParticles';
 import { useCelebration } from '../hooks/useCelebration';
+import { sendFriendRequest as sendFriendRequestData } from '../lib/friendActions';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 type UserResult = {
@@ -406,11 +407,7 @@ export default function SocialScreen() {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
       setSentRequests((prev) => new Set(prev).add(toId));
       try {
-        const mySnap = await getDoc(doc(db, 'users', uid));
-        const myName = mySnap.data()?.displayName || 'Someone';
-        await updateDoc(doc(db, 'users', toId), {
-          friendRequests: arrayUnion({ fromId: uid, fromName: myName }),
-        });
+        await sendFriendRequestData(uid, toId);
         showToast(`Friend request sent to ${toName || 'user'}`);
       } catch {
         setSentRequests((prev) => {

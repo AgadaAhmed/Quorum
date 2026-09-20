@@ -13,6 +13,7 @@ import {
   FlatList,
   Image,
   KeyboardAvoidingView,
+  Linking,
   ListRenderItemInfo,
   Modal,
   Platform,
@@ -27,9 +28,20 @@ import { hasScamKeywords, hasProhibitedContent } from '../lib/scamDetection';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
+import * as Location from 'expo-location';
 import { Image as ExpoImage } from 'expo-image';
 import GifPicker from '../components/GifPicker';
 import { GifResult } from '../lib/gifProvider';
+import { PlaceMessageCard, LocationMessageCard } from '../components/chat/ShareMessageCards';
+import PlacePickerModal from '../components/chat/PlacePickerModal';
+import PlanVenueMap from '../components/chat/PlanVenueMap';
+import {
+  sharedFromPlace,
+  placeSeedParam,
+  type SharedPlace,
+  type SharedLocation,
+} from '../lib/chatShares';
+import type { Place } from '../lib/places';
 import {
   collection,
   onSnapshot,
@@ -87,9 +99,11 @@ type ReplyRef = { id?: string; senderName: string; preview: string };
 type Message = {
   id: string;
   text?: string;
-  type?: 'text' | 'image' | 'gif';
+  type?: 'text' | 'image' | 'gif' | 'place' | 'location';
   imageUrl?: string;
   gifUrl?: string;
+  place?: SharedPlace;
+  location?: SharedLocation;
   replyTo?: ReplyRef;
   senderId: string;
   senderName: string;
@@ -97,10 +111,12 @@ type Message = {
   reactions?: Reactions;
 };
 
-/** Short one-line preview of a message for the reply strip. */
+/** Short one-line preview of a message for the reply strip / room list. */
 function previewOf(m: Message): string {
   if (m.type === 'gif') return 'GIF';
   if (m.type === 'image') return 'Photo';
+  if (m.type === 'place') return m.place?.name || 'Place';
+  if (m.type === 'location') return 'Location';
   return (m.text || '').slice(0, 80);
 }
 
@@ -188,6 +204,8 @@ type ChatBubbleProps = {
   roomId: string;
   onLongPress: (msg: Message) => void;
   onPressAuthor: (userId: string) => void;
+  onPressPlace: (place: SharedPlace) => void;
+  onPressLocation: (loc: SharedLocation) => void;
 };
 
 const ChatBubble = memo(function ChatBubble({
@@ -198,6 +216,8 @@ const ChatBubble = memo(function ChatBubble({
   roomId,
   onLongPress,
   onPressAuthor,
+  onPressPlace,
+  onPressLocation,
 }: ChatBubbleProps) {
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
@@ -280,11 +300,17 @@ const ChatBubble = memo(function ChatBubble({
                 source={{ uri: message.gifUrl }}
                 style={styles.chatImage}
                 contentFit="cover"
+                cachePolicy="memory-disk"
+                recyclingKey={message.gifUrl}
                 autoplay
                 accessibilityIgnoresInvertColors
               />
             ) : message.type === 'image' && message.imageUrl ? (
               <Image source={{ uri: message.imageUrl }} style={styles.chatImage} resizeMode="cover" />
+            ) : message.type === 'place' && message.place ? (
+              <PlaceMessageCard place={message.place} onPress={() => onPressPlace(message.place!)} />
+            ) : message.type === 'location' && message.location ? (
+              <LocationMessageCard location={message.location} onPress={() => onPressLocation(message.location!)} />
             ) : (
               <Text style={[styles.bubbleText, isOwn && styles.ownBubbleText]}>
                 {renderTextWithMentions(message.text ?? '', isOwn, styles)}
@@ -362,6 +388,9 @@ export default function ChatScreen({
   const [uploading, setUploading] = useState(false);
   const [reactionPickerMsg, setReactionPickerMsg] = useState<Message | null>(null);
   const [showGifPicker, setShowGifPicker] = useState(false);
+  const [showPlacePicker, setShowPlacePicker] = useState(false);
+  // The plan's venue (plan chats only), shown as a small map at the top.
+  const [planPlace, setPlanPlace] = useState<SharedPlace | null>(null);
   const [replyDraft, setReplyDraft] = useState<ReplyRef | null>(null);
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
   const [typingNames, setTypingNames] = useState<Record<string, string>>({});
@@ -437,6 +466,106 @@ export default function ChatScreen({
     router.push({ pathname: '/create-plan', params: { fromRoomId: ROOM_ID } } as any);
   }, [router, ROOM_ID]);
 
+  // ── Sharing a place / location into the chat ───────────────────────────────
+  // Load the plan's venue (plan chats only) so it can be shown as a small map.
+  useEffect(() => {
+    if (chatKind !== 'plan') {
+      setPlanPlace(null);
+      return;
+    }
+    let cancelled = false;
+    getDoc(doc(db, 'plans', ROOM_ID))
+      .then((snap) => {
+        const p = snap.data()?.place;
+        if (!cancelled) setPlanPlace(p && p.placeId ? (p as SharedPlace) : null);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [chatKind, ROOM_ID]);
+
+  const sendShareMessage = useCallback(
+    async (payload: Record<string, unknown>, preview: string, failMsg: string) => {
+      if (!uid) return;
+      const reply = replyDraft;
+      setReplyDraft(null);
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      try {
+        await addDoc(collection(db, 'chats', ROOM_ID, 'messages'), {
+          ...payload,
+          senderId: uid,
+          senderName: senderName || 'Anonymous',
+          timestamp: serverTimestamp(),
+          ...(reply ? { replyTo: reply } : {}),
+        });
+        touchRoom(preview);
+      } catch {
+        showToast(failMsg, 'error');
+      }
+    },
+    [ROOM_ID, replyDraft, senderName, showToast, touchRoom, uid]
+  );
+
+  const handleSharePlace = useCallback(
+    (place: Place) => {
+      setShowPlacePicker(false);
+      const shared = sharedFromPlace(place);
+      sendShareMessage({ type: 'place', place: shared }, shared.name, 'Failed to share place');
+    },
+    [sendShareMessage]
+  );
+
+  const handleShareLocation = useCallback(async () => {
+    if (!uid) return;
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        showToast('Location permission is needed to share your location', 'error');
+        return;
+      }
+      const pos = await Location.getCurrentPositionAsync({});
+      const loc: SharedLocation = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      // Best-effort human-readable label.
+      try {
+        const [geo] = await Location.reverseGeocodeAsync({ latitude: loc.lat, longitude: loc.lng });
+        const label = [geo?.name, geo?.city].filter(Boolean).join(', ');
+        if (label) loc.label = label;
+      } catch {
+        // No label — the coords card still works.
+      }
+      await sendShareMessage({ type: 'location', location: loc }, 'Location', 'Failed to share location');
+    } catch {
+      showToast('Could not get your location', 'error');
+    }
+  }, [sendShareMessage, showToast, uid]);
+
+  const openShareSheet = useCallback(() => {
+    Alert.alert('Share', 'What would you like to share?', [
+      { text: 'A place', onPress: () => setShowPlacePicker(true) },
+      { text: 'My current location', onPress: () => handleShareLocation() },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  }, [handleShareLocation]);
+
+  const onPressPlaceMessage = useCallback(
+    (place: SharedPlace) => {
+      router.push({
+        pathname: '/create-plan',
+        params: { title: place.name, placeJson: placeSeedParam(place) },
+      } as any);
+    },
+    [router]
+  );
+
+  const onPressLocationMessage = useCallback((loc: SharedLocation) => {
+    const url = Platform.select({
+      ios: `http://maps.apple.com/?ll=${loc.lat},${loc.lng}`,
+      default: `geo:${loc.lat},${loc.lng}?q=${loc.lat},${loc.lng}`,
+    });
+    if (url) Linking.openURL(url).catch(() => {});
+  }, []);
+
   // ── Messages + typing subscriptions ───────────────────────────────────────
   useEffect(() => {
     if (uid) {
@@ -503,6 +632,20 @@ export default function ChatScreen({
     // ROOM_ID derives from planId; isPro/uid changes should rebuild the query.
     // chatKind/dmReady gate the DM case until the room doc exists.
   }, [ROOM_ID, isPro, uid, chatKind, dmReady]);
+
+  // ── Mark a DM read ──────────────────────────────────────────────────────────
+  // Stamp dmReads[roomId] on the user's own doc when a DM is opened and whenever
+  // a new incoming message arrives while it's on screen. useNotificationBadges
+  // compares this cursor against the room's lastTimestamp to drive the inbox dot.
+  // Skip if the newest message is our own (nothing new to read) to avoid churn.
+  useEffect(() => {
+    if (chatKind !== 'dm' || !dmReady || !uid) return;
+    const last = messages[messages.length - 1];
+    if (last && last.senderId === uid) return;
+    updateDoc(doc(db, 'users', uid), {
+      [`dmReads.${ROOM_ID}`]: serverTimestamp(),
+    }).catch(() => {});
+  }, [chatKind, dmReady, uid, ROOM_ID, messages]);
 
   // ── Resolve display names for typing users ─────────────────────────────────
   useEffect(() => {
@@ -784,9 +927,11 @@ export default function ChatScreen({
         roomId={ROOM_ID}
         onLongPress={handleLongPress}
         onPressAuthor={goToUser}
+        onPressPlace={onPressPlaceMessage}
+        onPressLocation={onPressLocationMessage}
       />
     ),
-    [ROOM_ID, handleLongPress, uid, goToUser]
+    [ROOM_ID, handleLongPress, uid, goToUser, onPressPlaceMessage, onPressLocationMessage]
   );
 
   const isOwnPickerMsg = !!reactionPickerMsg && reactionPickerMsg.senderId === uid;
@@ -861,6 +1006,12 @@ export default function ChatScreen({
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         keyboardVerticalOffset={keyboardVerticalOffset}
       >
+        {planPlace ? (
+          <PlanVenueMap
+            place={planPlace}
+            onPress={() => onPressLocationMessage({ lat: planPlace.lat, lng: planPlace.lng, label: planPlace.name })}
+          />
+        ) : null}
         {loadingMessages ? (
           <View style={[styles.messageList, styles.skeletonList]}>
             <SkeletonChatBubble own={false} />
@@ -980,6 +1131,16 @@ export default function ChatScreen({
           >
             <Text style={styles.gifBtnText}>GIF</Text>
           </TouchableOpacity>
+          <TouchableOpacity
+            onPress={openShareSheet}
+            style={styles.attachBtn}
+            activeOpacity={0.7}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="Share a place or your location"
+          >
+            <Ionicons name="location-outline" size={24} color={Colors.textMuted} />
+          </TouchableOpacity>
           <TextInput
             style={styles.input}
             value={input}
@@ -1080,6 +1241,12 @@ export default function ChatScreen({
         visible={showGifPicker}
         onSelect={handleGifSelected}
         onClose={() => setShowGifPicker(false)}
+      />
+
+      <PlacePickerModal
+        visible={showPlacePicker}
+        onPick={handleSharePlace}
+        onClose={() => setShowPlacePicker(false)}
       />
     </ScreenWrapper>
   );

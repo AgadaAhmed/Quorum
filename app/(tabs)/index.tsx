@@ -53,12 +53,15 @@ import { FontSize, FontWeight, Radius, Shadow, Spacing, type ThemePalette } from
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 import { Ionicons } from '@expo/vector-icons';
 import Avatar from '../../components/Avatar';
+import NotificationDot from '../../components/NotificationDot';
+import { useNotificationBadges } from '../../hooks/useNotificationBadges';
 
 export default function HomeScreen() {
   const router = useRouter();
   const { showToast } = useToast();
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
+  const { friendRequests, hasUnreadDMs } = useNotificationBadges();
 
   const [plans, setPlans] = useState<Plan[]>([]);
   const [loading, setLoading] = useState(true);
@@ -457,6 +460,7 @@ export default function HomeScreen() {
               hitSlop={HIT_SLOP}
             >
               <Ionicons name="people-outline" size={22} color={Colors.textSecondary} />
+              {friendRequests > 0 && <NotificationDot count={friendRequests} style={styles.headerDot} />}
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.iconBtn, styles.iconBtnGhost]}
@@ -467,6 +471,7 @@ export default function HomeScreen() {
               hitSlop={HIT_SLOP}
             >
               <Ionicons name="chatbubble-ellipses-outline" size={22} color={Colors.textSecondary} />
+              {hasUnreadDMs && <NotificationDot style={styles.headerDot} />}
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.iconBtn, styles.iconBtnGhost]}
@@ -683,6 +688,9 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderColor: Colors.primary,
     ...Shadow.primary,
   },
+  // Nudge the notification badge inward from the 44px icon button's corner so it
+  // hugs the icon glyph rather than floating in the empty corner.
+  headerDot: { top: 6, right: 6 },
   greetingRow: {
     flexDirection: 'row',
     alignItems: 'center',

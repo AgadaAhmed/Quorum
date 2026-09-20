@@ -3,7 +3,9 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Constants from 'expo-constants';
 import { Ionicons } from '@expo/vector-icons';
 import PlaceCard from './PlaceCard';
+import VenueStatsLine from './VenueStatsLine';
 import type { LatLng, Place } from '../../lib/places';
+import { MONO_MAP_STYLE } from '../../lib/mapStyle';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 
@@ -11,6 +13,9 @@ interface Props {
   center: LatLng;
   places: Place[];
   onPickVenue: (place: Place) => void;
+  /** Label for the preview's primary action. Defaults to starting a plan; the
+   *  chat place-picker overrides it to "Send this place". */
+  actionLabel?: string;
 }
 
 // react-native-maps is a native module: it isn't bundled in Expo Go, so a
@@ -18,23 +23,7 @@ interface Props {
 // friendly message (same pattern as googleAuth / netinfo / RevenueCat).
 const isExpoGo = Constants.appOwnership === 'expo';
 
-/** Muted greyscale map style, to honour the monochrome design system. */
-const MONO_MAP_STYLE = [
-  { elementType: 'geometry', stylers: [{ color: '#f5f5f5' }] },
-  { elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
-  { elementType: 'labels.text.fill', stylers: [{ color: '#616161' }] },
-  { elementType: 'labels.text.stroke', stylers: [{ color: '#f5f5f5' }] },
-  { featureType: 'administrative.land_parcel', stylers: [{ visibility: 'off' }] },
-  { featureType: 'poi', stylers: [{ visibility: 'off' }] },
-  { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#ffffff' }] },
-  { featureType: 'road.arterial', elementType: 'labels', stylers: [{ visibility: 'off' }] },
-  { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#dadada' }] },
-  { featureType: 'road.local', elementType: 'labels', stylers: [{ visibility: 'off' }] },
-  { featureType: 'transit', stylers: [{ visibility: 'off' }] },
-  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#c9c9c9' }] },
-];
-
-export default function PlacesMap({ center, places, onPickVenue }: Props) {
+export default function PlacesMap({ center, places, onPickVenue, actionLabel = 'Start a plan here' }: Props) {
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
   const [selected, setSelected] = useState<Place | null>(null);
@@ -113,6 +102,7 @@ export default function PlacesMap({ center, places, onPickVenue }: Props) {
       {selected ? (
         <View style={styles.previewWrap}>
           <PlaceCard place={selected} variant="list" onPress={onPickVenue} />
+          <VenueStatsLine placeId={selected.placeId} />
           <TouchableOpacity
             style={styles.startBtn}
             onPress={() => onPickVenue(selected)}
@@ -120,7 +110,7 @@ export default function PlacesMap({ center, places, onPickVenue }: Props) {
             accessibilityRole="button"
             accessibilityLabel={`Start a plan at ${selected.name}`}
           >
-            <Text style={styles.startBtnText}>Start a plan here</Text>
+            <Text style={styles.startBtnText}>{actionLabel}</Text>
             <Ionicons name="arrow-forward" size={16} color={Colors.background} />
           </TouchableOpacity>
         </View>

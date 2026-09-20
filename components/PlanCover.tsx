@@ -44,6 +44,9 @@ export default function PlanCover({ category, seed, photoRef, variant = 'card', 
         source={{ uri: url }}
         style={style as StyleProp<ImageStyle>}
         contentFit="cover"
+        cachePolicy="memory-disk"
+        recyclingKey={url}
+        transition={150}
         accessibilityIgnoresInvertColors
       />
     );

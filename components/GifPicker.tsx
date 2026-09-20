@@ -23,14 +23,30 @@ type Props = {
 const NUM_COLUMNS = 3;
 const PAGE_SIZE = 24;
 
+// Session cache of the trending list so reopening the picker is instant instead
+// of re-hitting the network every time.
+let trendingCache: GifResult[] | null = null;
+
 export default function GifPicker({ visible, onSelect, onClose }: Props) {
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<GifResult[]>([]);
+  const [results, setResults] = useState<GifResult[]>(trendingCache ?? []);
   const [loading, setLoading] = useState(false);
 
   const load = useCallback(async (q: string) => {
+    const trimmed = q.trim();
+    if (!trimmed) {
+      // Trending: show the cached list instantly (no spinner), then refresh in
+      // the background so reopening the picker is immediate but never stale.
+      if (trendingCache) setResults(trendingCache);
+      else setLoading(true);
+      const data = await trendingGifs(PAGE_SIZE);
+      trendingCache = data;
+      setResults(data);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
-    const data = q.trim() ? await searchGifs(q.trim(), PAGE_SIZE) : await trendingGifs(PAGE_SIZE);
+    const data = await searchGifs(trimmed, PAGE_SIZE);
     setResults(data);
     setLoading(false);
   }, []);
@@ -88,7 +104,7 @@ export default function GifPicker({ visible, onSelect, onClose }: Props) {
                   onPress={() => handlePick(item)}
                   accessibilityLabel="Select GIF"
                 >
-                  <Image source={{ uri: item.stillUrl }} style={styles.thumb} contentFit="cover" autoplay={false} />
+                  <Image source={{ uri: item.stillUrl }} style={styles.thumb} contentFit="cover" cachePolicy="memory-disk" recyclingKey={item.id} autoplay={false} />
                 </TouchableOpacity>
               )}
             />

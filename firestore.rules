@@ -185,5 +185,15 @@ service cloud.firestore {
         allow read, write: if isPlanParticipant() || isGlobal() || isDmMessageMember();
       }
     }
+
+    // ── Venue stats ────────────────────────────────────────────────────────────
+    // Per-venue aggregate counts (quorums held here / people who've gone),
+    // maintained ONLY by the onPlanCreate / onPlanUpdate Cloud Functions via the
+    // Admin SDK. Any signed-in user may read them (the map popup shows them);
+    // clients can never write them.
+    match /venueStats/{placeId} {
+      allow read: if isAuth();
+      allow write: if false;
+    }
   }
 }

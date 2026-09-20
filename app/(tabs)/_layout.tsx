@@ -102,7 +102,7 @@ function CustomTabBar() {
             key={tab.name}
             tab={tab}
             isActive={activeRoute(tab.name)}
-            badge={tab.name === 'activity' ? badge : 0}
+            badge={tab.name === 'connect' ? badge : 0}
             onPress={() => router.push(`/${tab.name}` as Href)}
           />
         ))}
@@ -231,7 +231,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     position: 'absolute',
     top: 2,
     right: 4,
-    backgroundColor: Colors.tertiary,
+    backgroundColor: Colors.notification,
     borderRadius: 99,
     minWidth: 15,
     height: 15,
@@ -241,7 +241,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderWidth: 1.5,
     borderColor: Colors.background,
   },
-  badgeText: { color: Colors.background, fontSize: 8, fontWeight: '800' },
+  badgeText: { color: Colors.notificationText, fontSize: 8, fontWeight: '800' },
   createBtnWrap: {
     width: 60,
     alignItems: 'center',

@@ -1,0 +1,111 @@
+import { Platform } from 'react-native';
+import Constants from 'expo-constants';
+import { doc, updateDoc } from 'firebase/firestore';
+import { db } from './firebase';
+
+// Push notifications were removed from Expo Go in SDK 53 — they only work in a
+// standalone/dev build. Guard every native access on this.
+export const isExpoGo = Constants.appOwnership === 'expo';
+
+// The EAS project id is required by getExpoPushTokenAsync in bare/production
+// builds; it lives in app config under extra.eas.projectId (also on easConfig).
+function easProjectId(): string | undefined {
+  return (
+    (Constants.expoConfig as any)?.extra?.eas?.projectId ||
+    (Constants as any)?.easConfig?.projectId ||
+    undefined
+  );
+}
+
+export type PushPermission = 'granted' | 'denied' | 'undetermined' | 'unsupported';
+
+export type PushDiagnostics = {
+  /** A real device in a non-Expo-Go build — the only place push can work. */
+  supported: boolean;
+  permission: PushPermission;
+  /** True only after a token was successfully written to the user doc. */
+  tokenRegistered: boolean;
+  error?: string;
+};
+
+function lazyModules() {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const Device = require('expo-device');
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const Notifications = require('expo-notifications');
+  return { Device, Notifications };
+}
+
+/**
+ * Register (or refresh) this device's Expo push token onto `users/{uid}.pushToken`
+ * and ensure the Android notification channel exists. Returns diagnostics so
+ * callers (Settings) can surface the outcome. Never throws.
+ *
+ * Replaces the old fire-and-forget version whose empty catch hid every failure
+ * (missing projectId, permission denial, offline write) — the reason pushes
+ * could silently never arrive on an installed build.
+ */
+export async function registerPushToken(uid: string): Promise<PushDiagnostics> {
+  if (isExpoGo) {
+    return { supported: false, permission: 'unsupported', tokenRegistered: false, error: 'Not available in Expo Go' };
+  }
+  try {
+    const { Device, Notifications } = lazyModules();
+    if (!Device.isDevice) {
+      return { supported: false, permission: 'unsupported', tokenRegistered: false, error: 'Requires a physical device' };
+    }
+
+    // Android needs the channel to exist before notifications display properly.
+    if (Platform.OS === 'android') {
+      await Notifications.setNotificationChannelAsync('default', {
+        name: 'default',
+        importance: Notifications.AndroidImportance.MAX,
+        vibrationPattern: [0, 250, 250, 250],
+      });
+    }
+
+    const { status: existing } = await Notifications.getPermissionsAsync();
+    let finalStatus = existing;
+    if (existing !== 'granted') {
+      const { status } = await Notifications.requestPermissionsAsync();
+      finalStatus = status;
+    }
+    if (finalStatus !== 'granted') {
+      return { supported: true, permission: finalStatus as PushPermission, tokenRegistered: false };
+    }
+
+    const projectId = easProjectId();
+    const token = (
+      await Notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined)
+    ).data;
+    await updateDoc(doc(db, 'users', uid), { pushToken: token });
+    return { supported: true, permission: 'granted', tokenRegistered: true };
+  } catch (e: any) {
+    const error = e?.message || String(e);
+    // Surface instead of swallow — this is what makes "push doesn't work"
+    // diagnosable from device logs and the Settings status line.
+    console.warn('registerPushToken failed:', error);
+    return { supported: true, permission: 'granted', tokenRegistered: false, error };
+  }
+}
+
+/**
+ * Read the current push permission/support WITHOUT prompting or registering.
+ * For the Settings status line. Token presence is checked separately by the
+ * caller against `users/{uid}.pushToken`.
+ */
+export async function getPushDiagnostics(): Promise<PushDiagnostics> {
+  if (isExpoGo) {
+    return { supported: false, permission: 'unsupported', tokenRegistered: false, error: 'Not available in Expo Go' };
+  }
+  try {
+    const { Device, Notifications } = lazyModules();
+    if (!Device.isDevice) {
+      return { supported: false, permission: 'unsupported', tokenRegistered: false, error: 'Requires a physical device' };
+    }
+    const { status } = await Notifications.getPermissionsAsync();
+    return { supported: true, permission: status as PushPermission, tokenRegistered: false };
+  } catch (e: any) {
+    return { supported: true, permission: 'undetermined', tokenRegistered: false, error: e?.message };
+  }
+}

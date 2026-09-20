@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
-  Dimensions,
   Image,
   ScrollView,
   StyleSheet,
@@ -353,6 +352,7 @@ export default function UserProfileScreen() {
           gifUrl={profile.bannerGifUrl}
           stillUrl={profile.bannerStillUrl}
           animated
+          fullBleed
           style={styles.profileBanner}
         />
 
@@ -661,11 +661,13 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   // Cancels styles.content's padding so the banner reaches the scroll edges,
   // matching the edge-to-edge treatment used on the user's own profile screen.
   profileBanner: {
-    // Full-bleed: span the whole screen width (width:'100%' would only be the
-    // padded content width, leaving the banner short on the right).
-    width: Dimensions.get('window').width,
+    // Full-bleed: cancel the content padding on BOTH sides with symmetric
+    // negative margins and let the parent stretch the banner (see ProfileBanner
+    // `fullBleed`). This spans exactly the safe viewport — unlike a hardcoded
+    // Dimensions.width, which overflows and clips on the right on devices with
+    // any left/right safe-area inset.
     marginTop: -Spacing.container,
-    marginLeft: -Spacing.container,
+    marginHorizontal: -Spacing.container,
     borderRadius: 0,
   },
 

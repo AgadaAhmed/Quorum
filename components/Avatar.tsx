@@ -52,6 +52,8 @@ export default function Avatar({
           source={{ uri: src.uri }}
           style={imageStyle}
           contentFit="cover"
+          cachePolicy="memory-disk"
+          recyclingKey={src.uri}
           autoplay={src.animated}
           onError={() => setErrored(true)}
           accessibilityIgnoresInvertColors

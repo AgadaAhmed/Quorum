@@ -268,6 +268,16 @@ async function check(name, promise) {
   await check('CANNOT smuggle a tier change alongside a plan invite',
     assertFails(updateDoc(doc(alice, 'users/bob'), { planInvites: [], subscriptionTier: 'pro' })));
 
+  // ───────────────────────── Venue stats ─────────────────────────
+  console.log('\nVenue stats:');
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'venueStats/place123'), { plansCount: 3, peopleCount: 12 });
+  });
+  await check('signed-in user CAN read venue stats',
+    assertSucceeds(getDoc(doc(alice, 'venueStats/place123'))));
+  await check('client CANNOT write venue stats',
+    assertFails(setDoc(doc(alice, 'venueStats/place123'), { plansCount: 999 })));
+
   await testEnv.cleanup();
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed === 0 ? 0 : 1);

@@ -19,6 +19,8 @@
  * `event.app_user_id` here equals the Firestore document id.
  */
 
+// Deploy marker (bump to force redeploy past the CLI's source-hash cache):
+// 2026-09-20 venueStats counters on onPlanCreate / onPlanUpdate.
 const { onRequest, onCall, HttpsError } = require('firebase-functions/v2/https');
 const { onDocumentCreated, onDocumentUpdated } = require('firebase-functions/v2/firestore');
 const { defineSecret } = require('firebase-functions/params');
@@ -74,6 +76,32 @@ async function displayNameOf(uid) {
     return (s.exists && s.data().displayName) || 'Someone';
   } catch {
     return 'Someone';
+  }
+}
+
+/**
+ * Maintain per-venue aggregate counts in `venueStats/{placeId}` so the map popup
+ * can show how many quorums have been held at a place and how many people have
+ * gone. Clients cannot compute this themselves — security rules block reading
+ * other users' plans — so these counters are the source of truth. `peopleCount`
+ * is a cumulative tally of participants (approximate: people can repeat and
+ * leaving does not decrement). Best-effort; never throws into the trigger.
+ */
+async function bumpVenueStats(place, { plans = 0, people = 0 }) {
+  const placeId = place && place.placeId;
+  if (!placeId || (!plans && !people)) return;
+  try {
+    await db.doc(`venueStats/${placeId}`).set(
+      {
+        name: place.name || null,
+        plansCount: admin.firestore.FieldValue.increment(plans),
+        peopleCount: admin.firestore.FieldValue.increment(people),
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    logger.error('bumpVenueStats failed', err && err.message ? err.message : err);
   }
 }
 
@@ -540,6 +568,11 @@ exports.onPlanUpdate = onDocumentUpdated('plans/{planId}', async (event) => {
       });
     }
   }
+
+  // People who joined a plan at a venue add to that venue's cumulative tally.
+  if (after.place && after.place.placeId && addedP.length > 0) {
+    await bumpVenueStats(after.place, { people: addedP.length });
+  }
 });
 
 // plans/{planId} created with participants beyond the creator → those friends
@@ -549,6 +582,13 @@ exports.onPlanCreate = onDocumentCreated('plans/{planId}', async (event) => {
   const plan = (event.data && event.data.data()) || {};
   const planId = event.params.planId;
   const creator = plan.createdBy;
+
+  // A quorum was created at this venue — count it (and its initial participants).
+  if (plan.place && plan.place.placeId) {
+    const peopleAtCreate = Array.isArray(plan.participants) ? plan.participants.length : 0;
+    await bumpVenueStats(plan.place, { plans: 1, people: peopleAtCreate });
+  }
+
   const invited = (plan.participants || []).filter((p) => p && p !== creator);
   if (!invited.length) return;
   const title = plan.title || 'a plan';

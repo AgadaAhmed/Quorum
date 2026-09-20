@@ -22,6 +22,7 @@ import { FontSize, FontWeight, Spacing, Radius, Fonts, type ThemePalette } from 
 import { useTheme, useThemedStyles } from '../lib/ThemeContext';
 import { Ionicons } from '@expo/vector-icons';
 import { SUPPORT_EMAIL, PRIVACY_URL, TERMS_URL, supportMailto } from '../lib/support';
+import { getPushDiagnostics, registerPushToken, type PushDiagnostics } from '../lib/push';
 
 type IconName = keyof typeof Ionicons.glyphMap;
 
@@ -41,6 +42,9 @@ export default function SettingsScreen() {
   const [allowDMs, setAllowDMs] = useState(true);
   const [privateProfile, setPrivateProfile] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [pushDiag, setPushDiag] = useState<PushDiagnostics | null>(null);
+  const [hasToken, setHasToken] = useState(false);
+  const [reRegistering, setReRegistering] = useState(false);
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
 
@@ -63,9 +67,38 @@ export default function SettingsScreen() {
       setShowLocation(data?.showLocation ?? true);
       setAllowDMs(data?.allowDMs !== false);
       setPrivateProfile(data?.privateProfile ?? false);
+      setHasToken(!!data?.pushToken);
     });
     return unsub;
   }, [uid]);
+
+  // Read current push permission/support for the diagnostic status line.
+  useEffect(() => {
+    getPushDiagnostics().then(setPushDiag).catch(() => {});
+  }, []);
+
+  // Human-readable delivery status combining OS permission + whether a token is
+  // actually stored on the user doc (what the sender functions push to).
+  const pushStatus = useMemo(() => {
+    if (!pushDiag) return 'Checking…';
+    if (!pushDiag.supported) return 'Only works in the installed app';
+    if (pushDiag.permission === 'denied') return 'Blocked — enable in system settings, then tap to retry';
+    if (pushDiag.permission === 'granted' && hasToken) return 'Active on this device';
+    return 'Not registered — tap to retry';
+  }, [pushDiag, hasToken]);
+
+  const handleReRegister = useCallback(async () => {
+    if (!uid || reRegistering) return;
+    Haptics.selectionAsync();
+    setReRegistering(true);
+    const diag = await registerPushToken(uid);
+    setPushDiag(diag);
+    if (diag.tokenRegistered) showToast('Notifications enabled on this device');
+    else if (diag.permission === 'denied') showToast('Enable notifications in system settings', 'error');
+    else if (!diag.supported) showToast('Only available in the installed app', 'info');
+    else showToast(diag.error || 'Could not enable notifications', 'error');
+    setReRegistering(false);
+  }, [uid, reRegistering, showToast]);
 
   // Single optimistic-update helper for all boolean prefs. Applies local state
   // immediately, persists, and reverts + toasts on failure.
@@ -234,6 +267,14 @@ export default function SettingsScreen() {
             value={notificationsEnabled}
             onValueChange={onToggleNotifications}
             icon="notifications-outline"
+          />
+          <View style={styles.divider} />
+          <ActionRow
+            icon="notifications-circle-outline"
+            label="Notification delivery"
+            description={pushStatus}
+            onPress={handleReRegister}
+            disabled={reRegistering}
           />
           <View style={styles.divider} />
           <SettingRow

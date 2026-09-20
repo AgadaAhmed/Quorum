@@ -7,7 +7,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import Constants from 'expo-constants';
-import { doc, updateDoc, onSnapshot } from 'firebase/firestore';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { THEME_META, type ThemePalette } from '../lib/theme';
 import { ToastProvider } from '../components/Toast';
@@ -15,6 +15,7 @@ import ErrorBoundary from '../components/ErrorBoundary';
 import OfflineBanner from '../components/OfflineBanner';
 import { initErrorReporting } from '../lib/sentry';
 import { RC_API_KEY_IOS, RC_API_KEY_ANDROID } from '../lib/subscription';
+import { registerPushToken } from '../lib/push';
 
 // Initialize crash reporting as early as possible (inert without a DSN).
 initErrorReporting();
@@ -36,33 +37,6 @@ if (!isExpoGo) {
       shouldShowList: true,
     }),
   });
-}
-
-async function registerPushToken(uid: string) {
-  if (isExpoGo) return;
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const Device = require('expo-device');
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const Notifications = require('expo-notifications');
-  if (!Device.isDevice) return;
-  const { status: existing } = await Notifications.getPermissionsAsync();
-  let finalStatus = existing;
-  if (existing !== 'granted') {
-    const { status } = await Notifications.requestPermissionsAsync();
-    finalStatus = status;
-  }
-  if (finalStatus !== 'granted') return;
-  try {
-    const token = (await Notifications.getExpoPushTokenAsync()).data;
-    await updateDoc(doc(db, 'users', uid), { pushToken: token });
-  } catch {}
-  if (Platform.OS === 'android') {
-    Notifications.setNotificationChannelAsync('default', {
-      name: 'default',
-      importance: Notifications.AndroidImportance.MAX,
-      vibrationPattern: [0, 250, 250, 250],
-    });
-  }
 }
 
 function SplashScreen() {

@@ -52,6 +52,9 @@ export default function PlaceCard({ place, distanceKm, variant = 'list', onPress
       source={{ uri: photoUrl }}
       style={isCarousel ? styles.photoCarousel : styles.photoList}
       contentFit="cover"
+      cachePolicy="memory-disk"
+      recyclingKey={photoUrl}
+      transition={150}
       accessibilityIgnoresInvertColors
     />
   ) : (

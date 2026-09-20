@@ -78,6 +78,14 @@ const lightColors = {
   accent:      '#1E9E52',              // success green — celebrations ONLY
   accentGlow:  'rgba(30,158,82,0.35)', // accent glow for the celebration pulse
 
+  // ── Notification badge (the one "alert" hue) ───────────────────────────────
+  // Red is a SECOND deliberate exception to the monochrome rule, scoped ONLY to
+  // notification dots/badges (unread DMs, pending friend requests). Constant in
+  // every palette so a badge reads the same in light and dark. Do NOT reuse this
+  // for anything other than notification badges.
+  notification:     '#EF4444',
+  notificationText: '#ffffff',
+
   // ── Legacy aliases ────────────────────────────────────────────────────────
   card:         '#f2f2f2',
   cardElevated: '#e8e8e8',
@@ -111,6 +119,7 @@ const midnightColors: ThemePalette = {
   overlay: 'rgba(0,0,0,0.60)', overlayLight: 'rgba(0,0,0,0.40)',
   onDark: '#ffffff',
   accent: '#1E9E52', accentGlow: 'rgba(30,158,82,0.35)',
+  notification: '#EF4444', notificationText: '#ffffff',
   card: '#1f1f1f', cardElevated: '#272727',
   primaryLegacyRose: '#e0e0e0',
 };

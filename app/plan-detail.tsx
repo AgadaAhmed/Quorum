@@ -68,6 +68,7 @@ import {
   HIT_SLOP,
   formatTimeAgo,
 } from '../components/plan-detail/shared';
+import { sendFriendRequest, canSendFriendRequest } from '../lib/friendActions';
 
 export default function PlanDetailScreen() {
   const router = useRouter();
@@ -90,6 +91,9 @@ export default function PlanDetailScreen() {
   const [creatorName, setCreatorName] = useState('');
   const [creatorUsername, setCreatorUsername] = useState('');
   const [activeTab, setActiveTab] = useState<DetailTab>('Overview');
+  // Participants I've sent a friend request to this session (optimistic — flips
+  // the row's button to a "Requested" state so it can't be tapped twice).
+  const [sentFriendReqs, setSentFriendReqs] = useState<Set<string>>(new Set());
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
 
@@ -348,6 +352,26 @@ export default function PlanDetailScreen() {
       showToast('Friend invited!');
     } catch {
       showToast('Failed to invite friend', 'error');
+    }
+  };
+
+  // Send a friend request to another participant straight from the plan roster.
+  // Optimistically flips the row to "Requested"; rolls back on failure. The
+  // recipient gets the standard "New friend request" push via onUserUpdate.
+  const handleAddFriend = async (pid: string, name: string) => {
+    if (!uid || sentFriendReqs.has(pid)) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setSentFriendReqs((prev) => new Set(prev).add(pid));
+    try {
+      await sendFriendRequest(uid, pid);
+      showToast(`Friend request sent to ${name}`);
+    } catch {
+      setSentFriendReqs((prev) => {
+        const next = new Set(prev);
+        next.delete(pid);
+        return next;
+      });
+      showToast('Failed to send request', 'error');
     }
   };
 
@@ -641,6 +665,7 @@ export default function PlanDetailScreen() {
     [friends, plan?.participants]
   );
   const isParticipant = plan?.participants?.includes(uid) === true;
+  const friendIds = useMemo(() => friends.map((f) => f.id), [friends]);
   const scamFlagged = useMemo(
     () => hasScamKeywords((plan?.title || '') + ' ' + (plan?.description || '')),
     [plan?.title, plan?.description]
@@ -1118,6 +1143,20 @@ export default function PlanDetailScreen() {
               </TouchableOpacity>
               {hasVotedP && (
                 <View style={styles.votedBadge}><Text style={styles.votedText}>Voted</Text></View>
+              )}
+              {canSendFriendRequest(pid, uid, friendIds, sentFriendReqs) && (
+                <TouchableOpacity
+                  style={styles.addFriendBtn}
+                  onPress={() => handleAddFriend(pid, name)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Add ${name} as a friend`}
+                >
+                  <Ionicons name="person-add-outline" size={13} color={Colors.text} />
+                  <Text style={styles.addFriendText}>Add</Text>
+                </TouchableOpacity>
+              )}
+              {sentFriendReqs.has(pid) && (
+                <Text style={styles.requestedText}>Requested</Text>
               )}
             </View>
           );
@@ -1763,6 +1802,19 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderRadius: Radius.md,
   },
   votedText: { color: Colors.success, fontSize: FontSize.xs, fontWeight: '700' },
+  addFriendBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surfaceRaised,
+  },
+  addFriendText: { color: Colors.text, fontSize: FontSize.xs, fontWeight: '700' },
+  requestedText: { color: Colors.textMuted, fontSize: FontSize.xs, fontWeight: '600' },
   inviteSection: { marginTop: 12, borderTopWidth: 1, borderTopColor: Colors.border, paddingTop: 12 },
   inviteSectionTitle: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '700', marginBottom: 8 },
   inviteRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 6, gap: 10 },
