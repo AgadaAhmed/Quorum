@@ -69,6 +69,7 @@ import {
   formatTimeAgo,
 } from '../components/plan-detail/shared';
 import { sendFriendRequest, canSendFriendRequest } from '../lib/friendActions';
+import Avatar from '../components/Avatar';
 
 export default function PlanDetailScreen() {
   const router = useRouter();
@@ -77,6 +78,9 @@ export default function PlanDetailScreen() {
   const [plan, setPlan] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [participantNames, setParticipantNames] = useState<Record<string, string>>({});
+  const [participantAvatars, setParticipantAvatars] = useState<
+    Record<string, { avatarUrl?: string; avatarGifUrl?: string; avatarStillUrl?: string }>
+  >({});
   const [friends, setFriends] = useState<Friend[]>([]);
   const [showInvite, setShowInvite] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
@@ -133,18 +137,25 @@ export default function PlanDetailScreen() {
   const fetchParticipantNames = useCallback(async (participantIds: string[]) => {
     if (!participantIds.length) return;
     const names: Record<string, string> = {};
+    const avatars: Record<string, { avatarUrl?: string; avatarGifUrl?: string; avatarStillUrl?: string }> = {};
     await Promise.all(
       participantIds.map(async (pid) => {
         try {
           const snap = await getDoc(doc(db, 'users', pid));
           const data = snap.data();
           names[pid] = data?.displayName || data?.username || 'Unknown';
+          avatars[pid] = {
+            avatarUrl: data?.avatarUrl,
+            avatarGifUrl: data?.avatarGifUrl,
+            avatarStillUrl: data?.avatarStillUrl,
+          };
         } catch {
           names[pid] = 'Unknown';
         }
       })
     );
     setParticipantNames((prev) => ({ ...prev, ...names }));
+    setParticipantAvatars((prev) => ({ ...prev, ...avatars }));
   }, []);
 
   useEffect(() => {
@@ -1102,15 +1113,19 @@ export default function PlanDetailScreen() {
             >
               {plan.participants.slice(0, MAX_VISIBLE_AVATARS).map((pid: string, i: number) => {
                 const pName = participantNames[pid];
-                const initial = (pName?.[0] || pid.charAt(0) || '?').toUpperCase();
+                const av = participantAvatars[pid];
+                const avatarStyle = [styles.whoIsInAvatar, i > 0 && styles.whoIsInAvatarOverlap];
                 return (
-                  <View
+                  <Avatar
                     key={pid}
-                    style={[styles.whoIsInAvatar, i > 0 && styles.whoIsInAvatarOverlap]}
-                    accessibilityLabel={pName || 'Participant'}
-                  >
-                    <Text style={styles.whoIsInInitial}>{initial}</Text>
-                  </View>
+                    name={pName || pid.charAt(0)}
+                    uploadUrl={av?.avatarUrl}
+                    gifUrl={av?.avatarGifUrl}
+                    stillUrl={av?.avatarStillUrl}
+                    imageStyle={avatarStyle}
+                    fallbackStyle={avatarStyle}
+                    initialStyle={styles.whoIsInInitial}
+                  />
                 );
               })}
               {plan.participants.length > MAX_VISIBLE_AVATARS && (
@@ -1136,9 +1151,16 @@ export default function PlanDetailScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={`View ${name}'s profile`}
               >
-                <View style={styles.participantAvatar}>
-                  <Text style={styles.avatarInitial}>{name[0]?.toUpperCase() || '?'}</Text>
-                </View>
+                <Avatar
+                  name={name}
+                  uploadUrl={participantAvatars[pid]?.avatarUrl}
+                  gifUrl={participantAvatars[pid]?.avatarGifUrl}
+                  stillUrl={participantAvatars[pid]?.avatarStillUrl}
+                  animated
+                  imageStyle={styles.participantAvatar}
+                  fallbackStyle={styles.participantAvatar}
+                  initialStyle={styles.avatarInitial}
+                />
                 <Text style={styles.participantName}>{name}{pid === uid ? ' (You)' : ''}</Text>
               </TouchableOpacity>
               {hasVotedP && (

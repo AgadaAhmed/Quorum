@@ -32,6 +32,7 @@ import * as Location from 'expo-location';
 import { Image as ExpoImage } from 'expo-image';
 import GifPicker from '../components/GifPicker';
 import { GifResult } from '../lib/gifProvider';
+import Avatar from '../components/Avatar';
 import { PlaceMessageCard, LocationMessageCard } from '../components/chat/ShareMessageCards';
 import PlacePickerModal from '../components/chat/PlacePickerModal';
 import PlanVenueMap from '../components/chat/PlanVenueMap';
@@ -206,6 +207,7 @@ type ChatBubbleProps = {
   onPressAuthor: (userId: string) => void;
   onPressPlace: (place: SharedPlace) => void;
   onPressLocation: (loc: SharedLocation) => void;
+  avatar?: { avatarUrl?: string; avatarGifUrl?: string; avatarStillUrl?: string };
 };
 
 const ChatBubble = memo(function ChatBubble({
@@ -218,6 +220,7 @@ const ChatBubble = memo(function ChatBubble({
   onPressAuthor,
   onPressPlace,
   onPressLocation,
+  avatar,
 }: ChatBubbleProps) {
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
@@ -278,7 +281,14 @@ const ChatBubble = memo(function ChatBubble({
           accessibilityRole="button"
           accessibilityLabel={`View ${message.senderName}'s profile`}
         >
-          <Text style={styles.senderAvatarText}>{initialOf(message.senderName)}</Text>
+          <Avatar
+            name={message.senderName}
+            uploadUrl={avatar?.avatarUrl}
+            gifUrl={avatar?.avatarGifUrl}
+            stillUrl={avatar?.avatarStillUrl}
+            imageStyle={styles.senderAvatarImg}
+            initialStyle={styles.senderAvatarText}
+          />
         </TouchableOpacity>
       )}
       <View style={styles.bubbleColumn}>
@@ -391,6 +401,10 @@ export default function ChatScreen({
   const [showPlacePicker, setShowPlacePicker] = useState(false);
   // The plan's venue (plan chats only), shown as a small map at the top.
   const [planPlace, setPlanPlace] = useState<SharedPlace | null>(null);
+  // Cache of message senders' avatar fields, so their pfp/GIF shows on bubbles.
+  const [senderAvatars, setSenderAvatars] = useState<
+    Record<string, { avatarUrl?: string; avatarGifUrl?: string; avatarStillUrl?: string }>
+  >({});
   const [replyDraft, setReplyDraft] = useState<ReplyRef | null>(null);
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
   const [typingNames, setTypingNames] = useState<Record<string, string>>({});
@@ -646,6 +660,36 @@ export default function ChatScreen({
       [`dmReads.${ROOM_ID}`]: serverTimestamp(),
     }).catch(() => {});
   }, [chatKind, dmReady, uid, ROOM_ID, messages]);
+
+  // Resolve avatar fields for any message senders we haven't looked up yet, so
+  // their pfp/GIF shows on the bubble instead of just an initial.
+  useEffect(() => {
+    const missing = [...new Set(messages.map((m) => m.senderId))].filter(
+      (id) => id && !senderAvatars[id]
+    );
+    if (missing.length === 0) return;
+    let cancelled = false;
+    Promise.all(missing.map((id) => getDoc(doc(db, 'users', id)).catch(() => null))).then(
+      (snaps) => {
+        if (cancelled) return;
+        const next: Record<string, { avatarUrl?: string; avatarGifUrl?: string; avatarStillUrl?: string }> = {};
+        snaps.forEach((s) => {
+          if (s && s.exists()) {
+            const d = s.data();
+            next[s.id] = {
+              avatarUrl: d?.avatarUrl,
+              avatarGifUrl: d?.avatarGifUrl,
+              avatarStillUrl: d?.avatarStillUrl,
+            };
+          }
+        });
+        if (Object.keys(next).length) setSenderAvatars((prev) => ({ ...prev, ...next }));
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [messages, senderAvatars]);
 
   // ── Resolve display names for typing users ─────────────────────────────────
   useEffect(() => {
@@ -929,9 +973,10 @@ export default function ChatScreen({
         onPressAuthor={goToUser}
         onPressPlace={onPressPlaceMessage}
         onPressLocation={onPressLocationMessage}
+        avatar={senderAvatars[item.senderId]}
       />
     ),
-    [ROOM_ID, handleLongPress, uid, goToUser, onPressPlaceMessage, onPressLocationMessage]
+    [ROOM_ID, handleLongPress, uid, goToUser, onPressPlaceMessage, onPressLocationMessage, senderAvatars]
   );
 
   const isOwnPickerMsg = !!reactionPickerMsg && reactionPickerMsg.senderId === uid;
@@ -1368,6 +1413,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     fontWeight: FontWeight.bold,
     fontSize: FontSize.sm,
   },
+  senderAvatarImg: { width: 32, height: 32, borderRadius: Radius.full },
   bubble: { paddingHorizontal: Spacing.sm + 2, paddingVertical: Spacing.xs + 6, borderRadius: Radius.md },
   otherBubble: {
     backgroundColor: Colors.surfaceRaised,
