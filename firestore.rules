@@ -179,7 +179,12 @@ service cloud.firestore {
           request.auth.uid in get(/databases/$(database)/documents/chats/$(roomId)).data.participants;
       }
 
-      allow read, write: if isPlanParticipant() || isGlobal() || isDmMember();
+      allow get, write: if isPlanParticipant() || isGlobal() || isDmMember();
+      // The DM inbox + unread dot LIST rooms via where('participants',
+      // 'array-contains', uid). The room-id checks above can't be proven for a
+      // list query (so it was denied and the inbox only showed cached rooms),
+      // so listing is allowed exactly when you're in the room's participants.
+      allow list: if isAuth() && request.auth.uid in resource.data.participants;
 
       match /messages/{messageId} {
         allow read, write: if isPlanParticipant() || isGlobal() || isDmMessageMember();

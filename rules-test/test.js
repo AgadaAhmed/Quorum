@@ -10,7 +10,7 @@ const {
   assertFails,
   assertSucceeds,
 } = require('@firebase/rules-unit-testing');
-const { doc, setDoc, updateDoc, getDoc, deleteDoc, collection, addDoc } = require('firebase/firestore');
+const { doc, setDoc, updateDoc, getDoc, getDocs, deleteDoc, collection, addDoc, query, where } = require('firebase/firestore');
 
 const RULES = fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8');
 
@@ -277,6 +277,22 @@ async function check(name, promise) {
     assertSucceeds(getDoc(doc(alice, 'venueStats/place123'))));
   await check('client CANNOT write venue stats',
     assertFails(setDoc(doc(alice, 'venueStats/place123'), { plansCount: 999 })));
+
+  // ───────────────────────── DM inbox listing ─────────────────────────
+  // The inbox (and the unread-DM dot) LIST rooms with
+  // where('participants','array-contains',uid). Room-id based checks can't be
+  // proven for a list query, so this needs its own `allow list` rule.
+  console.log('\nDM inbox:');
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'chats/dm__alice__bob'), { participants: ['alice', 'bob'], kind: 'dm' });
+    await setDoc(doc(ctx.firestore(), 'chats/dm__carol__dave'), { participants: ['carol', 'dave'], kind: 'dm' });
+  });
+  await check('user CAN list their own DM rooms (inbox query)',
+    assertSucceeds(getDocs(query(collection(alice, 'chats'), where('participants', 'array-contains', 'alice')))));
+  await check("user CANNOT list someone else's DM rooms",
+    assertFails(getDocs(query(collection(alice, 'chats'), where('participants', 'array-contains', 'carol')))));
+  await check('user CANNOT list all chat rooms unfiltered',
+    assertFails(getDocs(collection(alice, 'chats'))));
 
   await testEnv.cleanup();
   console.log(`\n${passed} passed, ${failed} failed`);
