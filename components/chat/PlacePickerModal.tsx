@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
 import PlacesMap from '../places/PlacesMap';
 import { searchPlaces, type LatLng, type Place } from '../../lib/places';
 import { FontSize, FontWeight, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
+import OrbitLoader from '../motion/OrbitLoader';
 
 // Fallback centre when location permission is denied (Johannesburg).
 const FALLBACK_CENTER: LatLng = { lat: -26.2041, lng: 28.0473 };
@@ -67,7 +68,7 @@ export default function PlacePickerModal({
         </View>
         {loading || !center ? (
           <View style={styles.loading}>
-            <ActivityIndicator color={Colors.primary} />
+            <OrbitLoader color={Colors.primary} />
           </View>
         ) : (
           <PlacesMap center={center} places={places} onPickVenue={onPick} actionLabel="Send this place" />

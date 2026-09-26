@@ -65,3 +65,6 @@ firebase-debug.log
 # android signing (local credentials — never commit)
 credentials.json
 credentials/
+
+# graphify knowledge-graph output (local)
+graphify-out/

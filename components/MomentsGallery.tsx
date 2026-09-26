@@ -1,6 +1,5 @@
 import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Dimensions,
   Image,
   StyleSheet,
@@ -15,6 +14,7 @@ import { auth, db, storage } from '../lib/firebase';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../lib/theme';
 import { useTheme, useThemedStyles } from '../lib/ThemeContext';
 import { Ionicons } from '@expo/vector-icons';
+import OrbitLoader from './motion/OrbitLoader';
 
 const { width } = Dimensions.get('window');
 const GRID_GAP = 4;
@@ -123,7 +123,7 @@ function MomentsGallery({ planId, isParticipant }: Props) {
           accessibilityLabel="Add a moment"
         >
           {uploading ? (
-            <ActivityIndicator size="small" color={Colors.primary} />
+            <OrbitLoader size="small" color={Colors.primary} />
           ) : (
             <>
               <Ionicons name="camera-outline" size={18} color={Colors.primary} />

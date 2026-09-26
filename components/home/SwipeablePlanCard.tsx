@@ -1,6 +1,7 @@
-import React, { useCallback, useRef } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Swipeable from 'react-native-gesture-handler/Swipeable';
+import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import GlassCard from '../GlassCard';
 import PlanCover from '../PlanCover';
@@ -23,6 +24,8 @@ type SwipeCardProps = {
   onLeave: (plan: Plan) => void;
   onPin: (id: string) => void;
   onUnpin: (id: string) => void;
+  /** Briefly open the swipe actions once, to teach the gesture. */
+  peek?: boolean;
 };
 
 const SwipeablePlanCard = React.memo(function SwipeablePlanCard({
@@ -39,6 +42,7 @@ const SwipeablePlanCard = React.memo(function SwipeablePlanCard({
   onLeave,
   onPin,
   onUnpin,
+  peek,
 }: SwipeCardProps) {
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
@@ -46,6 +50,17 @@ const SwipeablePlanCard = React.memo(function SwipeablePlanCard({
   const isCreator = item.createdBy === uid;
   const countdown = getCountdown(item.dateTimestamp);
   const pct = quorumPercent(item);
+
+  // One-time teaching nudge: reveal the swipe actions, then close.
+  useEffect(() => {
+    if (!peek) return;
+    const open = setTimeout(() => swipeRef.current?.openRight(), 900);
+    const close = setTimeout(() => swipeRef.current?.close(), 2100);
+    return () => {
+      clearTimeout(open);
+      clearTimeout(close);
+    };
+  }, [peek]);
 
   const runAndClose = useCallback((cb: () => void) => {
     swipeRef.current?.close();
@@ -159,6 +174,8 @@ const SwipeablePlanCard = React.memo(function SwipeablePlanCard({
       rightThreshold={40}
       leftThreshold={40}
       friction={2}
+      // A light tick the moment the actions lock open — the gesture "catches".
+      onSwipeableWillOpen={() => { Haptics.selectionAsync().catch(() => {}); }}
     >
       <GlassCard index={index} onPress={handlePress} onLongPress={handleLongPress}>
         {/* Decorative category banner with overlays */}

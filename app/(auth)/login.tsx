@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Animated,
   KeyboardAvoidingView,
   KeyboardTypeOptions,
@@ -36,6 +35,8 @@ import TermsCheckbox from '../../components/TermsCheckbox';
 import { Fonts, FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 import AnimatedButton from '../../components/AnimatedButton';
+import QuorumMark from '../../components/motion/QuorumMark';
+import OrbitLoader from '../../components/motion/OrbitLoader';
 
 type AutoCapitalize = 'none' | 'sentences' | 'words' | 'characters';
 
@@ -520,17 +521,8 @@ export default function LoginScreen() {
             { opacity: logoOpacity, transform: [{ scale: logoScale }] },
           ]}
         >
-          {/* Outer glow */}
-          <View style={styles.logoOuterGlow}>
-            {/* Ring */}
-            <View style={styles.logoRing}>
-              {/* Inner circle */}
-              <View style={styles.logoCircle}>
-                <Text style={styles.logoLetter} allowFontScaling={false}>
-                  Q
-                </Text>
-              </View>
-            </View>
+          <View style={styles.logoMark}>
+            <QuorumMark size={148} />
           </View>
 
           <Text style={styles.appName}>Quorum</Text>
@@ -868,7 +860,7 @@ export default function LoginScreen() {
                   accessibilityLabel="Continue with Google"
                 >
                   {googleLoading ? (
-                    <ActivityIndicator color={Colors.text} />
+                    <OrbitLoader color={Colors.text} />
                   ) : (
                     <>
                       <Ionicons name="logo-google" size={18} color={Colors.text} />
@@ -919,38 +911,8 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     alignItems: 'center',
     marginBottom: Spacing.xl,
   },
-  logoOuterGlow: {
-    width: 128,
-    height: 128,
-    borderRadius: 64,
-    backgroundColor: Colors.primaryDim,
-    alignItems: 'center',
-    justifyContent: 'center',
+  logoMark: {
     marginBottom: Spacing.md,
-  },
-  logoRing: {
-    width: 104,
-    height: 104,
-    borderRadius: 52,
-    borderWidth: 1.5,
-    borderColor: Colors.primaryBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  logoCircle: {
-    width: 84,
-    height: 84,
-    borderRadius: 42,
-    backgroundColor: Colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  logoLetter: {
-    fontFamily: Fonts.headingBold,
-    fontSize: 40,
-    fontWeight: FontWeight.heavy,
-    color: Colors.background,
-    lineHeight: 46,
   },
   appName: {
     fontFamily: Fonts.headingBold,

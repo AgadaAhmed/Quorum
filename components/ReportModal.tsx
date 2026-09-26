@@ -1,6 +1,5 @@
 import React, { useCallback, useState } from 'react';
 import {
-  ActivityIndicator,
   Modal,
   StyleSheet,
   Text,
@@ -13,6 +12,7 @@ import { auth, db } from '../lib/firebase';
 import { useToast } from './Toast';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../lib/theme';
 import { useTheme, useThemedStyles } from '../lib/ThemeContext';
+import OrbitLoader from './motion/OrbitLoader';
 
 const REASONS = [
   'Scam / Fraud',
@@ -135,7 +135,7 @@ export default function ReportModal({ visible, planId, planTitle, onClose }: Pro
             accessibilityState={{ disabled: submitDisabled }}
           >
             {submitting ? (
-              <ActivityIndicator size="small" color={Colors.background} />
+              <OrbitLoader size="small" color={Colors.background} />
             ) : (
               <Text style={styles.submitText}>Submit Report</Text>
             )}

@@ -13,6 +13,7 @@ import { THEME_META, type ThemePalette } from '../lib/theme';
 import { ToastProvider } from '../components/Toast';
 import ErrorBoundary from '../components/ErrorBoundary';
 import OfflineBanner from '../components/OfflineBanner';
+import QuorumMark from '../components/motion/QuorumMark';
 import { initErrorReporting } from '../lib/sentry';
 import { RC_API_KEY_IOS, RC_API_KEY_ANDROID } from '../lib/subscription';
 import { registerPushToken } from '../lib/push';
@@ -40,31 +41,22 @@ if (!isExpoGo) {
 }
 
 function SplashScreen() {
-  const Colors = useTheme();
   const splashStyles = useThemedStyles(makeSplashStyles);
-  const scale = useRef(new Animated.Value(0.72)).current;
+  const scale = useRef(new Animated.Value(0.92)).current;
   const opacity = useRef(new Animated.Value(0)).current;
-  const ringScale = useRef(new Animated.Value(0.85)).current;
 
   useEffect(() => {
     Animated.parallel([
       Animated.spring(scale, { toValue: 1, tension: 55, friction: 8, useNativeDriver: true }),
-      Animated.spring(ringScale, { toValue: 1, tension: 40, friction: 10, delay: 80, useNativeDriver: true }),
-      Animated.timing(opacity, { toValue: 1, duration: 350, useNativeDriver: true }),
+      Animated.timing(opacity, { toValue: 1, duration: 300, useNativeDriver: true }),
     ]).start();
-  }, [scale, ringScale, opacity]);
+  }, [scale, opacity]);
 
   return (
     <View style={splashStyles.container}>
-      <Animated.View style={[splashStyles.logoWrap, { transform: [{ scale }], opacity }]}>
-        {/* Outer ring */}
-        <Animated.View style={[splashStyles.outerRing, { transform: [{ scale: ringScale }] }]} />
-        {/* Glow */}
-        <View style={splashStyles.glow} />
-        {/* Icon circle */}
-        <View style={splashStyles.circle}>
-          <Text style={[splashStyles.letter, { color: Colors.background }]}>Q</Text>
-        </View>
+      {/* Same living mark as the login screen, so launch → sign-in is one continuous object. */}
+      <Animated.View style={{ transform: [{ scale }], opacity }}>
+        <QuorumMark size={148} />
       </Animated.View>
       <Animated.View style={[{ alignItems: 'center', gap: 6 }, { opacity }]}>
         <Text style={splashStyles.appName}>Quorum</Text>
@@ -76,23 +68,6 @@ function SplashScreen() {
 
 const makeSplashStyles = (Colors: ThemePalette) => StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background, alignItems: 'center', justifyContent: 'center', gap: 28 },
-  logoWrap: { alignItems: 'center', justifyContent: 'center', width: 120, height: 120 },
-  outerRing: {
-    position: 'absolute', width: 116, height: 116, borderRadius: 58,
-    borderWidth: 1, borderColor: Colors.primaryBorder,
-  },
-  glow: {
-    position: 'absolute', width: 100, height: 100, borderRadius: 50,
-    backgroundColor: Colors.primaryGlow,
-  },
-  circle: {
-    width: 88, height: 88, borderRadius: 44,
-    backgroundColor: Colors.primary,
-    alignItems: 'center', justifyContent: 'center',
-    shadowColor: Colors.primary, shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.55, shadowRadius: 24, elevation: 14,
-  },
-  letter: { fontSize: 44, fontWeight: '900', letterSpacing: -1 },
   appName: { fontSize: 30, fontWeight: '800', color: Colors.text, letterSpacing: -0.5 },
   tagline: { fontSize: 14, color: Colors.textMuted, fontWeight: '500', letterSpacing: 0.1 },
 });

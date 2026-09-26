@@ -17,6 +17,15 @@ export const Notifications = {
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 export const REACTIONS = ['Love', 'Fire', 'Haha', 'Wow', 'No'] as const;
+// Plan reactions render as monochrome icons (the design system bans emoji).
+// Stored keys stay the words above — existing reactions are keyed by them.
+export const REACTION_ICON: Record<string, 'heart' | 'flame' | 'happy' | 'sparkles' | 'thumbs-down'> = {
+  Love: 'heart',
+  Fire: 'flame',
+  Haha: 'happy',
+  Wow: 'sparkles',
+  No: 'thumbs-down',
+};
 export const CATEGORIES = ['Music', 'Food', 'Sports', 'Art', 'Gaming', 'Travel', 'Party', 'Study'] as const;
 
 export type DetailTab = 'Overview' | 'Poll' | 'Chat' | 'Moments';

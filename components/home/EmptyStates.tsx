@@ -1,10 +1,20 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import Animated, { Easing, FadeInDown } from 'react-native-reanimated';
 import GlassCard from '../GlassCard';
+import QuorumMark from '../motion/QuorumMark';
 import { FontSize, FontWeight, Radius, Shadow, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 import { ONBOARDING_STEPS, StatusFilter } from './shared';
+
+// Steps arrive one after another under the mark. Built once at module scope.
+const STEP_ENTER = [0, 1, 2, 3, 4].map((i) =>
+  FadeInDown.duration(280)
+    .delay(180 + i * 70)
+    .easing(Easing.bezier(0.23, 1, 0.32, 1).factory())
+    .withInitialValues({ opacity: 0, transform: [{ translateY: 10 }] }),
+);
 
 export const FirstRunEmptyState = React.memo(function FirstRunEmptyState({
   onCreate,
@@ -17,12 +27,8 @@ export const FirstRunEmptyState = React.memo(function FirstRunEmptyState({
   const styles = useThemedStyles(makeStyles);
   return (
     <View style={styles.onboarding}>
-      <Ionicons
-        name="calendar-outline"
-        size={52}
-        color={Colors.textMuted}
-        style={styles.dimIcon}
-      />
+      {/* First run only: the living brand mark greets a brand-new user. */}
+      <QuorumMark size={112} />
       <Text style={styles.onboardingTitle}>Welcome to Quorum</Text>
       <Text style={styles.onboardingSubtitle}>Plan together, decide together.</Text>
       {onProfile ? (
@@ -38,8 +44,8 @@ export const FirstRunEmptyState = React.memo(function FirstRunEmptyState({
         </TouchableOpacity>
       ) : null}
       <GlassCard style={styles.stepsCard} noAnimate>
-        {ONBOARDING_STEPS.map((s) => (
-          <View key={s.step} style={styles.stepRow}>
+        {ONBOARDING_STEPS.map((s, i) => (
+          <Animated.View key={s.step} style={styles.stepRow} entering={STEP_ENTER[i] ?? STEP_ENTER[0]}>
             <View style={styles.stepBadge}>
               <Text style={styles.stepBadgeText}>{s.step}</Text>
             </View>
@@ -47,7 +53,7 @@ export const FirstRunEmptyState = React.memo(function FirstRunEmptyState({
               <Text style={styles.stepTitle}>{s.title}</Text>
               <Text style={styles.stepDesc}>{s.desc}</Text>
             </View>
-          </View>
+          </Animated.View>
         ))}
       </GlassCard>
       <TouchableOpacity

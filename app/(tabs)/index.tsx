@@ -33,7 +33,8 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { auth, db } from '../../lib/firebase';
 import ScreenWrapper from '../../components/ScreenWrapper';
 import { useToast } from '../../components/Toast';
-import OnboardingSlider from '../../components/OnboardingSlider';
+import Tutorial from '../../components/tutorial/Tutorial';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import CategoryPillRow from '../../components/CategoryPill';
 import FriendPlanCard from '../../components/home/FriendPlanCard';
 import PlanCardSkeleton from '../../components/home/PlanCardSkeleton';
@@ -55,6 +56,10 @@ import { Ionicons } from '@expo/vector-icons';
 import Avatar from '../../components/Avatar';
 import NotificationDot from '../../components/NotificationDot';
 import { useNotificationBadges } from '../../hooks/useNotificationBadges';
+
+const SWIPE_PEEK_KEY = 'quorum.swipePeekDone';
+// Bump when the tutorial changes enough that everyone should see it again.
+const TUTORIAL_VERSION = 2;
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -115,7 +120,9 @@ export default function HomeScreen() {
     let active = true;
     getDoc(doc(db, 'users', uid))
       .then((snap) => {
-        if (active && snap.exists() && !snap.data()?.onboardingDone) {
+        // Versioned so a new tutorial is shown once to existing users too
+        // (they already have onboardingDone from the old intro slides).
+        if (active && snap.exists() && (snap.data()?.tutorialVersion ?? 0) < TUTORIAL_VERSION) {
           setShowOnboarding(true);
         }
       })
@@ -125,11 +132,31 @@ export default function HomeScreen() {
     };
   }, [uid]);
 
+  // ---- One-time swipe hint ----
+  // The first time real plans show up (and the tutorial isn't open), the top
+  // card slides open to reveal its actions once, then springs back.
+  const [peekFirst, setPeekFirst] = useState(false);
+  const hasPlans = plans.length > 0;
+  useEffect(() => {
+    if (!hasPlans || showOnboarding) return;
+    let active = true;
+    AsyncStorage.getItem(SWIPE_PEEK_KEY)
+      .then((v) => {
+        if (!active || v) return;
+        setPeekFirst(true);
+        AsyncStorage.setItem(SWIPE_PEEK_KEY, '1').catch(() => {});
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [hasPlans, showOnboarding]);
+
   const handleOnboardingDone = useCallback(async () => {
     setShowOnboarding(false);
     if (!uid) return;
     try {
-      await updateDoc(doc(db, 'users', uid), { onboardingDone: true });
+      await updateDoc(doc(db, 'users', uid), { onboardingDone: true, tutorialVersion: TUTORIAL_VERSION });
     } catch {
       /* non-fatal */
     }
@@ -416,9 +443,11 @@ export default function HomeScreen() {
         onLeave={handleLeavePlan}
         onPin={handlePin}
         onUnpin={handleUnpin}
+        peek={peekFirst && index === 0}
       />
     ),
     [
+      peekFirst,
       uid,
       isArchivedForMe,
       isPinnedForMe,
@@ -444,7 +473,7 @@ export default function HomeScreen() {
   // ------------------------------------------------------------------------
   return (
     <ScreenWrapper>
-      <OnboardingSlider visible={showOnboarding} onDone={handleOnboardingDone} />
+      <Tutorial visible={showOnboarding} onDone={handleOnboardingDone} />
 
       {/* Header */}
       <View style={styles.header}>

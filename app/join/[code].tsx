@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { httpsCallable } from 'firebase/functions';
 import { auth, functions } from '../../lib/firebase';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
+import OrbitLoader from '../../components/motion/OrbitLoader';
 
 /**
  * Deep-link join target: `quorum://join/<code>` (see lib/invite.ts). Auto-joins
@@ -65,7 +66,7 @@ export default function JoinByLink() {
         </>
       ) : (
         <>
-          <ActivityIndicator color={Colors.text} />
+          <OrbitLoader color={Colors.text} />
           <Text style={styles.message}>Joining plan...</Text>
         </>
       )}

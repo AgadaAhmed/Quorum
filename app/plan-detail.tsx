@@ -1,8 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
-  Animated,
   Image,
   RefreshControl,
   ScrollView,
@@ -34,7 +32,7 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { auth, db, storage } from '../lib/firebase';
 import { inviteShareMessage } from '../lib/invite';
 import ScreenWrapper from '../components/ScreenWrapper';
-import ConfettiParticles, { ConfettiRef } from '../components/ConfettiParticles';
+import QuorumBurst, { type QuorumBurstRef } from '../components/motion/QuorumBurst';
 import SkeletonCard from '../components/SkeletonLoader';
 import QuorumProgressBar from '../components/QuorumProgressBar';
 import AnimatedButton from '../components/AnimatedButton';
@@ -49,6 +47,7 @@ import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../lib
 import { useTheme, useThemedStyles } from '../lib/ThemeContext';
 import { Ionicons } from '@expo/vector-icons';
 import ReactionButton from '../components/plan-detail/ReactionButton';
+import ReactionBar from '../components/plan-detail/ReactionBar';
 import ChecklistRow from '../components/plan-detail/ChecklistRow';
 import PollTab from '../components/plan-detail/PollTab';
 import SOSModal from '../components/plan-detail/SOSModal';
@@ -70,6 +69,9 @@ import {
 } from '../components/plan-detail/shared';
 import { sendFriendRequest, canSendFriendRequest } from '../lib/friendActions';
 import Avatar from '../components/Avatar';
+import OrbitLoader from '../components/motion/OrbitLoader';
+import RollingNumber from '../components/motion/RollingNumber';
+import FloatUp from '../components/motion/FloatUp';
 
 export default function PlanDetailScreen() {
   const router = useRouter();
@@ -124,9 +126,10 @@ export default function PlanDetailScreen() {
   const [showSOS, setShowSOS] = useState(false);
   const [emergencyContact, setEmergencyContact] = useState<{ name: string; phone: string } | null>(null);
 
-  const celebrationScale = useRef(new Animated.Value(0)).current;
-  const celebrationOpacity = useRef(new Animated.Value(0)).current;
-  const confettiRef = useRef<ConfettiRef>(null);
+  const burstRef = useRef<QuorumBurstRef>(null);
+  // Bumped on each of *your* votes to replay the "+1" rising off the count.
+  const [plusOneKey, setPlusOneKey] = useState(0);
+  const [reactionBarOpen, setReactionBarOpen] = useState(false);
 
   const [uid, setUid] = useState(auth.currentUser?.uid || '');
 
@@ -286,6 +289,7 @@ export default function PlanDetailScreen() {
     Haptics.impactAsync(hasVoted ? Haptics.ImpactFeedbackStyle.Light : Haptics.ImpactFeedbackStyle.Heavy);
     try {
       await updateDoc(planRef, { votes: hasVoted ? arrayRemove(uid) : arrayUnion(uid) });
+      if (!hasVoted) setPlusOneKey((k) => k + 1);
       // Re-read from server to get authoritative vote count before confirming
       const freshSnap = await getDoc(planRef);
       const freshVotes: string[] = freshSnap.data()?.votes || [];
@@ -294,7 +298,6 @@ export default function PlanDetailScreen() {
       if (!hasVoted && freshVotes.length >= freshRequired && freshStatus !== 'confirmed') {
         await updateDoc(planRef, { status: 'confirmed' });
         triggerCelebration();
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         await Notifications.scheduleNotificationAsync({
           content: {
             title: 'Quorum Reached!',
@@ -640,18 +643,7 @@ export default function PlanDetailScreen() {
   };
 
   const triggerCelebration = () => {
-    confettiRef.current?.fire({ accent: true });
-    Animated.sequence([
-      Animated.parallel([
-        Animated.spring(celebrationScale, { toValue: 1, tension: 50, friction: 5, useNativeDriver: true }),
-        Animated.timing(celebrationOpacity, { toValue: 1, duration: 300, useNativeDriver: true }),
-      ]),
-      Animated.delay(2200),
-      Animated.parallel([
-        Animated.spring(celebrationScale, { toValue: 0, tension: 50, friction: 5, useNativeDriver: true }),
-        Animated.timing(celebrationOpacity, { toValue: 0, duration: 400, useNativeDriver: true }),
-      ]),
-    ]).start();
+    burstRef.current?.play();
   };
 
   const handleImSafe = async () => {
@@ -767,7 +759,15 @@ export default function PlanDetailScreen() {
   const renderOverview = () => (
     <>
       {/* Plan Info */}
-      <AnimatedCard index={0} style={{ marginBottom: Spacing.md }}>
+      {/* Press and hold the plan card to react. */}
+      <AnimatedCard
+        index={0}
+        style={{ marginBottom: Spacing.md }}
+        onLongPress={() => {
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+          setReactionBarOpen(true);
+        }}
+      >
         <Text style={styles.upcomingLabel}>{plan.status === 'confirmed' ? 'CONFIRMED PLAN' : 'UPCOMING PLAN'}</Text>
         <Text style={styles.planTitle}>{plan.title}</Text>
         {plan.category ? (
@@ -850,18 +850,22 @@ export default function PlanDetailScreen() {
           <Text style={styles.tellFriendText}>Tell a Friend</Text>
         </TouchableOpacity>
 
-        {/* Reactions */}
-        <View style={styles.reactionsRow}>
-          {REACTIONS.map((emoji) => (
-            <ReactionButton
-              key={emoji}
-              emoji={emoji}
-              count={plan.reactions?.[emoji]?.length || 0}
-              reacted={!!plan.reactions?.[emoji]?.includes(uid)}
-              onPress={handleReact}
-            />
-          ))}
-        </View>
+        {/* Reactions: only the ones people have used; new ones come from press-and-hold. */}
+        {REACTIONS.some((r) => (plan.reactions?.[r]?.length || 0) > 0) ? (
+          <View style={styles.reactionsRow}>
+            {REACTIONS.filter((r) => (plan.reactions?.[r]?.length || 0) > 0).map((emoji) => (
+              <ReactionButton
+                key={emoji}
+                emoji={emoji}
+                count={plan.reactions?.[emoji]?.length || 0}
+                reacted={!!plan.reactions?.[emoji]?.includes(uid)}
+                onPress={handleReact}
+              />
+            ))}
+          </View>
+        ) : (
+          <Text style={styles.reactHint}>Press and hold this card to react</Text>
+        )}
 
         {/* LAST TIME... */}
         <View style={styles.lastTimeSection}>
@@ -1030,10 +1034,14 @@ export default function PlanDetailScreen() {
       <AnimatedCard index={1} style={{ marginBottom: Spacing.md }}>
         <View style={styles.quorumHeader}>
           <Text style={styles.sectionTitleTight}>Quorum Progress</Text>
-          <Text style={styles.quorumCount}>
-            {voteCount}
+          {/* Odometer count: each new vote rolls in rather than blinking. */}
+          <View style={styles.quorumCountRow} accessible accessibilityLabel={`${voteCount} of ${required} votes`}>
+            <RollingNumber value={voteCount} style={styles.quorumCount} />
             <Text style={styles.quorumCountDim}>/{required}</Text>
-          </Text>
+            {plusOneKey > 0 && (
+              <FloatUp key={plusOneKey} style={styles.plusOne} textStyle={styles.plusOneText} />
+            )}
+          </View>
         </View>
         <Text style={styles.quorumSub}>
           {plan.status === 'confirmed'
@@ -1228,7 +1236,7 @@ export default function PlanDetailScreen() {
               accessibilityLabel="Add photo"
             >
               {uploadingPhoto
-                ? <ActivityIndicator size="small" color={Colors.primary} />
+                ? <OrbitLoader size="small" color={Colors.primary} />
                 : <Ionicons name="camera-outline" size={16} color={Colors.primary} />}
               <Text style={styles.inviteToggle}>{uploadingPhoto ? 'Uploading...' : 'Add Photo'}</Text>
             </TouchableOpacity>
@@ -1562,17 +1570,19 @@ export default function PlanDetailScreen() {
         uid={uid}
       />
 
-      {/* Confetti particles */}
-      <ConfettiParticles ref={confettiRef} />
+      {/* Quorum reached: the voters converge on the plan (monochrome, no confetti) */}
+      <QuorumBurst ref={burstRef} />
 
-      {/* Celebration banner */}
-      <Animated.View
-        style={[styles.celebration, { transform: [{ scale: celebrationScale }], opacity: celebrationOpacity }]}
-        pointerEvents="none"
-      >
-        <Text style={styles.celebrationText}>Quorum Reached!</Text>
-        <Text style={styles.celebrationSub}>This plan is confirmed</Text>
-      </Animated.View>
+      <ReactionBar
+        visible={reactionBarOpen}
+        reactions={REACTIONS}
+        mine={(r) => !!plan?.reactions?.[r]?.includes(uid)}
+        onPick={(r) => {
+          setReactionBarOpen(false);
+          handleReact(r);
+        }}
+        onClose={() => setReactionBarOpen(false)}
+      />
 
       <ReportModal
         visible={showReport}
@@ -1750,6 +1760,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   metaText: { fontSize: FontSize.md, color: Colors.textSecondary },
   reactionsRow: { flexDirection: 'row', gap: 8, marginBottom: 12, flexWrap: 'wrap' },
+  reactHint: { fontSize: FontSize.xs, color: Colors.textMuted, marginBottom: 12 },
   creatorActions: { flexDirection: 'row', gap: 8, marginTop: 4, flexWrap: 'wrap' },
   editBtn: {
     flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: Radius.md,
@@ -1797,7 +1808,14 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     fontSize: FontSize.lg,
     fontWeight: FontWeight.bold,
     color: Colors.textMuted,
+    marginBottom: 2,
   },
+  quorumCountRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+  },
+  plusOne: { left: 0, top: -6 },
+  plusOneText: { fontSize: FontSize.sm, fontWeight: FontWeight.black, color: Colors.text },
   quorumSub: {
     fontSize: FontSize.sm,
     color: Colors.textSecondary,
@@ -1850,14 +1868,6 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   },
   inviteBtnText: { color: Colors.primary, fontWeight: '700', fontSize: FontSize.sm },
   noFriendsText: { color: Colors.textSecondary, fontSize: FontSize.sm, marginTop: 8, textAlign: 'center' },
-  celebration: {
-    position: 'absolute', top: '35%', alignSelf: 'center',
-    backgroundColor: Colors.gold, paddingHorizontal: 30, paddingVertical: 20,
-    borderRadius: Radius.xl, alignItems: 'center',
-    shadowColor: Colors.gold, shadowOpacity: 0.4, shadowRadius: 20, elevation: 10,
-  },
-  celebrationText: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.background },
-  celebrationSub: { fontSize: FontSize.sm, color: Colors.background, marginTop: 4, opacity: 0.8 },
   inviteCodeSection: { marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: Colors.border },
   inviteCodeRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   inviteCodeLabel: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '600', flex: 1 },

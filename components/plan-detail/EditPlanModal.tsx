@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -17,6 +16,7 @@ import { useToast } from '../Toast';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 import { CATEGORIES } from './shared';
+import OrbitLoader from '../motion/OrbitLoader';
 
 export default function EditPlanModal({
   visible, onClose, plan, uid,
@@ -199,7 +199,7 @@ export default function EditPlanModal({
                 accessibilityLabel="Save plan changes"
               >
                 {saving ? (
-                  <ActivityIndicator size="small" color={Colors.background} />
+                  <OrbitLoader size="small" color={Colors.background} />
                 ) : (
                   <Text style={styles.modalSaveText}>Save</Text>
                 )}

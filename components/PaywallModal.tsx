@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Modal,
   ScrollView,
   StyleSheet,
@@ -15,6 +14,7 @@ import { RC_MONTHLY_PRODUCT_ID, RC_ANNUAL_PRODUCT_ID } from '../lib/subscription
 import { Ionicons } from '@expo/vector-icons';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../lib/theme';
 import { useTheme, useThemedStyles } from '../lib/ThemeContext';
+import OrbitLoader from './motion/OrbitLoader';
 
 interface Props {
   visible: boolean;
@@ -192,7 +192,7 @@ export default function PaywallModal({ visible, onClose, reason }: Props) {
             accessibilityLabel="Get Quorum Pro"
           >
             {loading ? (
-              <ActivityIndicator color={Colors.background} />
+              <OrbitLoader color={Colors.background} />
             ) : (
               <Text style={styles.ctaText}>Get Quorum Pro</Text>
             )}

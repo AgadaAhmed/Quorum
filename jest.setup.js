@@ -38,3 +38,13 @@ jest.mock('@react-native-google-signin/google-signin', () => ({
     PLAY_SERVICES_NOT_AVAILABLE: 'PLAY_SERVICES_NOT_AVAILABLE',
   },
 }));
+
+// Reanimated 4 / Worklets need their native runtime, which Jest doesn't have.
+// Both packages ship an official JS mock — use them so animated components
+// (QuorumMark, OrbitLoader, RollingNumber, QuorumProgressBar) render under test.
+jest.mock('react-native-worklets', () => require('react-native-worklets/lib/module/mock'));
+// The mock omits useReducedMotion; report "motion allowed" so the animated path renders.
+jest.mock('react-native-reanimated', () => ({
+  ...require('react-native-reanimated/mock'),
+  useReducedMotion: () => false,
+}));

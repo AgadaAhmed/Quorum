@@ -1,5 +1,14 @@
-import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  Easing,
+  Keyframe,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import PressableScale from '../motion/PressableScale';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { arrayRemove, arrayUnion, doc, updateDoc } from 'firebase/firestore';
@@ -8,6 +17,25 @@ import AnimatedCard from '../AnimatedCard';
 import { useToast } from '../Toast';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
+
+const EASE_IN_OUT = Easing.bezier(0.77, 0, 0.175, 1);
+const CHECK_IN = new Keyframe({
+  0: { opacity: 0, transform: [{ scale: 0.5 }] },
+  70: { opacity: 1, transform: [{ scale: 1.2 }] },
+  100: { opacity: 1, transform: [{ scale: 1 }] },
+}).duration(240);
+
+/** The option's result bar. Slides to its new share when votes change —
+ *  absolutely positioned with no children, so animating width is cheap. */
+function PollFill({ percentage, style }: { percentage: number; style: object }) {
+  const reduced = useReducedMotion();
+  const w = useSharedValue(0);
+  useEffect(() => {
+    w.set(reduced ? percentage : withTiming(percentage, { duration: 450, easing: EASE_IN_OUT }));
+  }, [percentage, reduced, w]);
+  const anim = useAnimatedStyle(() => ({ width: `${w.get()}%` }));
+  return <Animated.View style={[style, anim]} />;
+}
 
 export default function PollTab({ plan, uid }: { plan: any; uid: string }) {
   const Colors = useTheme();
@@ -60,19 +88,20 @@ export default function PollTab({ plan, uid }: { plan: any; uid: string }) {
         const hasVotedForThis = votes.includes(uid);
         const percentage = pollTotalVotes > 0 ? Math.round((votes.length / pollTotalVotes) * 100) : 0;
         return (
-          <TouchableOpacity
+          <PressableScale
             key={opt}
             style={[styles.pollOption, hasVotedForThis && styles.pollOptionActive]}
             onPress={() => handlePollVote(opt)}
-            activeOpacity={0.8}
             accessibilityRole="radio"
             accessibilityState={{ selected: hasVotedForThis }}
             accessibilityLabel={`${opt}, ${percentage} percent, ${votes.length} ${votes.length === 1 ? 'vote' : 'votes'}`}
           >
-            <View style={[styles.pollOptionFill, { width: `${percentage}%` as any }]} />
+            <PollFill percentage={percentage} style={styles.pollOptionFill} />
             <View style={styles.pollOptionLabelWrap}>
               {hasVotedForThis && (
-                <Ionicons name="checkmark-circle" size={16} color={Colors.primary} style={styles.iconMr6} />
+                <Animated.View entering={CHECK_IN} style={styles.iconMr6}>
+                  <Ionicons name="checkmark-circle" size={16} color={Colors.primary} />
+                </Animated.View>
               )}
               <Text
                 style={[styles.pollOptionText, hasVotedForThis && styles.pollOptionTextActive]}
@@ -82,7 +111,7 @@ export default function PollTab({ plan, uid }: { plan: any; uid: string }) {
               </Text>
             </View>
             <Text style={[styles.pollOptionPct, hasVotedForThis && styles.pollOptionTextActive]}>{percentage}%</Text>
-          </TouchableOpacity>
+          </PressableScale>
         );
       })}
     </AnimatedCard>

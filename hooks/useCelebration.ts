@@ -1,19 +1,21 @@
 import { useCallback, useRef } from 'react';
 import { Animated } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { Colors } from '../lib/theme';
+import { useTheme } from '../lib/ThemeContext';
 import type { ConfettiRef } from '../components/ConfettiParticles';
 
 /**
- * Reusable success celebration: a success haptic, an accent-tinted confetti
- * burst (if a confetti ref is passed), and an accent glow-pulse you can bind to
- * the triggering button via `glowStyle`.
+ * Reusable success celebration: a success haptic, a high-contrast monochrome
+ * confetti burst (if a confetti ref is passed), and a glow-pulse in the theme's
+ * primary tone you can bind to the triggering button via `glowStyle`.
+ * Strictly monochrome — no accent hue.
  */
 export function useCelebration() {
+  const Colors = useTheme();
   const glow = useRef(new Animated.Value(0)).current;
 
   const glowStyle = {
-    shadowColor: Colors.accent,
+    shadowColor: Colors.primary,
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: glow.interpolate({ inputRange: [0, 1], outputRange: [0, 0.9] }),
     shadowRadius: glow.interpolate({ inputRange: [0, 1], outputRange: [0, 18] }),

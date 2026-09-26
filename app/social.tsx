@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Animated,
   FlatList,
@@ -41,6 +40,7 @@ import ConfettiParticles, { ConfettiRef } from '../components/ConfettiParticles'
 import { useCelebration } from '../hooks/useCelebration';
 import { sendFriendRequest as sendFriendRequestData } from '../lib/friendActions';
 import { resolveAvatarSource } from '../lib/profileCustomization';
+import OrbitLoader from '../components/motion/OrbitLoader';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 type UserResult = {
@@ -881,7 +881,7 @@ export default function SocialScreen() {
           </View>
 
           {searching && searchQuery.trim().length > 0 ? (
-            <ActivityIndicator size="small" color={Colors.primary} style={styles.searchSpinner} />
+            <OrbitLoader size="small" color={Colors.primary} style={styles.searchSpinner} />
           ) : null}
 
           <FlatList
@@ -934,7 +934,7 @@ export default function SocialScreen() {
                 accessibilityState={{ disabled: joiningByCode, busy: joiningByCode }}
               >
                 {joiningByCode ? (
-                  <ActivityIndicator size="small" color={Colors.background} />
+                  <OrbitLoader size="small" color={Colors.background} />
                 ) : (
                   <Ionicons name="arrow-forward" size={20} color={Colors.background} />
                 )}

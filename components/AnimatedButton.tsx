@@ -1,6 +1,5 @@
 import React, { useCallback, useMemo, useRef } from 'react';
 import {
-  ActivityIndicator,
   Animated,
   StyleSheet,
   Text,
@@ -11,6 +10,7 @@ import {
 } from 'react-native';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../lib/theme';
 import { useTheme, useThemedStyles } from '../lib/ThemeContext';
+import OrbitLoader from './motion/OrbitLoader';
 
 type Variant = 'primary' | 'secondary' | 'gold' | 'ghost' | 'danger';
 type Size = 'sm' | 'md' | 'lg';
@@ -118,7 +118,7 @@ function AnimatedButton({
       <Animated.View style={[styles.button, containerStyle, isDisabled && styles.disabled, style]}>
         <View style={styles.inner}>
           {loading ? (
-            <ActivityIndicator size="small" color={variantSpec.color} style={styles.leading} />
+            <OrbitLoader size="small" color={variantSpec.color} style={styles.leading} />
           ) : icon ? (
             <View style={styles.leading}>{icon}</View>
           ) : null}

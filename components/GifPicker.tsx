@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   FlatList,
   Modal,
   StyleSheet,
@@ -13,6 +12,7 @@ import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, FontSize, Radius, Spacing } from '../lib/theme';
 import { searchGifs, trendingGifs, GifResult } from '../lib/gifProvider';
+import OrbitLoader from './motion/OrbitLoader';
 
 type Props = {
   visible: boolean;
@@ -88,7 +88,7 @@ export default function GifPicker({ visible, onSelect, onClose }: Props) {
           />
 
           {loading ? (
-            <ActivityIndicator style={styles.loader} color={Colors.text} />
+            <OrbitLoader style={styles.loader} color={Colors.text} />
           ) : results.length === 0 ? (
             <Text style={styles.empty}>No GIFs found. Try another search.</Text>
           ) : (

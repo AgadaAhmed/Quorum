@@ -7,7 +7,6 @@ import React, {
   useState,
 } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Animated,
   FlatList,
@@ -19,7 +18,6 @@ import {
   Platform,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   TouchableWithoutFeedback,
   View,
@@ -73,6 +71,7 @@ import { SkeletonChatBubble } from '../components/SkeletonLoader';
 import { Fonts, FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../lib/theme';
 import { useTheme, useThemedStyles } from '../lib/ThemeContext';
 import { Ionicons } from '@expo/vector-icons';
+import Composer from '../components/chat/Composer';
 
 const REACTION_EMOJIS = ['+1', 'love', 'haha', 'wow', 'sad', 'fire'] as const;
 // The design system bans emoji, so reactions render as monochrome Ionicons.
@@ -554,13 +553,6 @@ export default function ChatScreen({
     }
   }, [sendShareMessage, showToast, uid]);
 
-  const openShareSheet = useCallback(() => {
-    Alert.alert('Share', 'What would you like to share?', [
-      { text: 'A place', onPress: () => setShowPlacePicker(true) },
-      { text: 'My current location', onPress: () => handleShareLocation() },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
-  }, [handleShareLocation]);
 
   const onPressPlaceMessage = useCallback(
     (place: SharedPlace) => {
@@ -1149,70 +1141,18 @@ export default function ChatScreen({
           </View>
         ) : null}
 
-        <View style={styles.inputBar}>
-          <TouchableOpacity
-            onPress={handleImageSend}
-            style={styles.attachBtn}
-            disabled={uploading}
-            activeOpacity={0.7}
-            hitSlop={6}
-            accessibilityRole="button"
-            accessibilityLabel="Attach image"
-            accessibilityState={{ disabled: uploading }}
-          >
-            {uploading ? (
-              <ActivityIndicator size="small" color={Colors.textMuted} />
-            ) : (
-              <Ionicons name="image-outline" size={24} color={Colors.textMuted} />
-            )}
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => setShowGifPicker(true)}
-            style={styles.gifBtn}
-            activeOpacity={0.7}
-            hitSlop={6}
-            accessibilityRole="button"
-            accessibilityLabel="Send a GIF"
-          >
-            <Text style={styles.gifBtnText}>GIF</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={openShareSheet}
-            style={styles.attachBtn}
-            activeOpacity={0.7}
-            hitSlop={6}
-            accessibilityRole="button"
-            accessibilityLabel="Share a place or your location"
-          >
-            <Ionicons name="location-outline" size={24} color={Colors.textMuted} />
-          </TouchableOpacity>
-          <TextInput
-            style={styles.input}
-            value={input}
-            onChangeText={handleInputChange}
-            placeholder="Type a message... (@ to mention)"
-            placeholderTextColor={Colors.textMuted}
-            returnKeyType="send"
-            onSubmitEditing={sendMessage}
-            blurOnSubmit={false}
-            multiline
-          />
-          <TouchableOpacity
-            style={[styles.sendBtn, inputDisabled && styles.sendBtnDisabled]}
-            onPress={sendMessage}
-            disabled={inputDisabled}
-            activeOpacity={0.8}
-            accessibilityRole="button"
-            accessibilityLabel="Send message"
-            accessibilityState={{ disabled: inputDisabled }}
-          >
-            <Ionicons
-              name="arrow-up"
-              size={20}
-              color={inputDisabled ? Colors.textDisabled : Colors.background}
-            />
-          </TouchableOpacity>
-        </View>
+        <Composer
+          value={input}
+          onChangeText={handleInputChange}
+          onSend={sendMessage}
+          canSend={!inputDisabled}
+          uploading={uploading}
+          placeholder="Message · @ to mention"
+          onPhoto={handleImageSend}
+          onGif={() => setShowGifPicker(true)}
+          onPlace={() => setShowPlacePicker(true)}
+          onLocation={() => handleShareLocation()}
+        />
       </KeyboardAvoidingView>
 
       {/* Reaction picker modal */}
@@ -1510,19 +1450,6 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   },
   replyBannerPreview: { fontFamily: Fonts.body, fontSize: FontSize.xs, color: Colors.textMuted },
   // GIF button
-  gifBtn: {
-    height: 44,
-    paddingHorizontal: Spacing.xs + 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  gifBtnText: {
-    fontFamily: Fonts.bodyBold,
-    fontSize: FontSize.sm,
-    fontWeight: FontWeight.heavy,
-    color: Colors.textMuted,
-    letterSpacing: 0.5,
-  },
   reactionsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -1604,47 +1531,6 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     fontSize: FontSize.xs,
     color: Colors.textMuted,
     fontStyle: 'italic',
-  },
-  inputBar: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    paddingHorizontal: Spacing.md,
-    paddingTop: Spacing.sm,
-    paddingBottom: Platform.OS === 'ios' ? 28 : Spacing.md,
-    gap: Spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: Colors.border,
-    backgroundColor: Colors.backgroundAlt,
-  },
-  attachBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  input: {
-    flex: 1,
-    minHeight: 44,
-    backgroundColor: Colors.backgroundAlt,
-    borderWidth: 1.5,
-    borderColor: Colors.borderStrong,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.sm + 2,
-    paddingTop: Platform.OS === 'ios' ? 12 : 8,
-    paddingBottom: Platform.OS === 'ios' ? 12 : 8,
-    color: Colors.text,
-    fontFamily: Fonts.body,
-    fontSize: FontSize.md,
-    lineHeight: 21,
-    maxHeight: 120,
-  },
-  sendBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sendBtnDisabled: {
-    backgroundColor: Colors.surfaceRaised,
-    borderWidth: 1,
-    borderColor: Colors.border,
   },
   emptyChat: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: Spacing.xs + 2 },
   emptyChatIcon: {

@@ -36,9 +36,10 @@ const ConfettiParticles = forwardRef<ConfettiRef>((_, ref) => {
     [Colors]
   );
 
-  // Accent celebration palette — the ONLY place hue is used in confetti.
+  // "Accent" burst: the high-contrast end of the monochrome range (no hue —
+  // the old green read as cheap and off-brand).
   const ACCENT_COLORS = useMemo(
-    () => [Colors.accent, '#3FB56C', '#137A3D', '#ffffff', Colors.accent] as const,
+    () => [Colors.primary, Colors.text, Colors.textSecondary, '#ffffff', Colors.primary] as const,
     [Colors]
   );
 

@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   FlatList,
   RefreshControl,
   StyleSheet,
@@ -44,6 +43,7 @@ import { useToast } from '../../components/Toast';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
+import OrbitLoader from '../../components/motion/OrbitLoader';
 
 function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number) {
   const R = 6371;
@@ -286,7 +286,7 @@ const PlanCard = React.memo(function PlanCard({
           accessibilityLabel={`${actionLabel}: ${item.title}`}
         >
           {joining ? (
-            <ActivityIndicator size="small" color={'#ffffff'} />
+            <OrbitLoader size="small" color={'#ffffff'} />
           ) : (
             <>
               <Text

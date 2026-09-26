@@ -17,6 +17,7 @@ import { doc, onSnapshot, updateDoc, deleteDoc } from 'firebase/firestore';
 import * as Haptics from 'expo-haptics';
 import { auth, db } from '../lib/firebase';
 import ThemePicker from '../components/ThemePicker';
+import Tutorial from '../components/tutorial/Tutorial';
 import ScreenWrapper from '../components/ScreenWrapper';
 import { FontSize, FontWeight, Spacing, Radius, Fonts, type ThemePalette } from '../lib/theme';
 import { useTheme, useThemedStyles } from '../lib/ThemeContext';
@@ -45,6 +46,7 @@ export default function SettingsScreen() {
   const [pushDiag, setPushDiag] = useState<PushDiagnostics | null>(null);
   const [hasToken, setHasToken] = useState(false);
   const [reRegistering, setReRegistering] = useState(false);
+  const [showTutorial, setShowTutorial] = useState(false);
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
 
@@ -318,6 +320,13 @@ export default function SettingsScreen() {
         <Text style={styles.sectionLabel}>Help & About</Text>
         <View style={styles.section}>
           <ActionRow
+            icon="play-circle-outline"
+            label="Replay tutorial"
+            description="Swipes, holds and the basics"
+            onPress={() => setShowTutorial(true)}
+          />
+          <View style={styles.divider} />
+          <ActionRow
             icon="mail-outline"
             label="Contact Support"
             description={SUPPORT_EMAIL}
@@ -388,6 +397,7 @@ export default function SettingsScreen() {
 
         <Text style={styles.version}>{APP_VERSION}</Text>
       </ScrollView>
+      <Tutorial visible={showTutorial} onDone={() => setShowTutorial(false)} />
     </ScreenWrapper>
   );
 }

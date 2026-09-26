@@ -3,9 +3,10 @@ import { render, screen, fireEvent } from '@testing-library/react-native';
 import ReactionButton from '../../components/plan-detail/ReactionButton';
 
 describe('ReactionButton', () => {
-  it('renders the emoji and hides a zero count', () => {
+  it('renders the reaction as its icon and hides a zero count', () => {
     render(<ReactionButton emoji="Fire" count={0} reacted={false} onPress={jest.fn()} />);
-    expect(screen.getByText('Fire')).toBeOnTheScreen();
+    expect(screen.getByText('flame')).toBeOnTheScreen(); // Ionicons mock renders the icon name
+    expect(screen.getByLabelText('React Fire')).toBeOnTheScreen();
     expect(screen.queryByText('0')).toBeNull();
   });
 

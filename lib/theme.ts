@@ -74,10 +74,6 @@ const lightColors = {
   // every palette, so it never turns invisible on a non-flipping dark surface.
   onDark:       '#ffffff',
 
-  // ── Accent (celebrations ONLY — the one hue in the app) ────────────────────
-  accent:      '#1E9E52',              // success green — celebrations ONLY
-  accentGlow:  'rgba(30,158,82,0.35)', // accent glow for the celebration pulse
-
   // ── Notification badge (the one "alert" hue) ───────────────────────────────
   // Red is a SECOND deliberate exception to the monochrome rule, scoped ONLY to
   // notification dots/badges (unread DMs, pending friend requests). Constant in
@@ -100,7 +96,7 @@ export type ThemePalette = typeof lightColors;
 // Dark palettes. Backgrounds darken, foregrounds/text lighten, black-based
 // rgba overlays/borders flip to white-based, and `primary` (the strong CTA
 // color) inverts to near-white. `overlay`/`overlayLight` stay dark (modal
-// backdrops). `accent`/`accentGlow` are constant — the one deliberate hue.
+// backdrops).
 // FIRST-CUT values — refine on device (some tokens are semantically entangled).
 const midnightColors: ThemePalette = {
   background: '#121212', backgroundAlt: '#161616', surface: '#161616',
@@ -118,7 +114,6 @@ const midnightColors: ThemePalette = {
   border: 'rgba(255,255,255,0.12)', borderStrong: 'rgba(255,255,255,0.30)',
   overlay: 'rgba(0,0,0,0.60)', overlayLight: 'rgba(0,0,0,0.40)',
   onDark: '#ffffff',
-  accent: '#1E9E52', accentGlow: 'rgba(30,158,82,0.35)',
   notification: '#EF4444', notificationText: '#ffffff',
   card: '#1f1f1f', cardElevated: '#272727',
   primaryLegacyRose: '#e0e0e0',
