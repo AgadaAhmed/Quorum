@@ -48,6 +48,8 @@ import { useTheme, useThemedStyles } from '../lib/ThemeContext';
 import { Ionicons } from '@expo/vector-icons';
 import ReactionButton from '../components/plan-detail/ReactionButton';
 import ReactionBar from '../components/plan-detail/ReactionBar';
+import StickerPicker from '../components/StickerPicker';
+import StickerMessage, { type StickerRef } from '../components/chat/StickerMessage';
 import ChecklistRow from '../components/plan-detail/ChecklistRow';
 import PollTab from '../components/plan-detail/PollTab';
 import SOSModal from '../components/plan-detail/SOSModal';
@@ -130,6 +132,7 @@ export default function PlanDetailScreen() {
   // Bumped on each of *your* votes to replay the "+1" rising off the count.
   const [plusOneKey, setPlusOneKey] = useState(0);
   const [reactionBarOpen, setReactionBarOpen] = useState(false);
+  const [showStickerPicker, setShowStickerPicker] = useState(false);
 
   const [uid, setUid] = useState(auth.currentUser?.uid || '');
 
@@ -628,6 +631,27 @@ export default function PlanDetailScreen() {
     } catch {
       setNewComment(text);
       showToast('Failed to add comment', 'error');
+    }
+  };
+
+  const handleStickerComment = async (sticker: StickerRef) => {
+    setShowStickerPicker(false);
+    if (!plan) return;
+    Haptics.selectionAsync();
+    const commentId = `${uid}_${Date.now()}`;
+    const myName = participantNames[uid] || auth.currentUser?.email?.split('@')[0] || 'You';
+    try {
+      await updateDoc(doc(db, 'plans', plan.id), {
+        [`comments.${commentId}`]: {
+          text: '',
+          sticker,
+          authorId: uid,
+          authorName: myName.slice(0, 50),
+          timestamp: Date.now(),
+        },
+      });
+    } catch {
+      showToast('Failed to add sticker', 'error');
     }
   };
 
@@ -1341,7 +1365,11 @@ export default function PlanDetailScreen() {
                   <Text style={styles.commentAuthor}>{isOwn ? 'You' : comment.authorName}</Text>
                   <Text style={styles.commentTime}>{formatTimeAgo(comment.timestamp)}</Text>
                 </View>
-                <Text style={styles.commentText}>{comment.text}</Text>
+                {comment.sticker ? (
+                  <StickerMessage sticker={comment.sticker} size={96} />
+                ) : (
+                  <Text style={styles.commentText}>{comment.text}</Text>
+                )}
               </View>
               {canDelete && (
                 <TouchableOpacity
@@ -1365,6 +1393,15 @@ export default function PlanDetailScreen() {
         )}
 
         <View style={[styles.checklistInputRow, styles.commentInputRow]}>
+          <TouchableOpacity
+            onPress={() => setShowStickerPicker(true)}
+            hitSlop={HIT_SLOP}
+            accessibilityRole="button"
+            accessibilityLabel="Add a sticker"
+            style={styles.commentStickerBtn}
+          >
+            <Ionicons name="happy-outline" size={20} color={Colors.textSecondary} />
+          </TouchableOpacity>
           <TextInput
             style={styles.checklistInput}
             value={newComment}
@@ -1575,6 +1612,12 @@ export default function PlanDetailScreen() {
 
       {/* Quorum reached: the voters converge on the plan (monochrome, no confetti) */}
       <QuorumBurst ref={burstRef} />
+
+      <StickerPicker
+        visible={showStickerPicker}
+        onSelect={handleStickerComment}
+        onClose={() => setShowStickerPicker(false)}
+      />
 
       <ReactionBar
         visible={reactionBarOpen}
@@ -1909,6 +1952,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   commentTime: { fontSize: FontSize.xs, color: Colors.textMuted },
   commentText: { fontSize: FontSize.md, color: Colors.textSecondary, lineHeight: 20 },
   commentInputRow: { marginTop: 12, marginBottom: 0 },
+  commentStickerBtn: { justifyContent: 'center', paddingRight: 8 },
   commentsEmpty: { alignItems: 'center', paddingVertical: 16 },
   commentsEmptyText: { color: Colors.textMuted, fontSize: FontSize.sm },
   ratingCard: {

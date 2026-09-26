@@ -42,7 +42,14 @@ export const AVATAR_OVERLAP = -8;
 export const MAX_VISIBLE_AVATARS = 10;
 
 export type ChecklistItem = { text: string; completedBy: string | null; addedBy: string };
-export type CommentEntry = { text: string; authorId: string; authorName: string; timestamp: number };
+export type CommentEntry = {
+  text: string;
+  authorId: string;
+  authorName: string;
+  timestamp: number;
+  /** A sticker comment; `text` is '' when present. */
+  sticker?: { id: string; url: string; stillUrl: string };
+};
 
 export const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
 
