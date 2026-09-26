@@ -3,7 +3,9 @@ import { Modal, Pressable, StyleSheet, Text, TextInput, TouchableOpacity, View }
 import { Ionicons } from '@expo/vector-icons';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
-import { titleForTime, TIME_TITLE_PARTS, type PlaceReview } from '../../lib/places';
+import { titleForTime, TIME_TITLE_PARTS, type Place, type PlaceReview } from '../../lib/places';
+import { bestAndWorst } from '../../lib/reviewUtils';
+import VenueReviewsSheet from './VenueReviewsSheet';
 
 interface Props {
   visible: boolean;
@@ -14,6 +16,8 @@ interface Props {
   rating?: number | null;
   reviewCount?: number | null;
   reviews?: PlaceReview[];
+  /** The venue, so the full reviews sheet can open from here. */
+  place?: Place | null;
 }
 
 /** Five-star row; fills whole/half/empty stars from a 0–5 rating. */
@@ -37,6 +41,7 @@ export default function TitlePopup({
   rating,
   reviewCount,
   reviews,
+  place,
 }: Props) {
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
@@ -47,6 +52,8 @@ export default function TitlePopup({
   );
 
   const [selected, setSelected] = useState(() => titleForTime(venueName, when));
+  const [showReviews, setShowReviews] = useState(false);
+  const best = useMemo(() => bestAndWorst(reviews ?? []).best, [reviews]);
 
   const handleConfirm = useCallback(() => {
     onConfirm(selected.trim() || venueName);
@@ -78,9 +85,9 @@ export default function TitlePopup({
             </View>
           ) : null}
 
-          {reviews && reviews.length > 0 ? (
+          {best ? (
             <View style={styles.reviews}>
-              {reviews.slice(0, 2).map((r, i) => (
+              {[best].map((r, i) => (
                 <View key={i} style={styles.review}>
                   <View style={styles.reviewHead}>
                     <Text style={styles.reviewAuthor} numberOfLines={1}>
@@ -99,6 +106,19 @@ export default function TitlePopup({
                 </View>
               ))}
             </View>
+          ) : null}
+
+          {place ? (
+            <TouchableOpacity
+              style={styles.seeAll}
+              onPress={() => setShowReviews(true)}
+              accessibilityRole="button"
+              accessibilityLabel="See all reviews"
+            >
+              <Ionicons name="chatbubbles-outline" size={15} color={Colors.text} />
+              <Text style={styles.seeAllText}>See all reviews · best, worst & Quorum reviews</Text>
+              <Ionicons name="chevron-forward" size={15} color={Colors.textMuted} />
+            </TouchableOpacity>
           ) : null}
 
           <View style={styles.chipRow}>
@@ -140,6 +160,7 @@ export default function TitlePopup({
           </TouchableOpacity>
         </Pressable>
       </Pressable>
+      <VenueReviewsSheet place={place ?? null} visible={showReviews} onClose={() => setShowReviews(false)} />
     </Modal>
   );
 }
@@ -265,4 +286,9 @@ const makeStyles = (Colors: ThemePalette) =>
       fontWeight: FontWeight.semibold,
       color: Colors.background,
     },
-  });
+    seeAll: {
+    flexDirection: 'row', alignItems: 'center', gap: Spacing.xs, marginBottom: Spacing.sm,
+    borderWidth: 1, borderColor: Colors.border, borderRadius: Radius.md, paddingVertical: 10, paddingHorizontal: Spacing.sm,
+  },
+  seeAllText: { flex: 1, fontSize: FontSize.sm, fontWeight: FontWeight.semibold, color: Colors.text },
+});

@@ -333,6 +333,24 @@ async function check(name, promise) {
   await check('user CANNOT read reports',
     assertFails(getDocs(collection(bob, 'reports'))));
 
+  // ───────────────────────── Quorum venue reviews ─────────────────────────
+  console.log('\nVenue reviews:');
+  const rev = (who, extra = {}) => ({ rating: 4, text: 'Great spot', authorId: who, authorName: who, ...extra });
+  await check('user CAN write their own venue review',
+    assertSucceeds(setDoc(doc(bob, 'venueReviews/place1/reviews/bob'), rev('bob'))));
+  await check('anyone signed in CAN read venue reviews',
+    assertSucceeds(getDocs(collection(carol, 'venueReviews/place1/reviews'))));
+  await check("user CANNOT write a review as someone else",
+    assertFails(setDoc(doc(bob, 'venueReviews/place1/reviews/carol'), rev('carol'))));
+  await check('review rating must be 1-5',
+    assertFails(setDoc(doc(carol, 'venueReviews/place1/reviews/carol'), rev('carol', { rating: 9 }))));
+  await check('review text is capped at 500 chars',
+    assertFails(setDoc(doc(carol, 'venueReviews/place1/reviews/carol'), rev('carol', { text: 'x'.repeat(501) }))));
+  await check('review cannot carry extra fields',
+    assertFails(setDoc(doc(carol, 'venueReviews/place1/reviews/carol'), rev('carol', { verified: true }))));
+  await check('user CAN delete their own review',
+    assertSucceeds(deleteDoc(doc(bob, 'venueReviews/place1/reviews/bob'))));
+
   await testEnv.cleanup();
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed === 0 ? 0 : 1);

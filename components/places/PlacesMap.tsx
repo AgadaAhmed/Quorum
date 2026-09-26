@@ -7,6 +7,7 @@ import VenueStatsLine from './VenueStatsLine';
 import { placePhotoUrl, type LatLng, type Place } from '../../lib/places';
 import { mapStyleFor } from '../../lib/mapStyle';
 import { openInMaps } from '../../lib/openInMaps';
+import VenueReviewsSheet from './VenueReviewsSheet';
 import { FontSize, FontWeight, Radius, Spacing, THEME_META, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemeControls, useThemedStyles } from '../../lib/ThemeContext';
 
@@ -31,6 +32,7 @@ export default function PlacesMap({ center, places, onPickVenue, actionLabel = '
   const dark = THEME_META[themeName].dark;
   const [selected, setSelected] = useState<Place | null>(null);
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [showReviews, setShowReviews] = useState(false);
 
   // Resolve a larger photo for the selected venue's popup.
   useEffect(() => {
@@ -179,6 +181,15 @@ export default function PlacesMap({ center, places, onPickVenue, actionLabel = '
           ) : null}
           <VenueStatsLine placeId={selected.placeId} />
           <TouchableOpacity
+            style={styles.reviewsBtn}
+            onPress={() => setShowReviews(true)}
+            accessibilityRole="button"
+            accessibilityLabel={`Reviews for ${selected.name}`}
+          >
+            <Ionicons name="chatbubbles-outline" size={15} color={Colors.text} />
+            <Text style={styles.reviewsBtnText}>Reviews</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
             style={styles.startBtn}
             onPress={() => onPickVenue(selected)}
             activeOpacity={0.85}
@@ -190,6 +201,7 @@ export default function PlacesMap({ center, places, onPickVenue, actionLabel = '
           </TouchableOpacity>
         </View>
       ) : null}
+      <VenueReviewsSheet place={selected} visible={showReviews && !!selected} onClose={() => setShowReviews(false)} />
     </View>
   );
 }
@@ -230,6 +242,18 @@ const makeStyles = (Colors: ThemePalette) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
+    reviewsBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      marginTop: Spacing.xs,
+      paddingVertical: 9,
+      borderRadius: Radius.md,
+      borderWidth: 1,
+      borderColor: Colors.border,
+    },
+    reviewsBtnText: { fontSize: FontSize.sm, fontWeight: FontWeight.semibold, color: Colors.text },
     closeBtn: {
       position: 'absolute',
       top: Spacing.sm + 6,

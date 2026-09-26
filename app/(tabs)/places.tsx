@@ -204,6 +204,7 @@ export default function PlacesScreen() {
         rating={venue?.rating}
         reviewCount={venue?.userRatingCount}
         reviews={venue?.reviews}
+        place={venue}
         when={new Date()}
         onConfirm={(title) => venue && goToCreatePlan(venue, title)}
         onClose={closePopup}

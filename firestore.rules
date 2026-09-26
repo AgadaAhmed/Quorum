@@ -153,6 +153,24 @@ service cloud.firestore {
       }
     }
 
+    // ── Quorum venue reviews ────────────────────────────────────────────────
+    // One review per person per venue (doc id = author uid). Readable by anyone
+    // signed in; you can only write or delete your own, with a fixed shape.
+    match /venueReviews/{placeId}/reviews/{authorId} {
+      allow read: if isAuth();
+      allow delete: if isAuth() && request.auth.uid == authorId;
+      allow create, update: if isAuth()
+        && request.auth.uid == authorId
+        && request.resource.data.authorId == authorId
+        && request.resource.data.keys().hasOnly(['rating', 'text', 'authorId', 'authorName', 'createdAt', 'updatedAt'])
+        && request.resource.data.rating is int
+        && request.resource.data.rating >= 1 && request.resource.data.rating <= 5
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 500
+        && request.resource.data.authorName is string
+        && request.resource.data.authorName.size() <= 50;
+    }
+
     // ── Reports ──────────────────────────────────────────────────────────────
     // Anyone signed in may file a report, only as themselves, with a fixed
     // shape. Nobody reads them from the app (reviewed in the console).

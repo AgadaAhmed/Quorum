@@ -221,7 +221,8 @@ function placesCacheKey(lat, lng, category) {
   const r = (n) => Math.round(n * 1000) / 1000; // ~110m granularity
   // v2: bumped when the query (includedTypes) changed, so stale unfiltered
   // "all" results from v1 are ignored instead of served until TTL.
-  return `v2_${r(lat)}_${r(lng)}_${category || 'all'}`;
+  // v3: cache entries now carry all (up to 5) Google reviews at fuller length.
+  return `v3_${r(lat)}_${r(lng)}_${category || 'all'}`;
 }
 
 /**
@@ -322,11 +323,12 @@ exports.placesSearch = onCall({ secrets: [PLACES_API_KEY] }, async (req) => {
     types: p.types || [],
     rating: typeof p.rating === 'number' ? p.rating : null,
     userRatingCount: typeof p.userRatingCount === 'number' ? p.userRatingCount : null,
-    // Keep only the first 3 reviews, trimmed, so the cache doc stays small.
-    reviews: (p.reviews || []).slice(0, 3).map((r) => ({
+    // Google's API returns at most 5 reviews per place — keep all of them
+    // (text capped so the cache doc stays well under Firestore's 1MB limit).
+    reviews: (p.reviews || []).slice(0, 5).map((r) => ({
       author: (r.authorAttribution && r.authorAttribution.displayName) || 'Guest',
       rating: typeof r.rating === 'number' ? r.rating : null,
-      text: ((r.text && r.text.text) || (r.originalText && r.originalText.text) || '').slice(0, 320),
+      text: ((r.text && r.text.text) || (r.originalText && r.originalText.text) || '').slice(0, 1200),
       relativeTime: r.relativePublishTimeDescription || '',
     })),
     // Feature B (sponsored venues) will later set featured:true for paid places here.

@@ -679,6 +679,7 @@ export default function DiscoverScreen() {
         rating={venue?.rating}
         reviewCount={venue?.userRatingCount}
         reviews={venue?.reviews}
+        place={venue}
         when={new Date()}
         onConfirm={(title) => venue && goToCreatePlan(venue, title)}
         onClose={closeTitlePopup}

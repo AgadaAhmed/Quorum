@@ -173,6 +173,7 @@ export default function ConnectScreen() {
         rating={venue?.rating}
         reviewCount={venue?.userRatingCount}
         reviews={venue?.reviews}
+        place={venue}
         when={new Date()}
         onConfirm={(title) => venue && goToCreatePlan(venue, title)}
         onClose={() => setVenue(null)}
