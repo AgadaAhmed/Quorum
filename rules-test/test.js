@@ -351,6 +351,31 @@ async function check(name, promise) {
   await check('user CAN delete their own review',
     assertSucceeds(deleteDoc(doc(bob, 'venueReviews/place1/reviews/bob'))));
 
+  // ───────────────────────── Live location ─────────────────────────
+  console.log('\nLive location:');
+  const { serverTimestamp } = require('firebase/firestore');
+  const loc = (extra = {}) => ({ lat: -26.1, lng: 28.05, accuracy: 12, speed: 1.4, heading: 90, moving: true, updatedAt: serverTimestamp(), viewers: ['bob'], ...extra });
+  await check('user CAN share their own location',
+    assertSucceeds(setDoc(doc(alice, 'liveLocations/alice'), loc())));
+  await check('user CANNOT write someone else\'s location',
+    assertFails(setDoc(doc(bob, 'liveLocations/alice'), loc())));
+  await check('a named viewer CAN read the location',
+    assertSucceeds(getDoc(doc(bob, 'liveLocations/alice'))));
+  await check('a non-viewer CANNOT read the location',
+    assertFails(getDoc(doc(carol, 'liveLocations/alice'))));
+  await check('viewer CAN list locations shared with them',
+    assertSucceeds(getDocs(query(collection(bob, 'liveLocations'), where('viewers', 'array-contains', 'bob')))));
+  await check('nobody CAN list every location',
+    assertFails(getDocs(collection(carol, 'liveLocations'))));
+  await check('location cannot carry extra fields',
+    assertFails(setDoc(doc(alice, 'liveLocations/alice'), loc({ note: 'hi' }))));
+  await check('latitude must be in range',
+    assertFails(setDoc(doc(alice, 'liveLocations/alice'), loc({ lat: 200 }))));
+  await check('updatedAt must be the server time',
+    assertFails(setDoc(doc(alice, 'liveLocations/alice'), loc({ updatedAt: new Date(0) }))));
+  await check('user CAN stop sharing (delete)',
+    assertSucceeds(deleteDoc(doc(alice, 'liveLocations/alice'))));
+
   await testEnv.cleanup();
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed === 0 ? 0 : 1);

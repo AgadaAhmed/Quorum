@@ -193,20 +193,48 @@ exports.checkUsername = onCall(async (request) => {
 const PLACES_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days (Google allows <=30)
 const PLACES_DAILY_CAP = 300;                        // per-user Google calls/day
 
-// App-category -> Google (New) includedTypes for Nearby Search.
-const CATEGORY_TO_TYPES = {
-  Food:   ['restaurant', 'cafe', 'bakery', 'meal_takeaway'],
-  Party:  ['bar', 'night_club', 'movie_theater', 'amusement_park', 'bowling_alley'],
-  Sports: ['gym', 'stadium', 'sports_complex'],
-  Art:    ['art_gallery', 'museum'],
-  Study:  ['library', 'book_store'],
-  Travel: ['tourist_attraction', 'park'],
+// App category -> how to ask Google (Places API New) for it.
+//   primary: match on the place's PRIMARY type only. Accurate: a supermarket that
+//            also lists "bakery" or "art_gallery" as a side type is not returned.
+//   types:   match on any type (restaurants use dozens of cuisine primaries like
+//            italian_restaurant, so Food needs this), then post-filtered by
+//            primaryType against FOOD_PRIMARY.
+// Every type here was checked against the live API (an unsupported type 400s the
+// whole request).
+const CATEGORY_QUERY = {
+  Food:   { types: ['restaurant', 'cafe', 'coffee_shop', 'bakery', 'ice_cream_shop', 'dessert_shop', 'brunch_restaurant', 'fast_food_restaurant'] },
+  Party:  { primary: ['bar', 'night_club', 'pub', 'wine_bar', 'cocktail_bar', 'lounge_bar', 'bar_and_grill', 'karaoke', 'comedy_club', 'beer_garden', 'brewpub'] },
+  Music:  { primary: ['live_music_venue', 'concert_hall', 'night_club', 'karaoke', 'opera_house', 'amphitheatre', 'philharmonic_hall'] },
+  Art:    { primary: ['art_gallery', 'museum', 'art_studio', 'cultural_center', 'performing_arts_theater', 'history_museum'] },
+  Gaming: { primary: ['video_arcade', 'amusement_center', 'bowling_alley', 'amusement_park', 'go_karting_venue', 'paintball_center', 'miniature_golf_course'] },
+  Sports: { primary: ['gym', 'fitness_center', 'stadium', 'sports_complex', 'sports_club', 'golf_course', 'swimming_pool', 'ice_skating_rink', 'athletic_field', 'sports_activity_location'] },
+  Study:  { primary: ['library', 'book_store', 'coffee_shop', 'cafe'] },
+  Travel: { primary: ['tourist_attraction', 'park', 'national_park', 'zoo', 'aquarium', 'hiking_area', 'botanical_garden', 'observation_deck', 'beach', 'historical_landmark'] },
 };
 
-// Default set for the "All" view + the Discover carousel (no category chosen):
-// the union of every mapped category, so we only surface social/leisure venues
-// instead of every business nearby (no truck-rental firms, plumbers, etc.).
-const DEFAULT_INCLUDED_TYPES = [...new Set(Object.values(CATEGORY_TO_TYPES).flat())];
+// "All" (no category): the curated primary types plus the core food ones, so the
+// default feed is social venues only. Google caps a list at 50 types, so the
+// everyday utility ones (gyms, pools, libraries) stay under their own filters.
+const NOT_IN_ALL = ['gym', 'fitness_center', 'swimming_pool', 'athletic_field', 'sports_activity_location',
+  'library', 'book_store', 'philharmonic_hall', 'opera_house'];
+const ALL_PRIMARY = [...new Set(Object.values(CATEGORY_QUERY).flatMap((c) => c.primary || []).concat(
+  ['restaurant', 'cafe', 'coffee_shop', 'bakery', 'brunch_restaurant']))].filter((t) => !NOT_IN_ALL.includes(t));
+
+// Never a hangout: groceries, retail, fuel, services. Excluded at the source and
+// checked again after (a place can carry these as side types).
+const NOT_A_HANGOUT = [
+  'supermarket', 'grocery_store', 'convenience_store', 'department_store', 'shopping_mall', 'gas_station',
+  'hypermarket', 'food_store', 'liquor_store', 'pharmacy', 'drugstore', 'discount_store', 'warehouse_store',
+  'wholesaler', 'store', 'butcher_shop', 'market', 'asian_grocery_store', 'car_repair', 'lodging', 'hotel',
+];
+const FOOD_PRIMARY = /(restaurant|cafe|coffee|bakery|dessert|ice_cream|steak_house|diner|bistro|brasserie|food_court|tea_house|juice|pizza|sandwich|bagel|donut|chocolate|confectionery|deli|bar_and_grill|meal_takeaway)/;
+
+// Too few reviews usually means a registered business, not a place people go.
+const MIN_RATINGS = 8;
+// Search radius, widened once when a niche category comes back thin.
+const RADIUS_M = 5000;
+const WIDE_RADIUS_M = 15000;
+const THIN_RESULTS = 6;
 
 // Dietary filters. Google Places (New) has no structured "halal" attribute and
 // Nearby Search takes no keyword, so these route to Text Search instead, using
@@ -217,12 +245,122 @@ const DIETARY_QUERY = {
   Vegetarian: 'vegetarian restaurant',
 };
 
+/** True when a Google place is a real hangout for this category. */
+function isHangout(p, category) {
+  const primary = p.primaryType || '';
+  if (NOT_A_HANGOUT.includes(primary)) return false;
+  if ((p.types || []).some((t) => t === 'supermarket' || t === 'grocery_store' || t === 'gas_station')) return false;
+  if ((p.userRatingCount || 0) < MIN_RATINGS) return false;
+  if ((category === 'Food' || DIETARY_QUERY[category]) && !FOOD_PRIMARY.test(primary)) return false;
+  return true;
+}
+
+const PLACE_FIELD_MASK =
+  'places.id,places.displayName,places.formattedAddress,places.addressComponents,places.location,places.types,places.primaryType,places.rating,places.userRatingCount,places.reviews,places.photos';
+
+/** "Rosebank · Johannesburg" from Google's address components. */
+function regionFromComponents(components) {
+  const find = (...types) => {
+    for (const t of types) {
+      const c = (components || []).find((x) => (x.types || []).includes(t));
+      if (c) return c.longText || c.shortText || '';
+    }
+    return '';
+  };
+  const area = find('sublocality_level_1', 'sublocality', 'neighborhood');
+  const city = find('locality', 'administrative_area_level_2');
+  return { area, city, region: [area, city].filter((v, i, a) => v && a.indexOf(v) === i).join(' · ') };
+}
+
+/** Google place (API New) -> the app's venue shape (shared by search + query). */
+function toPlace(p, lat, lng) {
+  const { area, city, region } = regionFromComponents(p.addressComponents);
+  return {
+    placeId: p.id,
+    name: (p.displayName && p.displayName.text) || 'Unknown place',
+    address: p.formattedAddress || '',
+    area,
+    city,
+    region,
+    lat: p.location ? p.location.latitude : lat,
+    lng: p.location ? p.location.longitude : lng,
+    types: p.types || [],
+    primaryType: p.primaryType || null,
+    rating: typeof p.rating === 'number' ? p.rating : null,
+    userRatingCount: typeof p.userRatingCount === 'number' ? p.userRatingCount : null,
+    // Google's API returns at most 5 reviews per place — keep all of them
+    // (text capped so the cache doc stays well under Firestore's 1MB limit).
+    reviews: (p.reviews || []).slice(0, 5).map((r) => ({
+      author: (r.authorAttribution && r.authorAttribution.displayName) || 'Guest',
+      rating: typeof r.rating === 'number' ? r.rating : null,
+      text: ((r.text && r.text.text) || (r.originalText && r.originalText.text) || '').slice(0, 1200),
+      relativeTime: r.relativePublishTimeDescription || '',
+    })),
+    // Feature B (sponsored venues) will later set featured:true for paid places here.
+    photoRef: p.photos && p.photos[0] ? p.photos[0].name : null, // "places/XX/photos/YY"
+    source: 'google',
+    featured: false,
+  };
+}
+
+/** POST to Places API (New) with the shared field mask; returns places[]. */
+async function googlePlaces(endpoint, body) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 10000);
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': PLACES_API_KEY.value(),
+        'X-Goog-FieldMask': PLACE_FIELD_MASK,
+      },
+      body: JSON.stringify(body),
+      signal: ctrl.signal,
+    });
+    if (!resp.ok) {
+      const text = await resp.text().catch(() => '');
+      throw new Error(`google ${resp.status}: ${text.slice(0, 300)}`);
+    }
+    return (await resp.json()).places || [];
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+/** Resolve a photo ref to a short-lived googleusercontent URL (cached 7 days). */
+async function resolvePhoto(photoRef, maxWidthPx) {
+  const photoCacheRef = db.doc(`venuePhotoCache/${photoRef.replace(/\//g, '_')}`);
+  const hit = await photoCacheRef.get();
+  if (hit.exists) {
+    const d = hit.data();
+    if (d.fetchedAt && Date.now() - d.fetchedAt.toMillis() < PLACES_CACHE_TTL_MS) return d.url || null;
+  }
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    const resp = await fetch(
+      `https://places.googleapis.com/v1/${photoRef}/media?maxWidthPx=${maxWidthPx}&skipHttpRedirect=true&key=${PLACES_API_KEY.value()}`,
+      { signal: ctrl.signal });
+    if (!resp.ok) return null;
+    const url = (await resp.json()).photoUri || null;
+    await photoCacheRef.set({ url, fetchedAt: admin.firestore.FieldValue.serverTimestamp() }).catch(() => {});
+    return url;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
 function placesCacheKey(lat, lng, category) {
   const r = (n) => Math.round(n * 1000) / 1000; // ~110m granularity
   // v2: bumped when the query (includedTypes) changed, so stale unfiltered
   // "all" results from v1 are ignored instead of served until TTL.
   // v3: cache entries now carry all (up to 5) Google reviews at fuller length.
-  return `v3_${r(lat)}_${r(lng)}_${category || 'all'}`;
+  // v4: curated primary-type queries + hangout filter (no supermarkets).
+  // v5: + area/city/region tags.
+  return `v5_${r(lat)}_${r(lng)}_${category || 'all'}`;
 }
 
 /**
@@ -241,7 +379,7 @@ exports.placesSearch = onCall({ secrets: [PLACES_API_KEY] }, async (req) => {
   }
   // Clamp to a known category (or '') BEFORE it reaches the cache key: category
   // flows into the Firestore doc path, where a stray '/' would corrupt the path.
-  category = (CATEGORY_TO_TYPES[category] || DIETARY_QUERY[category]) ? category : '';
+  category = (CATEGORY_QUERY[category] || DIETARY_QUERY[category]) ? category : '';
 
   const cacheRef = db.doc(`venuesCache/${placesCacheKey(lat, lng, category)}`);
   const cached = await cacheRef.get();
@@ -267,88 +405,118 @@ exports.placesSearch = onCall({ secrets: [PLACES_API_KEY] }, async (req) => {
   // they use Text Search with a keyword; everything else is a type-based Nearby
   // Search ("all" = the curated union, so we never do an unfiltered search).
   const dietaryQuery = DIETARY_QUERY[category];
-  const circle = { center: { latitude: lat, longitude: lng }, radius: 4000 };
+  const spec = CATEGORY_QUERY[category] || { primary: ALL_PRIMARY };
   const endpoint = dietaryQuery
     ? 'https://places.googleapis.com/v1/places:searchText'
     : 'https://places.googleapis.com/v1/places:searchNearby';
-  const body = dietaryQuery
-    ? { textQuery: dietaryQuery, maxResultCount: 20, locationBias: { circle } }
-    : {
-        maxResultCount: 20,
-        locationRestriction: { circle },
-        includedTypes: CATEGORY_TO_TYPES[category] || DEFAULT_INCLUDED_TYPES,
-      };
+  const bodyFor = (radius) => {
+    const circle = { center: { latitude: lat, longitude: lng }, radius };
+    if (dietaryQuery) return { textQuery: dietaryQuery, maxResultCount: 20, locationBias: { circle } };
+    const body = { maxResultCount: 20, locationRestriction: { circle }, excludedPrimaryTypes: NOT_A_HANGOUT };
+    if (spec.primary) body.includedPrimaryTypes = spec.primary;
+    else body.includedTypes = spec.types;
+    return body;
+  };
+
+  const google = (body) => googlePlaces(endpoint, body);
 
   // Any failure talking to Google — thrown fetch (timeout/DNS/reset), a non-OK
   // status, or a JSON parse error — routes through the same stale-cache fallback.
-  let json;
+  let raw;
+  let calls = 1;
   try {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 10000);
-    let resp;
-    try {
-      // Places API (New). Field mask is REQUIRED and is identical for Nearby
-      // and Text Search (both return `places[]` with these fields).
-      resp = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Goog-Api-Key': PLACES_API_KEY.value(),
-          'X-Goog-FieldMask':
-            'places.id,places.displayName,places.formattedAddress,places.location,places.types,places.rating,places.userRatingCount,places.reviews,places.photos',
-        },
-        body: JSON.stringify(body),
-        signal: ctrl.signal,
-      });
-    } finally {
-      clearTimeout(t);
+    raw = (await google(bodyFor(RADIUS_M))).filter((p) => isHangout(p, category));
+    // Niche categories (Gaming, Music) can be sparse nearby: widen once.
+    if (raw.length < THIN_RESULTS && !dietaryQuery) {
+      calls += 1;
+      const seen = new Set(raw.map((p) => p.id));
+      const wide = (await google(bodyFor(WIDE_RADIUS_M))).filter((p) => isHangout(p, category) && !seen.has(p.id));
+      raw = raw.concat(wide);
     }
-    if (!resp.ok) {
-      const text = await resp.text().catch(() => '');
-      throw new Error(`google ${resp.status}: ${text.slice(0, 300)}`);
-    }
-    json = await resp.json();
   } catch (err) {
     logger.error('placesSearch google error', err && err.message ? err.message : err);
     if (cached.exists) return { places: cached.data().places || [], cached: true, stale: true };
     throw new HttpsError('unavailable', 'Places lookup failed.');
   }
+  const json = { places: raw };
 
-  const places = (json.places || []).map((p) => ({
-    placeId: p.id,
-    name: (p.displayName && p.displayName.text) || 'Unknown place',
-    address: p.formattedAddress || '',
-    lat: p.location ? p.location.latitude : lat,
-    lng: p.location ? p.location.longitude : lng,
-    types: p.types || [],
-    rating: typeof p.rating === 'number' ? p.rating : null,
-    userRatingCount: typeof p.userRatingCount === 'number' ? p.userRatingCount : null,
-    // Google's API returns at most 5 reviews per place — keep all of them
-    // (text capped so the cache doc stays well under Firestore's 1MB limit).
-    reviews: (p.reviews || []).slice(0, 5).map((r) => ({
-      author: (r.authorAttribution && r.authorAttribution.displayName) || 'Guest',
-      rating: typeof r.rating === 'number' ? r.rating : null,
-      text: ((r.text && r.text.text) || (r.originalText && r.originalText.text) || '').slice(0, 1200),
-      relativeTime: r.relativePublishTimeDescription || '',
-    })),
-    // Feature B (sponsored venues) will later set featured:true for paid places here.
-    photoRef: p.photos && p.photos[0] ? p.photos[0].name : null, // "places/XX/photos/YY"
-    source: 'google',
-    featured: false,
-  }));
+  const places = (json.places || []).map((p) => toPlace(p, lat, lng));
 
   await cacheRef.set({ places, fetchedAt: admin.firestore.FieldValue.serverTimestamp() });
   // Best-effort: a failed usage-counter write must not fail a request that
   // already has valid places.
   try {
     await usageRef.set(
-      { count: admin.firestore.FieldValue.increment(1), day: today },
+      { count: admin.firestore.FieldValue.increment(calls), day: today },
       { merge: true }
     );
   } catch (err) {
     logger.error('placesSearch usage write failed', err && err.message ? err.message : err);
   }
 
+  return { places, cached: false };
+});
+
+/**
+ * Search places by name as the user types ("sushi", "zoo lake"). Results carry
+ * a small thumbnail URL and region tag so the dropdown needs no extra calls.
+ * Every query is indexed in `venueQueryCache` (per ~1km area + normalised
+ * text) so repeats, and everyone else typing the same thing nearby, are free.
+ */
+const QUERY_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+exports.placesQuery = onCall({ secrets: [PLACES_API_KEY] }, async (req) => {
+  const uid = req.auth && req.auth.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Sign in required.');
+  const lat = Number(req.data && req.data.lat);
+  const lng = Number(req.data && req.data.lng);
+  const q = String((req.data && req.data.q) || '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 60);
+  if (!isFinite(lat) || !isFinite(lng)) throw new HttpsError('invalid-argument', 'lat and lng are required numbers.');
+  if (q.length < 2) return { places: [] };
+
+  const r = (n) => Math.round(n * 100) / 100; // ~1km
+  const slug = q.replace(/[^a-z0-9 ]/g, '').replace(/ /g, '-').slice(0, 60) || 'x';
+  const cacheRef = db.doc(`venueQueryCache/v1_${r(lat)}_${r(lng)}_${slug}`);
+  const cached = await cacheRef.get();
+  if (cached.exists) {
+    const d = cached.data();
+    if (d.fetchedAt && Date.now() - d.fetchedAt.toMillis() < QUERY_CACHE_TTL_MS) {
+      cacheRef.update({ hits: admin.firestore.FieldValue.increment(1) }).catch(() => {});
+      return { places: d.places || [], cached: true };
+    }
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+  const usageRef = db.doc(`venuesUsage/${uid}_${today}`);
+  const usageSnap = await usageRef.get();
+  if (((usageSnap.exists && usageSnap.data().count) || 0) >= PLACES_DAILY_CAP) {
+    return { places: cached.exists ? cached.data().places || [] : [], capped: true };
+  }
+
+  let raw;
+  try {
+    raw = await googlePlaces('https://places.googleapis.com/v1/places:searchText', {
+      textQuery: q,
+      maxResultCount: 10,
+      locationBias: { circle: { center: { latitude: lat, longitude: lng }, radius: 30000 } },
+    });
+  } catch (err) {
+    logger.error('placesQuery google error', err && err.message ? err.message : err);
+    if (cached.exists) return { places: cached.data().places || [], cached: true, stale: true };
+    throw new HttpsError('unavailable', 'Places lookup failed.');
+  }
+
+  // Searching by name may find a small spot, so no review minimum here — but
+  // still never a supermarket, shop or petrol station.
+  const kept = raw.filter((p) => !NOT_A_HANGOUT.includes(p.primaryType || '')
+    && !(p.types || []).some((t) => t === 'supermarket' || t === 'grocery_store' || t === 'gas_station'));
+  const places = await Promise.all(kept.slice(0, 8).map(async (p) => {
+    const place = toPlace(p, lat, lng);
+    place.thumbUrl = place.photoRef ? await resolvePhoto(place.photoRef, 160) : null;
+    return place;
+  }));
+
+  await cacheRef.set({ q, lat: r(lat), lng: r(lng), places, hits: 1, fetchedAt: admin.firestore.FieldValue.serverTimestamp() });
+  usageRef.set({ count: admin.firestore.FieldValue.increment(1), day: today }, { merge: true }).catch(() => {});
   return { places, cached: false };
 });
 

@@ -239,5 +239,26 @@ service cloud.firestore {
       allow read: if isAuth();
       allow write: if false;
     }
+
+    // ── Live location ──────────────────────────────────────────────────────────
+    // Opt-in "friends can see where I am". The owner writes their own doc and
+    // names who may see it in `viewers` (their friends, minus anyone blocked).
+    // Readers list with where('viewers', 'array-contains', me), which the read
+    // rule can prove from the query itself. Turning sharing off deletes the doc.
+    match /liveLocations/{uid} {
+      function validLocation() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['lat', 'lng', 'accuracy', 'speed', 'heading', 'moving', 'updatedAt', 'viewers'])
+          && d.lat is number && d.lat >= -90 && d.lat <= 90
+          && d.lng is number && d.lng >= -180 && d.lng <= 180
+          && d.moving is bool
+          && d.viewers is list && d.viewers.size() <= 1000
+          && !(uid in d.viewers)
+          && d.updatedAt == request.time;
+      }
+      allow read: if isAuth() && (request.auth.uid == uid || request.auth.uid in resource.data.viewers);
+      allow create, update: if isAuth() && request.auth.uid == uid && validLocation();
+      allow delete: if isAuth() && request.auth.uid == uid;
+    }
   }
 }
