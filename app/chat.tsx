@@ -12,7 +12,6 @@ import {
   FlatList,
   Image,
   KeyboardAvoidingView,
-  Linking,
   ListRenderItemInfo,
   Modal,
   Platform,
@@ -73,6 +72,7 @@ import { useTheme, useThemedStyles } from '../lib/ThemeContext';
 import { Ionicons } from '@expo/vector-icons';
 import Composer from '../components/chat/Composer';
 import { previewOf } from '../lib/chatPreview';
+import { openInMaps } from '../lib/openInMaps';
 import StickerMessage, { type StickerRef } from '../components/chat/StickerMessage';
 import StickerPicker from '../components/StickerPicker';
 
@@ -579,11 +579,7 @@ export default function ChatScreen({
   );
 
   const onPressLocationMessage = useCallback((loc: SharedLocation) => {
-    const url = Platform.select({
-      ios: `http://maps.apple.com/?ll=${loc.lat},${loc.lng}`,
-      default: `geo:${loc.lat},${loc.lng}?q=${loc.lat},${loc.lng}`,
-    });
-    if (url) Linking.openURL(url).catch(() => {});
+    openInMaps({ lat: loc.lat, lng: loc.lng, name: loc.label });
   }, []);
 
   // ── Messages + typing subscriptions ───────────────────────────────────────
@@ -1061,7 +1057,7 @@ export default function ChatScreen({
         {planPlace ? (
           <PlanVenueMap
             place={planPlace}
-            onPress={() => onPressLocationMessage({ lat: planPlace.lat, lng: planPlace.lng, label: planPlace.name })}
+            onPress={() => openInMaps(planPlace)}
           />
         ) : null}
         {loadingMessages ? (

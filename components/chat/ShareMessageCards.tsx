@@ -3,6 +3,7 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { placePhotoUrl } from '../../lib/places';
+import { openInMaps } from '../../lib/openInMaps';
 import type { SharedLocation, SharedPlace } from '../../lib/chatShares';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
@@ -59,7 +60,17 @@ export function PlaceMessageCard({
       <View style={styles.body}>
         <Text style={styles.name} numberOfLines={1}>{place.name}</Text>
         {place.address ? (
-          <Text style={styles.sub} numberOfLines={1}>{place.address}</Text>
+          // Its own touch target: the address opens maps, the card starts a quorum.
+          <TouchableOpacity
+            onPress={() => openInMaps(place)}
+            hitSlop={{ top: 6, bottom: 6 }}
+            accessibilityRole="link"
+            accessibilityLabel={`Open ${place.address} in maps`}
+            style={styles.addrRow}
+          >
+            <Ionicons name="navigate-outline" size={11} color={Colors.textSecondary} />
+            <Text style={[styles.sub, styles.addrLink]} numberOfLines={1}>{place.address}</Text>
+          </TouchableOpacity>
         ) : null}
         {meta ? <Text style={styles.meta} numberOfLines={1}>{meta}</Text> : null}
         <View style={styles.ctaRow}>
@@ -130,5 +141,7 @@ const makeStyles = (Colors: ThemePalette) =>
     sub: { fontSize: FontSize.xs, color: Colors.textMuted, marginTop: 1 },
     meta: { fontSize: FontSize.xs, color: Colors.textMuted, marginTop: 1 },
     ctaRow: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 3 },
+    addrRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+    addrLink: { textDecorationLine: 'underline', flexShrink: 1 },
     cta: { fontSize: FontSize.xs, fontWeight: FontWeight.semibold, color: Colors.primary },
   });

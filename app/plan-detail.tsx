@@ -73,6 +73,7 @@ import { sendFriendRequest, canSendFriendRequest } from '../lib/friendActions';
 import Avatar from '../components/Avatar';
 import OrbitLoader from '../components/motion/OrbitLoader';
 import RollingNumber from '../components/motion/RollingNumber';
+import { openInMaps } from '../lib/openInMaps';
 import FloatUp from '../components/motion/FloatUp';
 
 export default function PlanDetailScreen() {
@@ -811,10 +812,23 @@ export default function PlanDetailScreen() {
             </View>
           )}
           {plan.location && (
-            <View style={styles.metaItem}>
+            // Tap to open in the maps app — the exact venue when the plan has one.
+            <TouchableOpacity
+              style={styles.metaItem}
+              onPress={() =>
+                openInMaps(
+                  plan.place
+                    ? { name: plan.place.name, address: plan.location, placeId: plan.place.placeId, lat: plan.place.lat, lng: plan.place.lng }
+                    : { address: plan.location },
+                ).then((ok) => { if (!ok) showToast('Could not open maps', 'error'); })
+              }
+              accessibilityRole="link"
+              accessibilityLabel={`Open ${plan.location} in maps`}
+            >
               <Ionicons name="location-outline" size={14} color={Colors.textMuted} />
-              <Text style={styles.metaText}>{plan.location}</Text>
-            </View>
+              <Text style={[styles.metaText, styles.metaLink]}>{plan.location}</Text>
+              <Ionicons name="open-outline" size={12} color={Colors.textMuted} />
+            </TouchableOpacity>
           )}
           <View style={styles.metaItem}>
             <Ionicons name={plan.isPublic ? 'globe-outline' : 'lock-closed-outline'} size={14} color={Colors.textMuted} />
@@ -1796,6 +1810,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   planDesc: { fontSize: FontSize.md, color: Colors.textSecondary, marginBottom: Spacing.sm, lineHeight: 24 },
   metaGrid: { gap: 8, marginBottom: 12 },
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  metaLink: { textDecorationLine: 'underline', flexShrink: 1 },
   metaText: { fontSize: FontSize.md, color: Colors.textSecondary },
   reactionsRow: { flexDirection: 'row', gap: 8, marginBottom: 12, flexWrap: 'wrap' },
   reactHint: { fontSize: FontSize.xs, color: Colors.textMuted, marginBottom: 12 },
