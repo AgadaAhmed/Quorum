@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
@@ -11,17 +11,27 @@ import ProfilePreviewCard, { ProfileDraft } from '../components/ProfilePreviewCa
 import DecorationPicker from '../components/profile/DecorationPicker';
 import GifPicker from '../components/GifPicker';
 import ColorSwatchRow from '../components/ColorSwatchRow';
+import OrbitLoader from '../components/motion/OrbitLoader';
 import { GifResult } from '../lib/gifProvider';
-import { TAGLINE_MAX } from '../lib/profileCustomization';
-import { Colors, FontSize, FontWeight, Radius, Spacing } from '../lib/theme';
+import { pickAndUploadAvatar, removeAvatar } from '../lib/avatarUpload';
+import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../lib/theme';
+import { useTheme, useThemedStyles } from '../lib/ThemeContext';
 
+/**
+ * Customize = how your profile LOOKS: picture, banner, decoration, name colour.
+ * Words about you (name, username, bio, tagline) live in Edit Profile; how the
+ * app behaves (theme, privacy, notifications) lives in Settings.
+ */
 export default function CustomizeProfileScreen() {
   const router = useRouter();
+  const Colors = useTheme();
+  const styles = useThemedStyles(makeStyles);
   const { showToast } = useToast();
   const [uid, setUid] = useState(auth.currentUser?.uid || '');
   const [draft, setDraft] = useState<ProfileDraft>({});
   const [gifTarget, setGifTarget] = useState<null | 'avatar' | 'banner'>(null);
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [showDecorations, setShowDecorations] = useState(false);
 
   useEffect(() => {
@@ -58,6 +68,33 @@ export default function CustomizeProfileScreen() {
     [gifTarget]
   );
 
+  // A photo saves straight away (it's an upload, not a draft choice).
+  const onUploadPhoto = useCallback(async () => {
+    if (!uid || uploading) return;
+    setUploading(true);
+    const res = await pickAndUploadAvatar(uid);
+    setUploading(false);
+    if (res.ok) {
+      setDraft((p) => ({ ...p, avatarUrl: res.url, avatarGifUrl: '', avatarStillUrl: '' }));
+      showToast('Profile picture updated');
+    } else if (res.reason === 'permission') {
+      showToast('Photo permission is required', 'error');
+    } else if (res.reason === 'failed') {
+      showToast('Failed to upload photo', 'error');
+    }
+  }, [uid, uploading, showToast]);
+
+  const onRemovePhoto = useCallback(async () => {
+    if (!uid) return;
+    try {
+      await removeAvatar(uid);
+      setDraft((p) => ({ ...p, avatarUrl: undefined, avatarGifUrl: '', avatarStillUrl: '' }));
+      showToast('Picture removed');
+    } catch {
+      showToast('Could not remove the picture', 'error');
+    }
+  }, [uid, showToast]);
+
   const onApply = useCallback(async () => {
     if (!uid) return;
     setSaving(true);
@@ -67,7 +104,6 @@ export default function CustomizeProfileScreen() {
         avatarStillUrl: draft.avatarStillUrl ?? '',
         bannerGifUrl: draft.bannerGifUrl ?? '',
         bannerStillUrl: draft.bannerStillUrl ?? '',
-        tagline: (draft.tagline ?? '').trim(),
         nameColor: draft.nameColor ?? '',
         decorationId: draft.decorationId ?? null,
       });
@@ -80,48 +116,54 @@ export default function CustomizeProfileScreen() {
     }
   }, [uid, draft, showToast, router]);
 
+  const hasPicture = !!(draft.avatarUrl || draft.avatarGifUrl || draft.avatarStillUrl);
+  const hasBanner = !!(draft.bannerGifUrl || draft.bannerStillUrl);
+
   return (
     <ScreenWrapper>
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.heading}>Customize your profile</Text>
+        <Text style={styles.subheading}>How your profile looks to everyone.</Text>
         <ProfilePreviewCard draft={draft} />
 
-        <TouchableOpacity style={styles.control} onPress={() => setGifTarget('avatar')} testID="pick-avatar-gif">
-          <Ionicons name="image-outline" size={18} color={Colors.text} />
-          <Text style={styles.controlText}>Choose animated avatar</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.control} onPress={() => setGifTarget('banner')} testID="pick-banner-gif">
-          <Ionicons name="images-outline" size={18} color={Colors.text} />
-          <Text style={styles.controlText}>Choose banner</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.control} onPress={() => setShowDecorations(true)} testID="pick-decoration">
-          <Ionicons name="sparkles-outline" size={18} color={Colors.text} />
-          <Text style={styles.controlText}>Choose decoration</Text>
-        </TouchableOpacity>
+        <Section title="Profile picture" styles={styles}>
+          <Row icon="camera-outline" label={uploading ? 'Uploading…' : 'Upload a photo'} onPress={onUploadPhoto}
+            right={uploading ? <OrbitLoader size="small" /> : undefined} styles={styles} color={Colors.text} testID="upload-photo" />
+          <Row icon="film-outline" label="Choose a GIF" onPress={() => setGifTarget('avatar')} styles={styles} color={Colors.text} testID="pick-avatar-gif" />
+          {hasPicture ? (
+            <Row icon="trash-outline" label="Remove picture" onPress={onRemovePhoto} styles={styles} color={Colors.textMuted} />
+          ) : null}
+        </Section>
 
-        <Text style={styles.label}>Tagline</Text>
-        <TextInput
-          testID="customize-tagline"
-          value={draft.tagline}
-          onChangeText={(t) => setDraft((p) => ({ ...p, tagline: t }))}
-          placeholder="A short line under your name"
-          placeholderTextColor={Colors.textMuted}
-          maxLength={TAGLINE_MAX}
-          style={styles.input}
-        />
+        <Section title="Banner" styles={styles}>
+          <Row icon="images-outline" label={hasBanner ? 'Change banner' : 'Choose a banner'} onPress={() => setGifTarget('banner')}
+            styles={styles} color={Colors.text} testID="pick-banner-gif" />
+          {hasBanner ? (
+            <Row icon="trash-outline" label="Remove banner" onPress={() => setDraft((p) => ({ ...p, bannerGifUrl: '', bannerStillUrl: '' }))}
+              styles={styles} color={Colors.textMuted} />
+          ) : null}
+          <Text style={styles.hint}>Your banner GIF fills the whole profile.</Text>
+        </Section>
 
-        <Text style={styles.label}>Name color</Text>
-        <ColorSwatchRow selectedKey={draft.nameColor} onSelect={(k) => setDraft((p) => ({ ...p, nameColor: k }))} />
+        <Section title="Decoration" styles={styles}>
+          <Row icon="sparkles-outline" label={draft.decorationId ? 'Change decoration' : 'Choose a decoration'}
+            onPress={() => setShowDecorations(true)} styles={styles} color={Colors.text} testID="pick-decoration" />
+        </Section>
 
-        <Text style={styles.hint}>Your banner GIF fills the whole profile.</Text>
+        <Section title="Name colour" styles={styles}>
+          <ColorSwatchRow selectedKey={draft.nameColor} onSelect={(k) => setDraft((p) => ({ ...p, nameColor: k }))} />
+        </Section>
+
+        <Text style={styles.hint}>Name, username, bio and tagline are in Edit Profile. Theme and privacy are in Settings.</Text>
 
         <TouchableOpacity
-          style={[styles.apply, saving && { opacity: 0.6 }]}
+          style={[styles.apply, saving && styles.dim]}
           onPress={onApply}
           disabled={saving}
           testID="customize-apply"
+          accessibilityRole="button"
         >
-          <Text style={styles.applyText}>Apply changes</Text>
+          <Text style={styles.applyText}>{saving ? 'Applying…' : 'Apply changes'}</Text>
         </TouchableOpacity>
       </ScrollView>
 
@@ -140,28 +182,65 @@ export default function CustomizeProfileScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  content: { padding: Spacing.md, gap: Spacing.sm },
-  heading: { fontSize: FontSize.xl, fontWeight: FontWeight.heavy, color: Colors.text, marginBottom: Spacing.sm },
-  control: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    paddingVertical: Spacing.sm,
-    paddingHorizontal: Spacing.md,
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.md,
-  },
-  controlText: { color: Colors.text, fontSize: FontSize.md },
-  label: { color: Colors.textSecondary, fontSize: FontSize.sm, marginTop: Spacing.sm },
-  hint: { color: Colors.textMuted, fontSize: FontSize.xs, marginTop: Spacing.xs },
-  input: {
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    color: Colors.text,
-  },
-  apply: { marginTop: Spacing.lg, backgroundColor: Colors.text, borderRadius: Radius.md, paddingVertical: Spacing.md, alignItems: 'center' },
-  applyText: { color: Colors.background, fontSize: FontSize.md, fontWeight: FontWeight.bold },
-});
+type Styles = ReturnType<typeof makeStyles>;
+
+function Section({ title, children, styles }: { title: string; children: React.ReactNode; styles: Styles }) {
+  return (
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle}>{title}</Text>
+      <View style={styles.sectionBody}>{children}</View>
+    </View>
+  );
+}
+
+function Row({
+  icon, label, onPress, right, styles, color, testID,
+}: {
+  icon: React.ComponentProps<typeof Ionicons>['name'];
+  label: string;
+  onPress: () => void;
+  right?: React.ReactNode;
+  styles: Styles;
+  color: string;
+  testID?: string;
+}) {
+  return (
+    <TouchableOpacity style={styles.control} onPress={onPress} testID={testID} accessibilityRole="button">
+      <Ionicons name={icon} size={18} color={color} />
+      <Text style={[styles.controlText, { color }]}>{label}</Text>
+      {right ?? <Ionicons name="chevron-forward" size={16} color={color} />}
+    </TouchableOpacity>
+  );
+}
+
+const makeStyles = (Colors: ThemePalette) =>
+  StyleSheet.create({
+    content: { padding: Spacing.md, gap: Spacing.sm, paddingBottom: Spacing.xxl },
+    heading: { fontSize: FontSize.xl, fontWeight: FontWeight.heavy, color: Colors.text },
+    subheading: { fontSize: FontSize.sm, color: Colors.textMuted, marginBottom: Spacing.sm },
+    section: { marginTop: Spacing.md, gap: Spacing.xs },
+    sectionTitle: {
+      fontSize: FontSize.xs, fontWeight: FontWeight.bold, color: Colors.textSecondary,
+      textTransform: 'uppercase', letterSpacing: 0.8,
+    },
+    sectionBody: { gap: Spacing.xs },
+    control: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: Spacing.sm,
+      paddingVertical: Spacing.sm + 2,
+      paddingHorizontal: Spacing.md,
+      backgroundColor: Colors.surfaceRaised,
+      borderRadius: Radius.md,
+      borderWidth: 1,
+      borderColor: Colors.border,
+    },
+    controlText: { flex: 1, fontSize: FontSize.md, fontWeight: FontWeight.medium },
+    hint: { color: Colors.textMuted, fontSize: FontSize.xs, marginTop: Spacing.xs },
+    apply: {
+      marginTop: Spacing.lg, backgroundColor: Colors.primary, borderRadius: Radius.md,
+      paddingVertical: Spacing.md, alignItems: 'center',
+    },
+    applyText: { color: Colors.background, fontSize: FontSize.md, fontWeight: FontWeight.bold },
+    dim: { opacity: 0.6 },
+  });

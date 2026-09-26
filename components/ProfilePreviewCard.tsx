@@ -2,7 +2,8 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Avatar from './Avatar';
 import ProfileBanner from './ProfileBanner';
-import { Colors, FontSize, FontWeight, Radius, Spacing } from '../lib/theme';
+import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../lib/theme';
+import { useTheme, useThemedStyles } from '../lib/ThemeContext';
 import { resolveColor } from '../lib/profileCustomization';
 
 export type ProfileDraft = {
@@ -19,6 +20,8 @@ export type ProfileDraft = {
 };
 
 export default function ProfilePreviewCard({ draft }: { draft: ProfileDraft }) {
+  const Colors = useTheme();
+  const styles = useThemedStyles(makeStyles);
   const nameColorValue = resolveColor(draft.nameColor);
   const hasGif = !!draft.bannerGifUrl;
   const dark = hasGif;
@@ -75,7 +78,7 @@ export default function ProfilePreviewCard({ draft }: { draft: ProfileDraft }) {
 }
 
 const AVATAR = 64;
-const styles = StyleSheet.create({
+const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   card: { minHeight: 150, borderRadius: Radius.lg, overflow: 'hidden', backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border },
   scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.42)' },
   body: { alignItems: 'center', paddingHorizontal: Spacing.md, paddingVertical: Spacing.lg },

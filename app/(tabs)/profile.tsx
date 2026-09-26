@@ -14,13 +14,11 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import * as ImagePicker from 'expo-image-picker';
 import { doc, getDoc, updateDoc, collection, query, where, getDocs, orderBy, limit, onSnapshot } from 'firebase/firestore';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { onAuthStateChanged } from 'firebase/auth';
-import { auth, db, storage } from '../../lib/firebase';
+import { auth, db } from '../../lib/firebase';
 import { useToast } from '../../components/Toast';
 import ScreenWrapper from '../../components/ScreenWrapper';
 import AnimatedButton from '../../components/AnimatedButton';
@@ -30,7 +28,8 @@ import GifPicker from '../../components/GifPicker';
 import ProfileBanner from '../../components/ProfileBanner';
 import { useSubscription } from '../../hooks/useSubscription';
 import { GifResult } from '../../lib/gifProvider';
-import { bioMaxFor, resolveColor } from '../../lib/profileCustomization';
+import { bioMaxFor, resolveColor, TAGLINE_MAX } from '../../lib/profileCustomization';
+import { pickAndUploadAvatar } from '../../lib/avatarUpload';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 
@@ -174,6 +173,7 @@ export default function ProfileScreen() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [editing, setEditing] = useState(false);
   const [bio, setBio] = useState('');
+  const [tagline, setTagline] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [username, setUsername] = useState('');
   const [city, setCity] = useState('');
@@ -205,6 +205,7 @@ export default function ProfileScreen() {
       const data = (snap.exists() ? snap.data() : {}) as UserProfile;
       setProfile(data);
       setBio(data.bio || '');
+      setTagline(data.tagline || '');
       setDisplayName(data.displayName || '');
       setUsername(data.username || '');
       setCity(data.city || '');
@@ -307,6 +308,7 @@ export default function ProfileScreen() {
     const updates: Partial<UserProfile> = {
       displayName: trimmedName,
       bio,
+      tagline: tagline.trim().slice(0, TAGLINE_MAX),
       city: trimmedCity,
       country: trimmedCountry,
       emergencyContact: { name: emergencyName.trim(), phone: emergencyPhone.trim() },
@@ -315,8 +317,8 @@ export default function ProfileScreen() {
       updates.username = trimmedUsername;
       updates.usernameLower = trimmedUsername.toLowerCase();
     }
-    // Customization (tagline / accent / name color) is edited only on the
-    // Customize screen now — Edit profile must not write those fields.
+    // Words about you (incl. tagline) are edited here; how the profile LOOKS
+    // (picture, banner, decoration, name colour) is on the Customize screen.
     try {
       await updateDoc(doc(db, 'users', uid), updates);
       setProfile((p) =>
@@ -325,6 +327,7 @@ export default function ProfileScreen() {
               ...p,
               displayName: trimmedName,
               bio,
+              tagline: tagline.trim().slice(0, TAGLINE_MAX),
               username: trimmedUsername || p.username,
               city: trimmedCity,
               country: trimmedCountry,
@@ -341,6 +344,7 @@ export default function ProfileScreen() {
     }
   }, [
     uid,
+    tagline,
     saving,
     displayName,
     username,
@@ -355,33 +359,16 @@ export default function ProfileScreen() {
 
   const handleAvatarPick = useCallback(async () => {
     if (!uid || uploadingAvatar) return;
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') {
-      showToast('Photo permission is required', 'error');
-      return;
-    }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images' as ImagePicker.MediaType],
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.7,
-    });
-    if (result.canceled || !result.assets[0]) return;
     setUploadingAvatar(true);
-    try {
-      const uri = result.assets[0].uri;
-      const response = await fetch(uri);
-      const blob = await response.blob();
-      const storageRef = ref(storage, `avatars/${uid}`);
-      await uploadBytes(storageRef, blob);
-      const url = await getDownloadURL(storageRef);
-      await updateDoc(doc(db, 'users', uid), { avatarUrl: url });
-      setProfile((p) => (p ? { ...p, avatarUrl: url } : p));
+    const res = await pickAndUploadAvatar(uid);
+    setUploadingAvatar(false);
+    if (res.ok) {
+      setProfile((p) => (p ? { ...p, avatarUrl: res.url, avatarGifUrl: '', avatarStillUrl: '' } : p));
       showToast('Avatar updated!');
-    } catch {
+    } else if (res.reason === 'permission') {
+      showToast('Photo permission is required', 'error');
+    } else if (res.reason === 'failed') {
       showToast('Failed to upload photo', 'error');
-    } finally {
-      setUploadingAvatar(false);
     }
   }, [uid, uploadingAvatar, showToast]);
 
@@ -835,8 +822,18 @@ export default function ProfileScreen() {
               />
               <Text style={styles.charCount}>{bio.length}/{bioMaxFor(isPro)}</Text>
 
-              {/* Tagline, name color & profile accent live on the Customize
-                  screen (color-wand button) — not here. */}
+              {/* Tagline — a short line under your name */}
+              <Text style={styles.fieldLabel}>Tagline</Text>
+              <TextInput
+                style={styles.fieldInput}
+                value={tagline}
+                onChangeText={setTagline}
+                placeholder="A short line under your name"
+                placeholderTextColor={Colors.textMuted}
+                maxLength={TAGLINE_MAX}
+                testID="edit-tagline"
+              />
+              <Text style={styles.charCount}>{tagline.length}/{TAGLINE_MAX}</Text>
 
               {/* Location */}
               <Text style={styles.fieldLabel}>City</Text>

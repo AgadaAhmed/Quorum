@@ -278,7 +278,11 @@ export default function SettingsScreen() {
             onPress={handleReRegister}
             disabled={reRegistering}
           />
-          <View style={styles.divider} />
+        </View>
+
+        {/* Privacy */}
+        <Text style={styles.sectionLabel}>Privacy</Text>
+        <View style={styles.section}>
           <SettingRow
             label="Appear in Search"
             description="Allow other users to find you by name or username"
@@ -286,11 +290,7 @@ export default function SettingsScreen() {
             onValueChange={onToggleSearch}
             icon="eye-outline"
           />
-        </View>
-
-        {/* Privacy */}
-        <Text style={styles.sectionLabel}>Privacy</Text>
-        <View style={styles.section}>
+          <View style={styles.divider} />
           <SettingRow
             label="Show location on profile"
             description="Display your city publicly"
