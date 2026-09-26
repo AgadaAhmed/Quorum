@@ -15,6 +15,7 @@ export type ProfileDraft = {
   tagline?: string;
   bio?: string;
   nameColor?: string;
+  decorationId?: string | null;
 };
 
 export default function ProfilePreviewCard({ draft }: { draft: ProfileDraft }) {
@@ -48,6 +49,7 @@ export default function ProfilePreviewCard({ draft }: { draft: ProfileDraft }) {
             uploadUrl={draft.avatarUrl}
             gifUrl={draft.avatarGifUrl}
             stillUrl={draft.avatarStillUrl}
+            decorationId={draft.decorationId ?? null}
             animated
             imageStyle={styles.avatarImage}
             fallbackStyle={styles.avatarFallback}
@@ -77,9 +79,10 @@ const styles = StyleSheet.create({
   card: { minHeight: 150, borderRadius: Radius.lg, overflow: 'hidden', backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border },
   scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.42)' },
   body: { alignItems: 'center', paddingHorizontal: Spacing.md, paddingVertical: Spacing.lg },
-  avatarRing: { width: AVATAR, height: AVATAR, borderRadius: AVATAR / 2, overflow: 'hidden', borderWidth: 2, borderColor: Colors.background, backgroundColor: Colors.surface },
-  avatarImage: { width: '100%', height: '100%' },
-  avatarFallback: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.surface },
+  // No overflow:'hidden' here — the decoration frame extends past the ring.
+  avatarRing: { width: AVATAR, height: AVATAR, borderRadius: AVATAR / 2, borderWidth: 2, borderColor: Colors.background, backgroundColor: Colors.surface },
+  avatarImage: { width: '100%', height: '100%', borderRadius: AVATAR / 2 },
+  avatarFallback: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.surface, borderRadius: AVATAR / 2 },
   avatarInitial: { fontSize: AVATAR * 0.42, color: Colors.text, fontWeight: FontWeight.bold },
   name: { marginTop: Spacing.sm, fontSize: FontSize.lg, fontWeight: FontWeight.heavy, color: Colors.text },
   tagline: { marginTop: 2, fontSize: FontSize.sm, color: Colors.textSecondary, fontStyle: 'italic' },

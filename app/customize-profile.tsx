@@ -8,6 +8,7 @@ import { auth, db } from '../lib/firebase';
 import ScreenWrapper from '../components/ScreenWrapper';
 import { useToast } from '../components/Toast';
 import ProfilePreviewCard, { ProfileDraft } from '../components/ProfilePreviewCard';
+import DecorationPicker from '../components/profile/DecorationPicker';
 import GifPicker from '../components/GifPicker';
 import ColorSwatchRow from '../components/ColorSwatchRow';
 import { GifResult } from '../lib/gifProvider';
@@ -21,6 +22,7 @@ export default function CustomizeProfileScreen() {
   const [draft, setDraft] = useState<ProfileDraft>({});
   const [gifTarget, setGifTarget] = useState<null | 'avatar' | 'banner'>(null);
   const [saving, setSaving] = useState(false);
+  const [showDecorations, setShowDecorations] = useState(false);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
@@ -38,6 +40,7 @@ export default function CustomizeProfileScreen() {
         tagline: d.tagline || '',
         bio: d.bio,
         nameColor: d.nameColor || undefined,
+        decorationId: d.decorationId ?? null,
       });
     });
     return unsub;
@@ -66,6 +69,7 @@ export default function CustomizeProfileScreen() {
         bannerStillUrl: draft.bannerStillUrl ?? '',
         tagline: (draft.tagline ?? '').trim(),
         nameColor: draft.nameColor ?? '',
+        decorationId: draft.decorationId ?? null,
       });
       showToast('Customization applied!');
       router.back();
@@ -89,6 +93,10 @@ export default function CustomizeProfileScreen() {
         <TouchableOpacity style={styles.control} onPress={() => setGifTarget('banner')} testID="pick-banner-gif">
           <Ionicons name="images-outline" size={18} color={Colors.text} />
           <Text style={styles.controlText}>Choose banner</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.control} onPress={() => setShowDecorations(true)} testID="pick-decoration">
+          <Ionicons name="sparkles-outline" size={18} color={Colors.text} />
+          <Text style={styles.controlText}>Choose decoration</Text>
         </TouchableOpacity>
 
         <Text style={styles.label}>Tagline</Text>
@@ -118,6 +126,16 @@ export default function CustomizeProfileScreen() {
       </ScrollView>
 
       <GifPicker visible={gifTarget !== null} onSelect={onGifSelected} onClose={() => setGifTarget(null)} />
+      <DecorationPicker
+        visible={showDecorations}
+        selectedId={draft.decorationId}
+        avatar={{ name: draft.displayName, uploadUrl: draft.avatarUrl, gifUrl: draft.avatarGifUrl, stillUrl: draft.avatarStillUrl }}
+        onPick={(id) => {
+          setDraft((p) => ({ ...p, decorationId: id }));
+          setShowDecorations(false);
+        }}
+        onClose={() => setShowDecorations(false)}
+      />
     </ScreenWrapper>
   );
 }
