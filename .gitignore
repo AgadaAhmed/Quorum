@@ -68,3 +68,7 @@ credentials/
 
 # graphify knowledge-graph output (local)
 graphify-out/
+
+# Decoration art pipeline (generated/processed media)
+scripts/decorations/raw/
+scripts/decorations/out/
