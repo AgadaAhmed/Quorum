@@ -573,6 +573,32 @@ exports.onPlanUpdate = onDocumentUpdated('plans/{planId}', async (event) => {
   if (after.place && after.place.placeId && addedP.length > 0) {
     await bumpVenueStats(after.place, { people: addedP.length });
   }
+
+  // New host ratings (plans.hostRatings.{raterUid} = 1..5) roll up into the
+  // host's averageRating/totalRatings. Done here with the Admin SDK because a
+  // client may not write another user's profile (rules), which is why the old
+  // client-side update always failed after the rating itself was saved.
+  const beforeR = before.hostRatings || {};
+  const afterR = after.hostRatings || {};
+  const fresh = Object.keys(afterR).filter(
+    (rater) => beforeR[rater] === undefined && rater !== creator && Number.isFinite(afterR[rater]),
+  );
+  if (creator && fresh.length > 0) {
+    const hostRef = db.collection('users').doc(creator);
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(hostRef);
+      const data = snap.exists ? snap.data() : {};
+      const count = Number(data.totalRatings) || 0;
+      const avg = Number(data.averageRating) || 0;
+      let sum = avg * count;
+      for (const r of fresh) sum += Math.min(5, Math.max(1, Number(afterR[r])));
+      const newCount = count + fresh.length;
+      tx.set(hostRef, {
+        averageRating: Math.round((sum / newCount) * 10) / 10,
+        totalRatings: newCount,
+      }, { merge: true });
+    });
+  }
 });
 
 // plans/{planId} created with participants beyond the creator → those friends

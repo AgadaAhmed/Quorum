@@ -551,18 +551,10 @@ export default function PlanDetailScreen() {
     if (!plan || !hostRating || submittingRating) return;
     setSubmittingRating(true);
     try {
+      // The host's average is updated server-side (onPlanUpdate) — clients
+      // can't write another user's profile.
       await updateDoc(doc(db, 'plans', plan.id), {
         [`hostRatings.${uid}`]: hostRating,
-      });
-      const hostSnap = await getDoc(doc(db, 'users', plan.createdBy));
-      const hostData = hostSnap.data();
-      const currentAvg = hostData?.averageRating || 0;
-      const currentCount = hostData?.totalRatings || 0;
-      const newCount = currentCount + 1;
-      const newAvg = (currentAvg * currentCount + hostRating) / newCount;
-      await updateDoc(doc(db, 'users', plan.createdBy), {
-        averageRating: Math.round(newAvg * 10) / 10,
-        totalRatings: newCount,
       });
       showToast('Thanks for rating!');
     } catch {
