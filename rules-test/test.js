@@ -278,6 +278,26 @@ async function check(name, promise) {
   await check('client CANNOT write venue stats',
     assertFails(setDoc(doc(alice, 'venueStats/place123'), { plansCount: 999 })));
 
+  // ───────────────────────── Decorations & stickers catalog ─────────────────────────
+  console.log('\nCatalog:');
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'decorations/toy-kitty-ears'), { name: 'Kitty Ears', pack: 'toy', active: true });
+    await setDoc(doc(ctx.firestore(), 'stickers/pixel-wave'), { name: 'Wave', pack: 'pixel', active: true });
+    await setDoc(doc(ctx.firestore(), 'users/alice'), { displayName: 'Alice' }, { merge: true });
+  });
+  await check('signed-in user CAN read decorations',
+    assertSucceeds(getDoc(doc(bob, 'decorations/toy-kitty-ears'))));
+  await check('signed-in user CAN read stickers',
+    assertSucceeds(getDoc(doc(bob, 'stickers/pixel-wave'))));
+  await check('client CANNOT write decorations',
+    assertFails(setDoc(doc(bob, 'decorations/evil'), { name: 'x' })));
+  await check('client CANNOT write stickers',
+    assertFails(setDoc(doc(bob, 'stickers/evil'), { name: 'x' })));
+  await check('owner CAN set own decorationId',
+    assertSucceeds(updateDoc(doc(alice, 'users/alice'), { decorationId: 'toy-kitty-ears' })));
+  await check("user CANNOT set someone else's decorationId",
+    assertFails(updateDoc(doc(bob, 'users/alice'), { decorationId: 'mixed-flame-ring' })));
+
   await testEnv.cleanup();
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed === 0 ? 0 : 1);

@@ -28,6 +28,16 @@ service firebase.storage {
                    && request.resource.size <= 5 * 1024 * 1024;
     }
 
+    // Decoration & sticker art — published by the Admin SDK only.
+    match /decorations/{file} {
+      allow read: if isAuth();
+      allow write: if false;
+    }
+    match /stickers/{file} {
+      allow read: if isAuth();
+      allow write: if false;
+    }
+
     // Plan covers — an optional custom title card uploaded at create time. The
     // upload happens BEFORE the plan doc exists (keyed by the new plan id), so it
     // can't be gated on plan participation; any authed user may upload one
