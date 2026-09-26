@@ -46,6 +46,7 @@ type UserProfile = {
   avatarUrl?: string;
   avatarGifUrl?: string;
   avatarStillUrl?: string;
+  decorationId?: string | null;
   bannerGifUrl?: string;
   bannerStillUrl?: string;
   emergencyContact?: { name: string; phone: string };
@@ -575,6 +576,7 @@ export default function ProfileScreen() {
                   uploadUrl={profile?.avatarUrl}
                   gifUrl={profile?.avatarGifUrl}
                   stillUrl={profile?.avatarStillUrl}
+                  decorationId={profile?.decorationId ?? null}
                   animated
                   imageStyle={styles.avatarImage}
                   fallbackStyle={styles.avatarFallback}
@@ -956,7 +958,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     width: 72,
     height: 72,
     borderRadius: 36,
-    overflow: 'hidden',
+    // No overflow:'hidden' — a decoration frame extends past the circle.
     borderWidth: 2,
     borderColor: Colors.borderStrong,
   },

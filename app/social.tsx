@@ -41,6 +41,8 @@ import { useCelebration } from '../hooks/useCelebration';
 import { sendFriendRequest as sendFriendRequestData } from '../lib/friendActions';
 import { resolveAvatarSource } from '../lib/profileCustomization';
 import OrbitLoader from '../components/motion/OrbitLoader';
+import { useCatalog } from '../hooks/useCatalog';
+import { resolveDecoration } from '../lib/catalogCore';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 type UserResult = {
@@ -53,6 +55,7 @@ type UserResult = {
   avatarUrl?: string;
   avatarGifUrl?: string;
   avatarStillUrl?: string;
+  decorationId?: string | null;
 };
 type FriendRequest = { fromId: string; fromName: string };
 type Tab = 'friends' | 'search' | 'requests';
@@ -87,6 +90,7 @@ const Avatar = React.memo(function Avatar({
   uploadUrl,
   gifUrl,
   stillUrl,
+  decorationId,
 }: {
   name?: string;
   online?: boolean;
@@ -95,8 +99,11 @@ const Avatar = React.memo(function Avatar({
   uploadUrl?: string;
   gifUrl?: string;
   stillUrl?: string;
+  decorationId?: string | null;
 }) {
   const styles = useThemedStyles(makeStyles);
+  const { decorations } = useCatalog();
+  const decoration = resolveDecoration(decorationId, decorations);
   // Show the person's actual pfp/GIF when they have one; animate GIFs so they're
   // visible in the list, else fall back to the tinted initials circle.
   const src = resolveAvatarSource({ animated: true, gifUrl, stillUrl, uploadUrl });
@@ -117,6 +124,17 @@ const Avatar = React.memo(function Avatar({
           <Text style={[styles.avatarText, tint ? { color: tint } : null]}>{initials(name)}</Text>
         </View>
       )}
+      {decoration ? (
+        // Lists show the still frame (no per-row animation cost).
+        <ExpoImage
+          source={{ uri: decoration.stillUrl }}
+          style={styles.avatarDecoration}
+          contentFit="contain"
+          cachePolicy="memory-disk"
+          recyclingKey={decoration.id}
+          pointerEvents="none"
+        />
+      ) : null}
       {online ? (
         <View style={styles.presenceRing}>
           <View style={styles.presenceDot} />
@@ -611,6 +629,7 @@ export default function SocialScreen() {
                 uploadUrl={item.avatarUrl}
                 gifUrl={item.avatarGifUrl}
                 stillUrl={item.avatarStillUrl}
+                decorationId={item.decorationId ?? null}
               />
               <View style={styles.userInfo}>
                 <Text style={styles.userName} numberOfLines={1}>
@@ -716,6 +735,7 @@ export default function SocialScreen() {
               uploadUrl={item.avatarUrl}
               gifUrl={item.avatarGifUrl}
               stillUrl={item.avatarStillUrl}
+              decorationId={item.decorationId ?? null}
             />
             <View style={styles.userInfo}>
               <Text style={styles.userName} numberOfLines={1}>
@@ -756,6 +776,7 @@ export default function SocialScreen() {
               uploadUrl={u.avatarUrl}
               gifUrl={u.avatarGifUrl}
               stillUrl={u.avatarStillUrl}
+              decorationId={u.decorationId ?? null}
             />
             <View style={styles.userInfo}>
               <Text style={styles.userName} numberOfLines={1}>
@@ -1144,6 +1165,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   flexOne: { flex: 1 },
 
   avatarWrap: { position: 'relative' },
+  avatarDecoration: { position: 'absolute', top: '-15%', left: '-15%', width: '130%', height: '130%' },
   avatar: {
     width: 44,
     height: 44,

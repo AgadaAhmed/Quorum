@@ -206,7 +206,7 @@ type ChatBubbleProps = {
   onPressAuthor: (userId: string) => void;
   onPressPlace: (place: SharedPlace) => void;
   onPressLocation: (loc: SharedLocation) => void;
-  avatar?: { avatarUrl?: string; avatarGifUrl?: string; avatarStillUrl?: string };
+  avatar?: { avatarUrl?: string; avatarGifUrl?: string; avatarStillUrl?: string; decorationId?: string | null };
 };
 
 const ChatBubble = memo(function ChatBubble({
@@ -285,6 +285,7 @@ const ChatBubble = memo(function ChatBubble({
             uploadUrl={avatar?.avatarUrl}
             gifUrl={avatar?.avatarGifUrl}
             stillUrl={avatar?.avatarStillUrl}
+            decorationId={avatar?.decorationId ?? null}
             imageStyle={styles.senderAvatarImg}
             initialStyle={styles.senderAvatarText}
           />
@@ -402,7 +403,7 @@ export default function ChatScreen({
   const [planPlace, setPlanPlace] = useState<SharedPlace | null>(null);
   // Cache of message senders' avatar fields, so their pfp/GIF shows on bubbles.
   const [senderAvatars, setSenderAvatars] = useState<
-    Record<string, { avatarUrl?: string; avatarGifUrl?: string; avatarStillUrl?: string }>
+    Record<string, { avatarUrl?: string; avatarGifUrl?: string; avatarStillUrl?: string; decorationId?: string | null }>
   >({});
   const [replyDraft, setReplyDraft] = useState<ReplyRef | null>(null);
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
@@ -664,7 +665,7 @@ export default function ChatScreen({
     Promise.all(missing.map((id) => getDoc(doc(db, 'users', id)).catch(() => null))).then(
       (snaps) => {
         if (cancelled) return;
-        const next: Record<string, { avatarUrl?: string; avatarGifUrl?: string; avatarStillUrl?: string }> = {};
+        const next: Record<string, { avatarUrl?: string; avatarGifUrl?: string; avatarStillUrl?: string; decorationId?: string | null }> = {};
         snaps.forEach((s) => {
           if (s && s.exists()) {
             const d = s.data();
@@ -672,6 +673,7 @@ export default function ChatScreen({
               avatarUrl: d?.avatarUrl,
               avatarGifUrl: d?.avatarGifUrl,
               avatarStillUrl: d?.avatarStillUrl,
+              decorationId: d?.decorationId ?? null,
             };
           }
         });

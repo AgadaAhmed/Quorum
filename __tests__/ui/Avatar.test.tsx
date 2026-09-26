@@ -54,6 +54,24 @@ describe('Avatar', () => {
     expect(stillSrc).toEqual({ uri: 'https://x/ears-still.webp' });
   });
 
+  it('gives a decorated avatar its own box carrying the call-site size and margins', () => {
+    render(
+      <Avatar
+        name="amina"
+        uploadUrl="https://x/a.jpg"
+        decorationId="toy-kitty-ears"
+        imageStyle={{ width: 32, height: 32, borderRadius: 16, marginLeft: -8 }}
+        testID="av"
+      />
+    );
+    const face = screen.getByTestId('av-image');
+    const faceStyle = Object.assign({}, ...[face.props.style].flat());
+    expect(faceStyle).toMatchObject({ width: '100%', height: '100%', borderRadius: 16 });
+    expect(faceStyle.marginLeft).toBeUndefined();
+    const box = Object.assign({}, ...[screen.getByTestId('av-box').props.style].flat());
+    expect(box).toMatchObject({ width: 32, height: 32, marginLeft: -8 });
+  });
+
   it('renders no decoration for an unknown or missing id', () => {
     const { rerender } = render(<Avatar name="amina" decorationId="deleted-one" testID="av" />);
     expect(screen.queryByTestId('avatar-decoration')).toBeNull();

@@ -81,7 +81,7 @@ export default function PlanDetailScreen() {
   const [loading, setLoading] = useState(true);
   const [participantNames, setParticipantNames] = useState<Record<string, string>>({});
   const [participantAvatars, setParticipantAvatars] = useState<
-    Record<string, { avatarUrl?: string; avatarGifUrl?: string; avatarStillUrl?: string }>
+    Record<string, { avatarUrl?: string; avatarGifUrl?: string; avatarStillUrl?: string; decorationId?: string | null }>
   >({});
   const [friends, setFriends] = useState<Friend[]>([]);
   const [showInvite, setShowInvite] = useState(false);
@@ -140,7 +140,7 @@ export default function PlanDetailScreen() {
   const fetchParticipantNames = useCallback(async (participantIds: string[]) => {
     if (!participantIds.length) return;
     const names: Record<string, string> = {};
-    const avatars: Record<string, { avatarUrl?: string; avatarGifUrl?: string; avatarStillUrl?: string }> = {};
+    const avatars: Record<string, { avatarUrl?: string; avatarGifUrl?: string; avatarStillUrl?: string; decorationId?: string | null }> = {};
     await Promise.all(
       participantIds.map(async (pid) => {
         try {
@@ -151,6 +151,7 @@ export default function PlanDetailScreen() {
             avatarUrl: data?.avatarUrl,
             avatarGifUrl: data?.avatarGifUrl,
             avatarStillUrl: data?.avatarStillUrl,
+            decorationId: data?.decorationId ?? null,
           };
         } catch {
           names[pid] = 'Unknown';
@@ -1130,6 +1131,7 @@ export default function PlanDetailScreen() {
                     uploadUrl={av?.avatarUrl}
                     gifUrl={av?.avatarGifUrl}
                     stillUrl={av?.avatarStillUrl}
+                    decorationId={av?.decorationId ?? null}
                     imageStyle={avatarStyle}
                     fallbackStyle={avatarStyle}
                     initialStyle={styles.whoIsInInitial}
@@ -1164,6 +1166,7 @@ export default function PlanDetailScreen() {
                   uploadUrl={participantAvatars[pid]?.avatarUrl}
                   gifUrl={participantAvatars[pid]?.avatarGifUrl}
                   stillUrl={participantAvatars[pid]?.avatarStillUrl}
+                  decorationId={participantAvatars[pid]?.decorationId ?? null}
                   animated
                   imageStyle={styles.participantAvatar}
                   fallbackStyle={styles.participantAvatar}
