@@ -126,7 +126,7 @@ service cloud.firestore {
         // 6. Collaborative content — participants only, and never protected fields
         //    (title, isPublic, requiredVotes, inviteCode, createdBy, participants…).
         (isParticipant() && changedKeys().hasOnly([
-          'reactions', 'poll', 'archivedBy', 'photos',
+          'reactions', 'poll', 'archivedBy', 'pinnedBy', 'photos',
           'hostRatings', 'checklist', 'comments'
         ])) ||
 
@@ -151,6 +151,16 @@ service cloud.firestore {
         }
         allow read, write: if planParticipant();
       }
+    }
+
+    // ── Reports ──────────────────────────────────────────────────────────────
+    // Anyone signed in may file a report, only as themselves, with a fixed
+    // shape. Nobody reads them from the app (reviewed in the console).
+    match /reports/{reportId} {
+      allow create: if isAuth()
+        && request.resource.data.reporterId == request.auth.uid
+        && request.resource.data.keys().hasOnly(['planId', 'reporterId', 'reason', 'status', 'createdAt'])
+        && request.resource.data.status == 'pending';
     }
 
     // ── Chats ────────────────────────────────────────────────────────────────
