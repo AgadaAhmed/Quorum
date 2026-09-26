@@ -28,6 +28,6 @@ it('picks a sticker from another pack', () => {
 it('renders a sticker, and a placeholder if the image fails', () => {
   render(<StickerMessage sticker={{ id: 's', url: 'https://x/s.webp', stillUrl: 'https://x/s-s.webp' }} />);
   const img = screen.getByLabelText('Sticker');
-  fireEvent(img, 'error');
+  fireEvent(img, 'error', { nativeEvent: { error: 'failed' } });
   expect(screen.getByText('Sticker unavailable')).toBeOnTheScreen();
 });
