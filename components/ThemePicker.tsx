@@ -1,13 +1,16 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import { palettes, THEME_META, type ThemeName, type ThemePalette } from '../lib/theme';
 import { useTheme, useThemeControls, useThemedStyles } from '../lib/ThemeContext';
 import { FontSize, FontWeight, Radius, Spacing } from '../lib/theme';
+import PressableScale from './motion/PressableScale';
 
 /**
- * Horizontal row of theme swatches. Each swatch previews the theme using that
- * theme's OWN palette. All themes are unlocked now that the app is fully free.
+ * Horizontal row of theme previews. Each one is a tiny version of the app in
+ * that theme — a plan card with its title, quorum bar and button — drawn with
+ * the theme's OWN palette, so you see what you'll get before you tap.
  */
 export default function ThemePicker() {
   const Colors = useTheme();
@@ -16,22 +19,21 @@ export default function ThemePicker() {
   const names = Object.keys(palettes) as ThemeName[];
 
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={styles.row}
-    >
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
       {names.map((n) => {
         const p = palettes[n];
         const meta = THEME_META[n];
         const selected = n === name;
         return (
-          <TouchableOpacity
+          <PressableScale
             key={n}
-            activeOpacity={0.8}
-            onPress={() => setTheme(n)}
+            onPress={() => {
+              if (!selected) Haptics.selectionAsync().catch(() => {});
+              setTheme(n);
+            }}
             accessibilityRole="button"
             accessibilityLabel={`${meta.label} theme${selected ? ', selected' : ''}`}
+            accessibilityState={{ selected }}
             style={styles.item}
           >
             <View
@@ -41,21 +43,30 @@ export default function ThemePicker() {
                   backgroundColor: p.background,
                   borderColor: selected ? Colors.primary : Colors.border,
                   borderWidth: selected ? 2 : StyleSheet.hairlineWidth,
+                  transform: [{ translateY: selected ? -3 : 0 }],
                 },
               ]}
             >
-              <View style={[styles.bar, { backgroundColor: p.surfaceRaised }]} />
-              <View style={[styles.line, { backgroundColor: p.text }]} />
-              <View style={[styles.lineShort, { backgroundColor: p.textMuted }]} />
-              <View style={[styles.dot, { backgroundColor: p.primary }]} />
+              {/* mini plan card */}
+              <View style={[styles.card, { backgroundColor: p.surfaceRaised, borderColor: p.border }]}>
+                <View style={[styles.title, { backgroundColor: p.text }]} />
+                <View style={[styles.sub, { backgroundColor: p.textMuted }]} />
+                <View style={[styles.track, { backgroundColor: p.surfaceBright }]}>
+                  <View style={[styles.fill, { backgroundColor: p.primary }]} />
+                </View>
+              </View>
+              {/* mini button */}
+              <View style={[styles.button, { backgroundColor: p.primary }]}>
+                <View style={[styles.buttonLabel, { backgroundColor: p.background }]} />
+              </View>
               {selected && (
                 <View style={[styles.badge, { backgroundColor: p.primary }]}>
-                  <Ionicons name="checkmark" size={12} color={p.background} />
+                  <Ionicons name="checkmark" size={11} color={p.background} />
                 </View>
               )}
             </View>
             <Text style={[styles.label, selected && styles.labelSelected]}>{meta.label}</Text>
-          </TouchableOpacity>
+          </PressableScale>
         );
       })}
     </ScrollView>
@@ -64,27 +75,30 @@ export default function ThemePicker() {
 
 const makeStyles = (Colors: ThemePalette) =>
   StyleSheet.create({
-    row: { gap: Spacing.sm, paddingVertical: Spacing.sm, paddingHorizontal: Spacing.xs },
-    item: { alignItems: 'center', gap: 6, width: 84 },
+    row: { gap: Spacing.sm, paddingVertical: Spacing.sm + 4, paddingHorizontal: Spacing.xs },
+    item: { alignItems: 'center', gap: 6, width: 92 },
     swatch: {
-      width: 84,
-      height: 64,
+      width: 92,
+      height: 84,
       borderRadius: Radius.md,
-      padding: 8,
-      justifyContent: 'flex-start',
+      padding: 7,
+      gap: 6,
       overflow: 'hidden',
     },
-    bar: { height: 8, borderRadius: 2, width: '70%' },
-    line: { height: 5, borderRadius: 2, width: '85%', marginTop: 8 },
-    lineShort: { height: 5, borderRadius: 2, width: '50%', marginTop: 5 },
-    dot: { position: 'absolute', bottom: 8, right: 8, width: 14, height: 14, borderRadius: 7 },
+    card: { borderRadius: 6, borderWidth: StyleSheet.hairlineWidth, padding: 6, gap: 4 },
+    title: { height: 5, width: '80%', borderRadius: 2 },
+    sub: { height: 4, width: '50%', borderRadius: 2 },
+    track: { height: 4, borderRadius: 2, overflow: 'hidden', marginTop: 2 },
+    fill: { height: 4, width: '62%', borderRadius: 2 },
+    button: { height: 14, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
+    buttonLabel: { height: 3, width: '40%', borderRadius: 2 },
     badge: {
       position: 'absolute',
-      top: 6,
-      right: 6,
-      width: 18,
-      height: 18,
-      borderRadius: 9,
+      top: 5,
+      right: 5,
+      width: 16,
+      height: 16,
+      borderRadius: 8,
       alignItems: 'center',
       justifyContent: 'center',
     },

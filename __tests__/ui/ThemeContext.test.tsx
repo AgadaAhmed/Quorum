@@ -54,7 +54,7 @@ describe('ThemeProvider', () => {
 
 describe('availableThemes', () => {
   // The app is fully free now: no theme is Pro-gated, so every user gets all.
-  const ALL_THEMES = ['light', 'midnight', 'amoled', 'sunset', 'purpleRain', 'theBlues', 'crimson'];
+  const ALL_THEMES = ['light', 'paper', 'midnight', 'amoled', 'sunset', 'purpleRain', 'theBlues', 'crimson', 'forest', 'neon'];
   it('gives free users every theme', () => {
     expect(availableThemes(false)).toEqual(ALL_THEMES);
   });

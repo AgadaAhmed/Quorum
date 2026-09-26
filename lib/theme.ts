@@ -128,70 +128,143 @@ const amoledColors: ThemePalette = {
 };
 
 // ── Colored themes ───────────────────────────────────────────────────────────
-// Whole-app colored palettes built on the dark structure (white-based glass /
-// borders / overlays carry over from midnight). Each tints the backgrounds with
-// its hue and sets `primary` (CTA, active tab, links) to a light-enough shade
-// that dark button text stays legible. FIRST-CUT — refine on device.
-const sunsetColors: ThemePalette = {
-  ...midnightColors,
-  background: '#1c1013', backgroundAlt: '#211419', surface: '#211419',
+// Built from one recipe so the hue runs through the WHOLE app, not just the
+// background + CTA: borders, dividers, glass edges, secondary/"gold" accents,
+// progress/success fills and disabled text are all tinted from the theme's
+// primary. (The first cut spread midnight's greys under a coloured primary,
+// which left cards and borders looking unfinished.) Every palette is checked
+// for WCAG contrast in __tests__/themePalettes.test.ts.
+
+/** '#rrggbb' + alpha → 'rgba(r,g,b,a)'. */
+function rgba(hex: string, a: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
+type Tint = {
+  background: string;
+  backgroundAlt: string;
+  surfaceRaised: string;
+  surfaceOverlay: string;
+  surfaceBright: string;
+  primary: string;
+  primaryLight: string;
+  text: string;
+  textSecondary: string;
+  textMuted: string;
+  textDisabled: string;
+};
+
+function tintedDark(t: Tint): ThemePalette {
+  const p = t.primary;
+  return {
+    ...midnightColors,
+    background: t.background, backgroundAlt: t.backgroundAlt, surface: t.backgroundAlt,
+    surfaceRaised: t.surfaceRaised, surfaceOverlay: t.surfaceOverlay, surfaceBright: t.surfaceBright,
+    glass: rgba(t.background, 0.82), glassMid: rgba(p, 0.06), glassStrong: rgba(p, 0.12),
+    glassBorder: rgba(p, 0.22), glassBorderStrong: rgba(p, 0.4), glassHighlight: rgba(p, 0.1),
+    primary: p, primaryLight: t.primaryLight, primaryContainer: p,
+    primaryDim: rgba(p, 0.16), primaryGlow: rgba(p, 0.3), primaryBorder: rgba(p, 0.55),
+    secondary: t.primaryLight, secondaryLight: t.textSecondary, secondaryDim: rgba(p, 0.1), secondaryBorder: rgba(p, 0.3),
+    tertiary: t.text, tertiaryLight: t.textSecondary, tertiaryDim: rgba(p, 0.1), tertiaryBorder: rgba(p, 0.3),
+    gold: t.primaryLight, goldLight: t.textSecondary, goldDim: rgba(p, 0.1), goldGlow: rgba(p, 0.2), goldBorder: rgba(p, 0.32),
+    text: t.text, textSecondary: t.textSecondary, textMuted: t.textMuted, textDisabled: t.textDisabled,
+    success: t.primaryLight, successDim: rgba(p, 0.12), successGlow: rgba(p, 0.22),
+    error: t.text, errorDim: rgba(p, 0.1),
+    border: rgba(p, 0.16), borderStrong: rgba(p, 0.38),
+    card: t.surfaceRaised, cardElevated: t.surfaceOverlay,
+    primaryLegacyRose: t.primaryLight,
+  };
+}
+
+const sunsetColors = tintedDark({
+  background: '#1c1013', backgroundAlt: '#211419',
   surfaceRaised: '#2e1b22', surfaceOverlay: '#3a232c', surfaceBright: '#472b36',
-  primary: '#FF7A45', primaryLight: '#FF9A6B', primaryContainer: '#FF7A45',
-  primaryDim: 'rgba(255,122,69,0.16)', primaryGlow: 'rgba(255,122,69,0.30)', primaryBorder: 'rgba(255,122,69,0.55)',
-  text: '#fceee7', textSecondary: '#e7cabf', textMuted: '#bd9a91',
-  card: '#2e1b22', cardElevated: '#3a232c',
-};
+  primary: '#FF7A45', primaryLight: '#FFA27A',
+  text: '#fceee7', textSecondary: '#e7cabf', textMuted: '#c4a196', textDisabled: '#6e4f47',
+});
 
-const purpleRainColors: ThemePalette = {
-  ...midnightColors,
-  background: '#150e22', backgroundAlt: '#1a1229', surface: '#1a1229',
+const purpleRainColors = tintedDark({
+  background: '#150e22', backgroundAlt: '#1a1229',
   surfaceRaised: '#251a38', surfaceOverlay: '#2f2246', surfaceBright: '#3a2b56',
-  primary: '#B388FF', primaryLight: '#C7A6FF', primaryContainer: '#B388FF',
-  primaryDim: 'rgba(179,136,255,0.16)', primaryGlow: 'rgba(179,136,255,0.30)', primaryBorder: 'rgba(179,136,255,0.55)',
-  text: '#f1eafb', textSecondary: '#cabfe0', textMuted: '#9a91b8',
-  card: '#251a38', cardElevated: '#2f2246',
-};
+  primary: '#B388FF', primaryLight: '#CDB0FF',
+  text: '#f1eafb', textSecondary: '#cabfe0', textMuted: '#a69dc4', textDisabled: '#574d70',
+});
 
-const theBluesColors: ThemePalette = {
-  ...midnightColors,
-  background: '#0c1524', backgroundAlt: '#0f1a2c', surface: '#0f1a2c',
+const theBluesColors = tintedDark({
+  background: '#0c1524', backgroundAlt: '#0f1a2c',
   surfaceRaised: '#16233a', surfaceOverlay: '#1e2f49', surfaceBright: '#273b59',
-  primary: '#4FA8FF', primaryLight: '#7BC0FF', primaryContainer: '#4FA8FF',
-  primaryDim: 'rgba(79,168,255,0.16)', primaryGlow: 'rgba(79,168,255,0.30)', primaryBorder: 'rgba(79,168,255,0.55)',
-  text: '#e9f1fb', textSecondary: '#bfcfe0', textMuted: '#8fa3bd',
-  card: '#16233a', cardElevated: '#1e2f49',
-};
+  primary: '#4FA8FF', primaryLight: '#8CC6FF',
+  text: '#e9f1fb', textSecondary: '#bfcfe0', textMuted: '#98abc4', textDisabled: '#44546b',
+});
 
-const crimsonColors: ThemePalette = {
-  ...midnightColors,
-  background: '#1a0d0f', backgroundAlt: '#201113', surface: '#201113',
+const crimsonColors = tintedDark({
+  background: '#1a0d0f', backgroundAlt: '#201113',
   surfaceRaised: '#2c1619', surfaceOverlay: '#381d21', surfaceBright: '#46262a',
-  primary: '#FF6B6B', primaryLight: '#FF9090', primaryContainer: '#FF6B6B',
-  primaryDim: 'rgba(255,107,107,0.16)', primaryGlow: 'rgba(255,107,107,0.30)', primaryBorder: 'rgba(255,107,107,0.55)',
-  text: '#fbe9e9', textSecondary: '#e0bfc0', textMuted: '#bd9193',
-  card: '#2c1619', cardElevated: '#381d21',
+  primary: '#FF6B6B', primaryLight: '#FF9A9A',
+  text: '#fbe9e9', textSecondary: '#e0bfc0', textMuted: '#c49a9c', textDisabled: '#6b4447',
+});
+
+// ── New themes ───────────────────────────────────────────────────────────────
+/** Deep green with a mint accent. */
+const forestColors = tintedDark({
+  background: '#0d1611', backgroundAlt: '#101c15',
+  surfaceRaised: '#16261d', surfaceOverlay: '#1d3126', surfaceBright: '#263e30',
+  primary: '#5BD99A', primaryLight: '#8FE8BA',
+  text: '#e8f6ee', textSecondary: '#bfd8c9', textMuted: '#93b3a0', textDisabled: '#40584a',
+});
+
+/** Pure black with an electric-lime accent. */
+const neonColors = tintedDark({
+  background: '#000000', backgroundAlt: '#050505',
+  surfaceRaised: '#0e0f0a', surfaceOverlay: '#171a10', surfaceBright: '#222717',
+  primary: '#C6FF3D', primaryLight: '#DBFF85',
+  text: '#f4ffe0', textSecondary: '#cfdcb4', textMuted: '#a3b286', textDisabled: '#4a5238',
+});
+
+/** Warm newsprint light theme — the same paper + ink as quorums.co.za. */
+const paperColors: ThemePalette = {
+  ...lightColors,
+  background: '#f4f2ec', backgroundAlt: '#f4f2ec', surface: '#f8f6f1',
+  surfaceRaised: '#eceae3', surfaceOverlay: '#e3e0d6', surfaceBright: '#dbd8cf',
+  glass: 'rgba(244,242,236,0.85)', glassMid: 'rgba(11,11,11,0.04)', glassStrong: 'rgba(11,11,11,0.08)',
+  glassBorder: 'rgba(11,11,11,0.16)', glassBorderStrong: 'rgba(11,11,11,0.28)', glassHighlight: 'rgba(255,255,255,0.5)',
+  primary: '#0b0b0b', primaryLight: '#1c1b18', primaryContainer: '#1c1b18',
+  primaryDim: 'rgba(11,11,11,0.08)', primaryGlow: 'rgba(11,11,11,0.15)', primaryBorder: 'rgba(11,11,11,0.55)',
+  secondary: '#1c1b18', secondaryLight: '#514e46',
+  gold: '#514e46', goldLight: '#8c887c',
+  text: '#0b0b0b', textSecondary: '#3d3a33', textMuted: '#5f5b51', textDisabled: '#c3bfb3',
+  success: '#1c1b18',
+  border: 'rgba(11,11,11,0.12)', borderStrong: 'rgba(11,11,11,0.34)',
+  card: '#eceae3', cardElevated: '#e3e0d6',
 };
 
 export const palettes = {
   light: lightColors,
+  paper: paperColors,
   midnight: midnightColors,
   amoled: amoledColors,
   sunset: sunsetColors,
   purpleRain: purpleRainColors,
   theBlues: theBluesColors,
   crimson: crimsonColors,
+  forest: forestColors,
+  neon: neonColors,
 } as const;
 
 export type ThemeName = keyof typeof palettes;
 
 export const THEME_META: Record<ThemeName, { label: string; pro: boolean; dark: boolean }> = {
   light: { label: 'Light', pro: false, dark: false },
+  paper: { label: 'Paper', pro: false, dark: false },
   midnight: { label: 'Midnight', pro: false, dark: true },
   amoled: { label: 'AMOLED', pro: false, dark: true },
   sunset: { label: 'Sunset', pro: false, dark: true },
   purpleRain: { label: 'Purple Rain', pro: false, dark: true },
   theBlues: { label: 'The Blues', pro: false, dark: true },
   crimson: { label: 'Crimson', pro: false, dark: true },
+  forest: { label: 'Forest', pro: false, dark: true },
+  neon: { label: 'Neon', pro: false, dark: true },
 };
 
 // Default export stays the Light palette so any file that still imports the
