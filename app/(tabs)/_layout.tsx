@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
+  Easing,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -111,6 +112,8 @@ function CustomTabBar() {
   );
 }
 
+const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
+
 function TabBtn({
   tab,
   isActive,
@@ -136,9 +139,11 @@ function TabBtn({
   }, [isActive, indicatorOpacity]);
 
   const press = () => {
+    // Tabs are tapped constantly — keep the press crisp and small (no bounce),
+    // or it starts to feel slow and toy-like.
     Animated.sequence([
-      Animated.spring(scale, { toValue: 0.82, useNativeDriver: true, speed: 80, bounciness: 2 }),
-      Animated.spring(scale, { toValue: 1,    useNativeDriver: true, speed: 50, bounciness: 14 }),
+      Animated.timing(scale, { toValue: 0.92, duration: 90, easing: EASE_OUT, useNativeDriver: true }),
+      Animated.timing(scale, { toValue: 1, duration: 140, easing: EASE_OUT, useNativeDriver: true }),
     ]).start();
     Haptics.selectionAsync();
     onPress();
