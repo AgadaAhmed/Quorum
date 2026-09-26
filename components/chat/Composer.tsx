@@ -18,7 +18,7 @@ import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 
 /**
  * The chat message bar. One roomy pill for typing, a single "+" that opens an
- * attachment tray (photo, GIF, place, location) instead of four buttons
+ * attachment tray (sticker, photo, GIF, place, location) instead of four buttons
  * squeezing the input, and a send button that appears inside the pill once
  * there's something to send.
  */
@@ -36,13 +36,14 @@ type Props = {
   placeholder?: string;
   onPhoto: () => void;
   onGif: () => void;
+  onSticker: () => void;
   onPlace: () => void;
   onLocation: () => void;
 };
 
 export default function Composer({
   value, onChangeText, onSend, canSend, uploading, placeholder = 'Message',
-  onPhoto, onGif, onPlace, onLocation,
+  onPhoto, onGif, onSticker, onPlace, onLocation,
 }: Props) {
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
@@ -74,6 +75,7 @@ export default function Composer({
     <View style={styles.wrap}>
       {trayOpen && (
         <Animated.View entering={TRAY_IN} exiting={TRAY_OUT} style={styles.tray}>
+          <TrayItem icon="happy-outline" label="Sticker" onPress={() => pick(onSticker)} styles={styles} color={Colors.text} />
           <TrayItem icon="image-outline" label="Photo" onPress={() => pick(onPhoto)} styles={styles} color={Colors.text} />
           <TrayItem label="GIF" onPress={() => pick(onGif)} styles={styles} color={Colors.text} />
           <TrayItem icon="map-outline" label="Place" onPress={() => pick(onPlace)} styles={styles} color={Colors.text} />
@@ -92,7 +94,7 @@ export default function Composer({
           hitSlop={6}
           disabled={uploading}
           accessibilityRole="button"
-          accessibilityLabel={trayOpen ? 'Close attachments' : 'Add a photo, GIF, place or location'}
+          accessibilityLabel={trayOpen ? 'Close attachments' : 'Add a sticker, photo, GIF, place or location'}
           accessibilityState={{ expanded: trayOpen, disabled: !!uploading }}
         >
           {uploading ? (

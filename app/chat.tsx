@@ -72,6 +72,9 @@ import { Fonts, FontSize, FontWeight, Radius, Spacing, type ThemePalette } from 
 import { useTheme, useThemedStyles } from '../lib/ThemeContext';
 import { Ionicons } from '@expo/vector-icons';
 import Composer from '../components/chat/Composer';
+import { previewOf } from '../lib/chatPreview';
+import StickerMessage, { type StickerRef } from '../components/chat/StickerMessage';
+import StickerPicker from '../components/StickerPicker';
 
 const REACTION_EMOJIS = ['+1', 'love', 'haha', 'wow', 'sad', 'fire'] as const;
 // The design system bans emoji, so reactions render as monochrome Ionicons.
@@ -99,7 +102,8 @@ type ReplyRef = { id?: string; senderName: string; preview: string };
 type Message = {
   id: string;
   text?: string;
-  type?: 'text' | 'image' | 'gif' | 'place' | 'location';
+  type?: 'text' | 'image' | 'gif' | 'place' | 'location' | 'sticker';
+  sticker?: StickerRef;
   imageUrl?: string;
   gifUrl?: string;
   place?: SharedPlace;
@@ -111,14 +115,6 @@ type Message = {
   reactions?: Reactions;
 };
 
-/** Short one-line preview of a message for the reply strip / room list. */
-function previewOf(m: Message): string {
-  if (m.type === 'gif') return 'GIF';
-  if (m.type === 'image') return 'Photo';
-  if (m.type === 'place') return m.place?.name || 'Place';
-  if (m.type === 'location') return 'Location';
-  return (m.text || '').slice(0, 80);
-}
 
 type Participant = { id: string; displayName: string; username?: string };
 
@@ -293,6 +289,13 @@ const ChatBubble = memo(function ChatBubble({
       )}
       <View style={styles.bubbleColumn}>
         <TouchableOpacity activeOpacity={0.85} onLongPress={handleLongPress} delayLongPress={350}>
+          {message.type === 'sticker' && message.sticker ? (
+            // Stickers stand on their own — no bubble chrome.
+            <View style={[styles.stickerWrap, isOwn && styles.stickerWrapOwn]}>
+              <StickerMessage sticker={message.sticker} />
+              {!!timeLabel && <Text style={styles.timestamp}>{timeLabel}</Text>}
+            </View>
+          ) : (
           <View style={[styles.bubble, isOwn ? styles.ownBubble : styles.otherBubble]}>
             {!isOwn && <Text style={styles.senderName}>{message.senderName}</Text>}
             {message.replyTo ? (
@@ -330,6 +333,7 @@ const ChatBubble = memo(function ChatBubble({
               <Text style={[styles.timestamp, isOwn && styles.ownTimestamp]}>{timeLabel}</Text>
             )}
           </View>
+          )}
         </TouchableOpacity>
 
         {activeReactions.length > 0 && (
@@ -398,6 +402,7 @@ export default function ChatScreen({
   const [uploading, setUploading] = useState(false);
   const [reactionPickerMsg, setReactionPickerMsg] = useState<Message | null>(null);
   const [showGifPicker, setShowGifPicker] = useState(false);
+  const [showStickerPicker, setShowStickerPicker] = useState(false);
   const [showPlacePicker, setShowPlacePicker] = useState(false);
   // The plan's venue (plan chats only), shown as a small map at the top.
   const [planPlace, setPlanPlace] = useState<SharedPlace | null>(null);
@@ -519,6 +524,14 @@ export default function ChatScreen({
       }
     },
     [ROOM_ID, replyDraft, senderName, showToast, touchRoom, uid]
+  );
+
+  const handleStickerSelected = useCallback(
+    (sticker: StickerRef) => {
+      setShowStickerPicker(false);
+      sendShareMessage({ type: 'sticker', sticker }, 'Sticker', 'Failed to send sticker');
+    },
+    [sendShareMessage]
   );
 
   const handleSharePlace = useCallback(
@@ -1152,6 +1165,7 @@ export default function ChatScreen({
           placeholder="Message · @ to mention"
           onPhoto={handleImageSend}
           onGif={() => setShowGifPicker(true)}
+          onSticker={() => setShowStickerPicker(true)}
           onPlace={() => setShowPlacePicker(true)}
           onLocation={() => handleShareLocation()}
         />
@@ -1224,6 +1238,12 @@ export default function ChatScreen({
         </TouchableWithoutFeedback>
       </Modal>
 
+      <StickerPicker
+        visible={showStickerPicker}
+        onSelect={handleStickerSelected}
+        onClose={() => setShowStickerPicker(false)}
+      />
+
       <GifPicker
         visible={showGifPicker}
         onSelect={handleGifSelected}
@@ -1241,6 +1261,8 @@ export default function ChatScreen({
 
 const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   flex: { flex: 1 },
+  stickerWrap: { alignItems: 'flex-start' },
+  stickerWrapOwn: { alignItems: 'flex-end' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
