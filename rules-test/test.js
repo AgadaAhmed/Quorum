@@ -314,6 +314,25 @@ async function check(name, promise) {
   await check('user CANNOT list all chat rooms unfiltered',
     assertFails(getDocs(collection(alice, 'chats'))));
 
+  // ───────────────────────── Pin + reports ─────────────────────────
+  console.log('\nPin + reports:');
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'plans/pinplan'), {
+      title: 'Pin me', createdBy: 'alice', participants: ['alice', 'bob'], votes: [],
+      requiredVotes: 3, isPublic: false, status: 'pending',
+    });
+  });
+  await check('participant CAN pin a plan (pinnedBy)',
+    assertSucceeds(updateDoc(doc(bob, 'plans/pinplan'), { pinnedBy: ['bob'] })));
+  await check('outsider CANNOT pin a plan',
+    assertFails(updateDoc(doc(carol, 'plans/pinplan'), { pinnedBy: ['carol'] })));
+  await check('signed-in user CAN file a report as themselves',
+    assertSucceeds(addDoc(collection(bob, 'reports'), { planId: 'pinplan', reporterId: 'bob', reason: 'spam', status: 'pending' })));
+  await check('user CANNOT file a report as someone else',
+    assertFails(addDoc(collection(bob, 'reports'), { planId: 'pinplan', reporterId: 'alice', reason: 'spam', status: 'pending' })));
+  await check('user CANNOT read reports',
+    assertFails(getDocs(collection(bob, 'reports'))));
+
   await testEnv.cleanup();
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed === 0 ? 0 : 1);
