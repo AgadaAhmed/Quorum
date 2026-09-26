@@ -6,7 +6,8 @@ jest.mock('../../lib/catalog', () => ({
   peekCatalog: () => null,
 }));
 
-import { useCatalog } from '../../hooks/useCatalog';
+// jest.setup.js mocks this hook globally for avatar-rendering suites; test the real one here.
+const { useCatalog } = jest.requireActual('../../hooks/useCatalog') as typeof import('../../hooks/useCatalog');
 
 beforeEach(() => mockLoad.mockReset());
 

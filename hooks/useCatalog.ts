@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { loadCatalog, peekCatalog, type Catalog, type CatalogItem } from '../lib/catalog';
+import { loadCatalog, peekCatalog } from '../lib/catalog';
+import type { Catalog, CatalogItem } from '../lib/catalogCore';
 
 type State = { status: 'loading' | 'ready' | 'error'; catalog: Catalog | null };
 

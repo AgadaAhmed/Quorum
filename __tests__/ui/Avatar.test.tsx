@@ -1,3 +1,13 @@
+const mockDecorations = new Map([
+  ['toy-kitty-ears', {
+    id: 'toy-kitty-ears', name: 'Kitty Ears', pack: 'toy', order: 1, active: true,
+    url: 'https://x/ears.webp', stillUrl: 'https://x/ears-still.webp',
+  }],
+]);
+jest.mock('../../hooks/useCatalog', () => ({
+  useCatalog: () => ({ status: 'ready', decorations: mockDecorations, stickers: [], retry: jest.fn() }),
+}));
+
 import React from 'react';
 import { render, screen } from '@testing-library/react-native';
 import Avatar from '../../components/Avatar';
@@ -31,8 +41,23 @@ describe('Avatar', () => {
     expect(screen.getByTestId('av-image').props.autoplay).toBe(false);
   });
 
-  it('renders no decoration in this plan (empty registry)', () => {
-    render(<Avatar name="amina" decorationId="cat-ears" testID="av" />);
+  it('overlays a known decoration: animated on profile screens, still elsewhere', () => {
+    const { rerender } = render(<Avatar name="amina" decorationId="toy-kitty-ears" animated testID="av" />);
+    const deco = screen.getByTestId('avatar-decoration');
+    const src = Array.isArray(deco.props.source) ? deco.props.source[0] : deco.props.source;
+    expect(src).toEqual({ uri: 'https://x/ears.webp' });
+    expect(deco.props.autoplay).toBe(true);
+
+    rerender(<Avatar name="amina" decorationId="toy-kitty-ears" testID="av" />);
+    const still = screen.getByTestId('avatar-decoration');
+    const stillSrc = Array.isArray(still.props.source) ? still.props.source[0] : still.props.source;
+    expect(stillSrc).toEqual({ uri: 'https://x/ears-still.webp' });
+  });
+
+  it('renders no decoration for an unknown or missing id', () => {
+    const { rerender } = render(<Avatar name="amina" decorationId="deleted-one" testID="av" />);
+    expect(screen.queryByTestId('avatar-decoration')).toBeNull();
+    rerender(<Avatar name="amina" decorationId={null} testID="av" />);
     expect(screen.queryByTestId('avatar-decoration')).toBeNull();
   });
 });

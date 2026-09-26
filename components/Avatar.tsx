@@ -1,12 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { StyleProp, StyleSheet, Text, TextStyle, View, ViewStyle } from 'react-native';
 import { Image, ImageStyle } from 'expo-image';
-import {
-  resolveAvatarSource,
-  initialsFor,
-  DECORATIONS,
-  DecorationId,
-} from '../lib/profileCustomization';
+import { resolveAvatarSource, initialsFor, DecorationId } from '../lib/profileCustomization';
+import { useCatalog } from '../hooks/useCatalog';
+import { resolveDecoration } from '../lib/catalogCore';
 
 type AvatarProps = {
   name?: string;
@@ -35,7 +32,8 @@ export default function Avatar({
   testID,
 }: AvatarProps) {
   const src = resolveAvatarSource({ animated, gifUrl, stillUrl, uploadUrl });
-  const decoration = decorationId ? DECORATIONS[decorationId] : undefined;
+  const { decorations } = useCatalog();
+  const decoration = resolveDecoration(decorationId, decorations);
   const imageTestID = testID ? `${testID}-image` : 'avatar-image';
 
   // If a remote avatar fails to load (broken/expired URL), fall back to initials
@@ -66,13 +64,22 @@ export default function Avatar({
       {decoration ? (
         <Image
           testID="avatar-decoration"
-          source={decoration.asset}
-          style={StyleSheet.absoluteFill as StyleProp<ImageStyle>}
+          source={{ uri: animated ? decoration.url : decoration.stillUrl }}
+          style={styles.decoration}
           contentFit="contain"
+          cachePolicy="memory-disk"
+          recyclingKey={decoration.id}
           autoplay={animated}
           pointerEvents="none"
+          accessibilityIgnoresInvertColors
         />
       ) : null}
     </>
   );
 }
+
+// Decorations frame the photo: 1.3x the avatar box, centred on it.
+// The avatar's parent must NOT clip (no overflow:'hidden') or the frame is cut off.
+const styles = StyleSheet.create({
+  decoration: { position: 'absolute', top: '-15%', left: '-15%', width: '130%', height: '130%' },
+});
