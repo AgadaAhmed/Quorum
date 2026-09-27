@@ -4,8 +4,9 @@
 //
 // Usage:
 //   npx expo prebuild -p android --clean
-//   JAVA_HOME=<JDK 17> ANDROID_HOME=<Android SDK> node scripts/build-aab.mjs <versionCode>
+//   JAVA_HOME=<JDK 17> ANDROID_HOME=<Android SDK> node scripts/build-aab.mjs <versionCode> [--apk]
 // Output: android/app/build/outputs/bundle/release/app-release.aab
+//         (+ apk/release/app-release.apk with --apk, for direct download from the website)
 // versionCode must be higher than the last upload (EAS tracks it remotely too —
 // keep them in step with `eas build:version:set` when EAS builds resume).
 import { spawnSync } from 'node:child_process';
@@ -14,8 +15,9 @@ import { resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
 const versionCode = Number(process.argv[2]);
+const withApk = process.argv.includes('--apk');
 if (!Number.isInteger(versionCode) || versionCode < 1) {
-  console.error('usage: node scripts/build-aab.mjs <versionCode>');
+  console.error('usage: node scripts/build-aab.mjs <versionCode> [--apk]');
   process.exit(1);
 }
 
@@ -48,8 +50,12 @@ const env = {
   NODE_ENV: 'production',
 };
 const gradlew = resolve(root, 'android', process.platform === 'win32' ? 'gradlew.bat' : 'gradlew');
-const r = spawnSync(process.platform === 'win32' ? `"${gradlew}"` : gradlew, ['bundleRelease'], {
+const tasks = withApk ? ['bundleRelease', 'assembleRelease'] : ['bundleRelease'];
+const r = spawnSync(process.platform === 'win32' ? `"${gradlew}"` : gradlew, tasks, {
   cwd: resolve(root, 'android'), env, stdio: 'inherit', shell: process.platform === 'win32',
 });
-if (r.status === 0) console.log(`\nAAB (versionCode ${versionCode}): android/app/build/outputs/bundle/release/app-release.aab`);
+if (r.status === 0) {
+  console.log(`\nAAB (versionCode ${versionCode}): android/app/build/outputs/bundle/release/app-release.aab`);
+  if (withApk) console.log(`APK (versionCode ${versionCode}): android/app/build/outputs/apk/release/app-release.apk`);
+}
 process.exit(r.status ?? 1);
