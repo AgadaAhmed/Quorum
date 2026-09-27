@@ -34,6 +34,7 @@ import { auth, db } from '../../lib/firebase';
 import ScreenWrapper from '../../components/ScreenWrapper';
 import { useToast } from '../../components/Toast';
 import Intro from '../../components/Intro';
+import AppLogo from '../../components/AppLogo';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import CategoryPillRow from '../../components/CategoryPill';
 import FriendPlanCard from '../../components/home/FriendPlanCard';
@@ -479,7 +480,10 @@ export default function HomeScreen() {
       {/* Header */}
       <View style={styles.header}>
         <View style={styles.headerRow}>
-          <Text style={styles.appTitle}>Quorum</Text>
+          <View style={styles.brand}>
+            <AppLogo size={30} decorative />
+            <Text style={styles.appTitle}>Quorum</Text>
+          </View>
           <View style={styles.headerActions}>
             <TouchableOpacity
               style={[styles.iconBtn, styles.iconBtnGhost]}
@@ -686,6 +690,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: Spacing.md,
   },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs + 2 },
   appTitle: {
     fontSize: FontSize.xl,
     fontWeight: FontWeight.black,

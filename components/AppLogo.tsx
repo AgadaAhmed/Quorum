@@ -1,15 +1,16 @@
 import React from 'react';
 import { Image } from 'expo-image';
 
-// The app icon (the Play Store logo) — the Q people see at launch, sign-in and the intro.
-const ICON = require('../assets/images/icon.png');
+// The Quorum logo (the double-outline Q, same as the Play Store icon) — launch, sign-in, intro, Home.
+const ICON = require('../assets/images/logo.png');
 
-export default function AppLogo({ size = 120 }: { size?: number }) {
+export default function AppLogo({ size = 120, decorative = false }: { size?: number; /** Next to the word "Quorum": hide from screen readers. */ decorative?: boolean }) {
   return (
     <Image
       source={ICON}
       style={{ width: size, height: size }}
       contentFit="cover"
+      accessible={!decorative}
       accessibilityRole="image"
       accessibilityLabel="Quorum"
       accessibilityIgnoresInvertColors
