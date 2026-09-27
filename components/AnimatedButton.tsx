@@ -49,11 +49,12 @@ const SIZE_SPECS: Record<Size, SizeSpec> = {
 
 function buildVariantSpecs(Colors: ThemePalette): Record<Variant, VariantSpec> {
   return {
-    primary: { backgroundColor: Colors.primary, color: Colors.background, borderColor: 'transparent', borderWidth: 0 },
-    gold: { backgroundColor: Colors.gold, color: Colors.background, borderColor: 'transparent', borderWidth: 0 },
-    secondary: { backgroundColor: Colors.surfaceRaised, color: Colors.text, borderColor: Colors.borderStrong, borderWidth: 1.5 },
-    ghost: { backgroundColor: 'transparent', color: Colors.primary, borderColor: Colors.primary, borderWidth: 1.5 },
-    danger: { backgroundColor: Colors.tertiaryDim, color: Colors.tertiary, borderColor: Colors.tertiary, borderWidth: 1.5 },
+    // Website buttons: square, 2px borders, solid or outlined.
+    primary: { backgroundColor: Colors.primary, color: Colors.background, borderColor: Colors.primary, borderWidth: 2 },
+    gold: { backgroundColor: Colors.gold, color: Colors.background, borderColor: Colors.gold, borderWidth: 2 },
+    secondary: { backgroundColor: Colors.surfaceRaised, color: Colors.text, borderColor: Colors.borderStrong, borderWidth: 2 },
+    ghost: { backgroundColor: 'transparent', color: Colors.primary, borderColor: Colors.primary, borderWidth: 2 },
+    danger: { backgroundColor: Colors.tertiaryDim, color: Colors.tertiary, borderColor: Colors.tertiary, borderWidth: 2 },
   };
 }
 

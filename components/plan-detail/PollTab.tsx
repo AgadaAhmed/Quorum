@@ -138,7 +138,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   },
   pollOption: {
     flexDirection: 'row', alignItems: 'center', borderRadius: Radius.md, overflow: 'hidden',
-    borderWidth: 1, borderColor: Colors.border, marginBottom: 8, minHeight: 48, position: 'relative',
+    borderWidth: 2, borderColor: Colors.border, marginBottom: 8, minHeight: 48, position: 'relative',
   },
   pollOptionActive: { borderColor: Colors.borderStrong },
   pollOptionFill: {

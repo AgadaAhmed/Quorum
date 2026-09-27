@@ -57,7 +57,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     paddingVertical: 4,
     alignSelf: 'flex-start',
     marginTop: 'auto',
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.borderStrong,
     backgroundColor: Colors.surfaceRaised,
   },

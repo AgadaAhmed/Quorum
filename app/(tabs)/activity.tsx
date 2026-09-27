@@ -827,7 +827,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   filterPill: {
     paddingHorizontal: Spacing.gutter,
     borderRadius: Radius.full,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: Colors.borderStrong,
     backgroundColor: Colors.background,
     minHeight: 40,
@@ -877,7 +877,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderRadius: Radius.md,
     overflow: 'hidden',
     position: 'relative',
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
   },
   highlightImagePlaceholder: {
@@ -948,12 +948,12 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   avatar: {
     width: 46,
     height: 46,
-    borderRadius: Radius.full,
+    borderRadius: Radius.round,
   },
   avatarFallback: {
     width: 46,
     height: 46,
-    borderRadius: Radius.full,
+    borderRadius: Radius.round,
     backgroundColor: Colors.primaryDim,
     borderWidth: 1.5,
     borderColor: Colors.primaryBorder,
@@ -1010,7 +1010,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     justifyContent: 'center',
     flexShrink: 0,
     backgroundColor: Colors.surfaceRaised,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
   },
   activityMessage: {
@@ -1046,7 +1046,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   skeletonCircle: {
     width: 40,
     height: 40,
-    borderRadius: Radius.full,
+    borderRadius: Radius.round,
     backgroundColor: Colors.surfaceOverlay,
   },
   skeletonLines: {
@@ -1090,7 +1090,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: Colors.surfaceRaised,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
     marginBottom: Spacing.md,
   },

@@ -795,7 +795,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     backgroundColor: Colors.surfaceRaised,
     borderRadius: Radius.md,
     overflow: 'hidden',
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
   },
   planRowGap: { marginTop: Spacing.xs },
@@ -820,7 +820,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderRadius: Radius.full,
     marginLeft: Spacing.sm,
     backgroundColor: Colors.glassStrong,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
   },
   planStatusText: {
@@ -841,7 +841,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     gap: Spacing.xs,
     backgroundColor: Colors.surfaceRaised,
     borderRadius: Radius.md,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
   },
   plansEmptyText: {

@@ -221,7 +221,7 @@ const makeStyles = (Colors: ThemePalette) =>
       alignItems: 'center',
       justifyContent: 'center',
       borderRadius: Radius.md,
-      borderWidth: 1,
+      borderWidth: 2,
       borderColor: 'transparent',
     },
     segmentActive: { backgroundColor: Colors.surfaceRaised, borderColor: Colors.border },

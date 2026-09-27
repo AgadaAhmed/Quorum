@@ -79,7 +79,7 @@ export default function ProfilePreviewCard({ draft }: { draft: ProfileDraft }) {
 
 const AVATAR = 64;
 const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
-  card: { minHeight: 150, borderRadius: Radius.lg, overflow: 'hidden', backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border },
+  card: { minHeight: 150, borderRadius: Radius.lg, overflow: 'hidden', backgroundColor: Colors.surface, borderWidth: 2, borderColor: Colors.border },
   scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.42)' },
   body: { alignItems: 'center', paddingHorizontal: Spacing.md, paddingVertical: Spacing.lg },
   // No overflow:'hidden' here — the decoration frame extends past the ring.

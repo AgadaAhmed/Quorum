@@ -240,7 +240,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: Colors.overlayLight },
   sheet: {
     height: '85%', backgroundColor: Colors.background, borderTopLeftRadius: Radius.xl, borderTopRightRadius: Radius.xl,
-    borderWidth: 1, borderColor: Colors.border,
+    borderWidth: 2, borderColor: Colors.border,
   },
   header: {
     flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm,
@@ -253,7 +253,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   body: { padding: Spacing.lg, paddingBottom: Spacing.xxl, gap: Spacing.sm },
   section: { fontSize: FontSize.md, fontWeight: FontWeight.black, color: Colors.text, letterSpacing: 0.3, textTransform: 'uppercase' },
   subsection: { fontSize: FontSize.xs, fontWeight: FontWeight.bold, color: Colors.textSecondary, textTransform: 'uppercase', letterSpacing: 0.6, marginTop: Spacing.sm },
-  highlight: { borderWidth: 1.5, borderColor: Colors.borderStrong, borderRadius: Radius.md, padding: Spacing.sm, gap: 4 },
+  highlight: { borderWidth: 2, borderColor: Colors.borderStrong, borderRadius: Radius.md, padding: Spacing.sm, gap: 4 },
   highlightHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.xs },
   highlightLabel: { fontSize: FontSize.xs, fontWeight: FontWeight.black, color: Colors.text, textTransform: 'uppercase', letterSpacing: 0.6 },
   review: { borderBottomWidth: 1, borderBottomColor: Colors.border, paddingVertical: Spacing.sm, gap: 4 },
@@ -263,14 +263,14 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   more: { fontSize: FontSize.xs, fontWeight: FontWeight.bold, color: Colors.text, textDecorationLine: 'underline' },
   googleBtn: {
     flexDirection: 'row', alignItems: 'center', gap: Spacing.xs, marginTop: Spacing.sm,
-    borderWidth: 1.5, borderColor: Colors.borderStrong, borderRadius: Radius.md, padding: Spacing.sm,
+    borderWidth: 2, borderColor: Colors.borderStrong, borderRadius: Radius.md, padding: Spacing.sm,
   },
   googleBtnText: { flex: 1, fontSize: FontSize.sm, fontWeight: FontWeight.semibold, color: Colors.text },
   note: { fontSize: FontSize.xs, color: Colors.textMuted },
   divider: { height: 1, backgroundColor: Colors.border, marginVertical: Spacing.md },
   editor: { marginTop: Spacing.sm, gap: Spacing.xs },
   input: {
-    minHeight: 80, borderWidth: 1, borderColor: Colors.border, borderRadius: Radius.md, padding: Spacing.sm,
+    minHeight: 80, borderWidth: 2, borderColor: Colors.border, borderRadius: Radius.md, padding: Spacing.sm,
     color: Colors.text, fontSize: FontSize.sm, textAlignVertical: 'top', backgroundColor: Colors.surfaceRaised,
   },
   saveBtn: { backgroundColor: Colors.primary, borderRadius: Radius.md, paddingVertical: 10, paddingHorizontal: Spacing.md },

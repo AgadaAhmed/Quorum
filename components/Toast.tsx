@@ -123,12 +123,9 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     // Solid dark surface keeps light text legible for every toast type;
     // the icon (not color) signals success / error / info.
     backgroundColor: Colors.primaryContainer,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.glassBorderStrong,
-    shadowColor: '#000',
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 8,
+    // Flat like the website's toast (no blurred shadow); zIndex keeps it on top.
     zIndex: 9999,
   },
   icon: {

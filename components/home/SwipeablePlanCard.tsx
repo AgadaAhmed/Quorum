@@ -394,7 +394,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   swipeRightActions: { flexDirection: 'row', marginVertical: 6 },
   swipeNeutralAction: {
     backgroundColor: Colors.surfaceBright,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
     justifyContent: 'center',
     alignItems: 'center',
@@ -404,7 +404,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   },
   swipeAction: {
     backgroundColor: Colors.surfaceBright,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
     justifyContent: 'center',
     alignItems: 'center',

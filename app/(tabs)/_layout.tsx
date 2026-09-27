@@ -14,7 +14,7 @@ import * as Haptics from 'expo-haptics';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, onSnapshot, Unsubscribe } from 'firebase/firestore';
 import { auth, db } from '../../lib/firebase';
-import { Spacing, type ThemePalette } from '../../lib/theme';
+import { Spacing, blockShadow, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 
 // Profile is intentionally NOT a bottom tab — it's reached via the pfp avatar
@@ -191,7 +191,7 @@ export default function TabsLayout() {
 const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   barWrap: {
     backgroundColor: Colors.background,
-    borderTopWidth: 1,
+    borderTopWidth: 2,
     borderTopColor: Colors.border,
   },
   topBorder: { height: 0 },
@@ -255,10 +255,13 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   createBtn: {
     width: 52,
     height: 52,
-    borderRadius: 4,
+    borderRadius: 0,
     backgroundColor: Colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 0,
+    borderWidth: 2,
+    borderColor: Colors.border,
+    // The one raised block in the bar, like the website's shadowed buttons.
+    ...blockShadow(Colors, 3),
   },
 });

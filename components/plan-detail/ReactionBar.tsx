@@ -93,7 +93,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   bar: {
     backgroundColor: Colors.backgroundAlt,
     borderRadius: Radius.xl,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.borderStrong,
     paddingVertical: Spacing.sm + 2,
     paddingHorizontal: Spacing.md,
@@ -111,11 +111,11 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   option: {
     width: 48,
     height: 48,
-    borderRadius: 24,
+    borderRadius: 0,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: Colors.surfaceRaised,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
   },
   optionActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },

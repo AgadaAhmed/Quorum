@@ -127,7 +127,7 @@ const makeStyles = (Colors: ThemePalette) =>
       padding: Spacing.xs,
       borderRadius: Radius.md,
       backgroundColor: Colors.surfaceRaised,
-      borderWidth: 1,
+      borderWidth: 2,
       borderColor: Colors.border,
     },
     photo: { width: 56, height: 56, borderRadius: Radius.sm },

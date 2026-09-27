@@ -35,7 +35,7 @@ export default function StickerMessage({ sticker, size = 140 }: { sticker: Stick
 
 const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   missing: {
-    borderRadius: Radius.md, borderWidth: 1, borderColor: Colors.border,
+    borderRadius: Radius.md, borderWidth: 2, borderColor: Colors.border,
     alignItems: 'center', justifyContent: 'center',
   },
   missingText: { fontSize: FontSize.xs, color: Colors.textMuted },

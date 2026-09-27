@@ -239,17 +239,21 @@ const paperColors: ThemePalette = {
   card: '#eceae3', cardElevated: '#e3e0d6',
 };
 
+// Borders are solid ink like the website — each theme's own text colour, so the
+// dark themes get light lines (the site's dark mode does the same).
+const withInkBorders = (c: ThemePalette): ThemePalette => ({ ...c, border: c.text, borderStrong: c.text });
+
 export const palettes = {
-  light: lightColors,
-  paper: paperColors,
-  midnight: midnightColors,
-  amoled: amoledColors,
-  sunset: sunsetColors,
-  purpleRain: purpleRainColors,
-  theBlues: theBluesColors,
-  crimson: crimsonColors,
-  forest: forestColors,
-  neon: neonColors,
+  light: withInkBorders(lightColors),
+  paper: withInkBorders(paperColors),
+  midnight: withInkBorders(midnightColors),
+  amoled: withInkBorders(amoledColors),
+  sunset: withInkBorders(sunsetColors),
+  purpleRain: withInkBorders(purpleRainColors),
+  theBlues: withInkBorders(theBluesColors),
+  crimson: withInkBorders(crimsonColors),
+  forest: withInkBorders(forestColors),
+  neon: withInkBorders(neonColors),
 } as const;
 
 export type ThemeName = keyof typeof palettes;
@@ -269,7 +273,7 @@ export const THEME_META: Record<ThemeName, { label: string; pro: boolean; dark: 
 
 // Default export stays the Light palette so any file that still imports the
 // static `Colors` keeps compiling and renders in Light — migration is incremental.
-export const Colors = lightColors;
+export const Colors = palettes.light;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Spacing  (4px base rhythm)
@@ -288,14 +292,19 @@ export const Spacing = {
 // ─────────────────────────────────────────────────────────────────────────────
 // Border radius  (matches Stitch rounded scale)
 // ─────────────────────────────────────────────────────────────────────────────
+// Square like the website: blocks, cards, buttons, inputs and pills have no
+// rounding. `round` is only for things that are circles on the site too —
+// avatars, status dots, radio buttons. (`full` was the pill radius; pills are
+// square now, so it's 0 and kept only so existing styles compile.)
 export const Radius = {
-  xs:   0,
-  sm:   0,
-  md:   4,
-  lg:   4,
-  xl:   4,
-  xxl:  4,
-  full: 9999,
+  xs:    0,
+  sm:    0,
+  md:    0,
+  lg:    0,
+  xl:    0,
+  xxl:   0,
+  full:  0,
+  round: 9999,
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -344,79 +353,25 @@ export const Fonts = {
 // ─────────────────────────────────────────────────────────────────────────────
 // Shadows  (neutral only — black shadow color throughout)
 // ─────────────────────────────────────────────────────────────────────────────
+// The website's blocks have no blurred shadows — only a hard offset shadow in
+// the text colour (see blockShadow). The old soft-shadow tokens stay as no-ops
+// so existing `...Shadow.x` spreads compile and render flat.
+const FLAT = {} as const;
 export const Shadow = {
-  /** Primary card shadow */
-  primary: {
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.10,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  primaryStrong: {
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.18,
-    shadowRadius: 16,
-    elevation: 8,
-  },
-  /** was teal glow — now neutral */
-  teal: {
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.18,
-    shadowRadius: 14,
-    elevation: 8,
-  },
-  /** was red — now neutral */
-  rose: {
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.18,
-    shadowRadius: 14,
-    elevation: 8,
-  },
-  roseStrong: {
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.28,
-    shadowRadius: 20,
-    elevation: 12,
-  },
-  gold: {
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.18,
-    shadowRadius: 12,
-    elevation: 6,
-  },
-  // Legacy aliases
-  indigo: {
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.10,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  indigoStrong: {
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.18,
-    shadowRadius: 16,
-    elevation: 8,
-  },
-  dark: {
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.18,
-    shadowRadius: 12,
-    elevation: 8,
-  },
-  soft: {
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 4,
-    elevation: 2,
-  },
+  primary: FLAT,
+  primaryStrong: FLAT,
+  teal: FLAT,
+  rose: FLAT,
+  roseStrong: FLAT,
+  gold: FLAT,
+  indigo: FLAT,
+  indigoStrong: FLAT,
+  dark: FLAT,
+  soft: FLAT,
 };
+
+/** Hard offset shadow like the website's `shadow-[8px_8px_0_0_ink]` blocks.
+ *  Uses `boxShadow` (New Architecture); the colour follows the theme's text. */
+export function blockShadow(Colors: { text: string }, offset = 4) {
+  return { boxShadow: `${offset}px ${offset}px 0px 0px ${Colors.text}` } as const;
+}

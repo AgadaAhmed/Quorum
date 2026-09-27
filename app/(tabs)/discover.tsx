@@ -728,7 +728,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     backgroundColor: Colors.surfaceRaised,
     borderRadius: Radius.md,
     paddingHorizontal: Spacing.sm,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
   },
   searchInput: {
@@ -854,7 +854,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   },
   actionBtnSecondary: {
     backgroundColor: Colors.background,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.borderStrong,
   },
   actionBtnDisabled: {
@@ -905,7 +905,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     paddingHorizontal: Spacing.md,
     marginTop: Spacing.xs,
     borderRadius: Radius.md,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.borderStrong,
   },
   emptyActionText: {

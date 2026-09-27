@@ -232,7 +232,7 @@ const makeStyles = (Colors: ThemePalette) =>
       paddingHorizontal: Spacing.md,
       backgroundColor: Colors.surfaceRaised,
       borderRadius: Radius.md,
-      borderWidth: 1,
+      borderWidth: 2,
       borderColor: Colors.border,
     },
     controlText: { flex: 1, fontSize: FontSize.md, fontWeight: FontWeight.medium },

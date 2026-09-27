@@ -224,14 +224,14 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   modalHandle: {
     width: 40,
     height: 4,
-    borderRadius: 2,
+    borderRadius: 0,
     backgroundColor: Colors.borderStrong,
     alignSelf: 'center',
     marginBottom: Spacing.sm,
   },
   modalTitle: { fontSize: FontSize.xl, fontWeight: FontWeight.heavy, color: Colors.text, marginBottom: Spacing.xs },
   modalInput: {
-    backgroundColor: Colors.background, borderWidth: 1, borderColor: Colors.border,
+    backgroundColor: Colors.background, borderWidth: 2, borderColor: Colors.border,
     borderRadius: Radius.md, paddingHorizontal: Spacing.md, paddingVertical: 12,
     color: Colors.text, fontSize: FontSize.md, justifyContent: 'center',
   },
@@ -239,7 +239,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   visibilityRow: { flexDirection: 'row', gap: 10 },
   visibilityBtn: {
     flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: Radius.md,
-    backgroundColor: Colors.background, borderWidth: 1, borderColor: Colors.border,
+    backgroundColor: Colors.background, borderWidth: 2, borderColor: Colors.border,
   },
   visibilityBtnActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
   visibilityBtnText: { color: Colors.textSecondary, fontWeight: '600', fontSize: FontSize.sm },
@@ -247,7 +247,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   catRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 4 },
   catChip: {
     paddingHorizontal: 12, paddingVertical: 7, borderRadius: Radius.full,
-    backgroundColor: Colors.background, borderWidth: 1, borderColor: Colors.border,
+    backgroundColor: Colors.background, borderWidth: 2, borderColor: Colors.border,
   },
   catChipActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
   catChipText: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '600' },
@@ -255,7 +255,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   modalActions: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.xs },
   modalCancel: {
     flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center',
-    borderRadius: Radius.full, borderWidth: 1, borderColor: Colors.borderStrong,
+    borderRadius: Radius.full, borderWidth: 2, borderColor: Colors.borderStrong,
   },
   modalCancelText: { color: Colors.textSecondary, fontWeight: FontWeight.bold, fontSize: FontSize.md },
   modalSave: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: Radius.full, backgroundColor: Colors.primary },

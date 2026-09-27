@@ -147,14 +147,14 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   tabs: { flexDirection: 'row', gap: Spacing.xs, paddingHorizontal: Spacing.lg, marginBottom: Spacing.sm },
   tab: {
     paddingHorizontal: Spacing.sm + 2, paddingVertical: 6, borderRadius: Radius.full,
-    borderWidth: 1, borderColor: Colors.border,
+    borderWidth: 2, borderColor: Colors.border,
   },
   tabActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
   tabText: { fontSize: FontSize.sm, fontWeight: FontWeight.semibold, color: Colors.textSecondary },
   tabTextActive: { color: Colors.background },
   grid: { paddingHorizontal: Spacing.md, paddingBottom: Spacing.lg },
   cell: {
-    flex: 1 / 3, aspectRatio: 1, margin: 4, borderRadius: Radius.md, borderWidth: 1,
+    flex: 1 / 3, aspectRatio: 1, margin: 4, borderRadius: Radius.md, borderWidth: 2,
     borderColor: Colors.border, backgroundColor: Colors.backgroundAlt, alignItems: 'center', justifyContent: 'center',
   },
   cellSelected: { borderColor: Colors.primary, borderWidth: 2 },

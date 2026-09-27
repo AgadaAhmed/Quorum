@@ -77,7 +77,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: Colors.overlayLight },
   sheet: {
     height: '60%', backgroundColor: Colors.background, borderTopLeftRadius: Radius.xl,
-    borderTopRightRadius: Radius.xl, borderWidth: 1, borderColor: Colors.border,
+    borderTopRightRadius: Radius.xl, borderWidth: 2, borderColor: Colors.border,
   },
   header: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
@@ -87,7 +87,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   tabs: { flexDirection: 'row', gap: Spacing.xs, paddingHorizontal: Spacing.lg, marginBottom: Spacing.sm },
   tab: {
     paddingHorizontal: Spacing.sm + 2, paddingVertical: 6, borderRadius: Radius.full,
-    borderWidth: 1, borderColor: Colors.border,
+    borderWidth: 2, borderColor: Colors.border,
   },
   tabActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
   tabText: { fontSize: FontSize.sm, fontWeight: FontWeight.semibold, color: Colors.textSecondary },

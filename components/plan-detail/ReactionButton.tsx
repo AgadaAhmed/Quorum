@@ -63,7 +63,7 @@ const ReactionButton = React.memo(function ReactionButton({
 const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   reactionBtn: {
     flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 6,
-    borderRadius: Radius.md, backgroundColor: Colors.background, borderWidth: 1, borderColor: Colors.border,
+    borderRadius: Radius.md, backgroundColor: Colors.background, borderWidth: 2, borderColor: Colors.border,
   },
   reactionBtnActive: { backgroundColor: Colors.primary + '22', borderColor: Colors.primary },
   reactionCount: { fontSize: FontSize.sm, color: Colors.textSecondary, fontWeight: '600' },

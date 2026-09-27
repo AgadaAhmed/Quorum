@@ -92,7 +92,7 @@ const styles = StyleSheet.create({
   },
   primaryBtn: {
     backgroundColor: LIGHT,
-    borderRadius: 12,
+    borderRadius: 0,
     paddingVertical: 14,
     paddingHorizontal: 32,
     minWidth: 200,
@@ -107,7 +107,7 @@ const styles = StyleSheet.create({
   ghostBtn: {
     borderWidth: 1,
     borderColor: BORDER,
-    borderRadius: 12,
+    borderRadius: 0,
     paddingVertical: 14,
     paddingHorizontal: 32,
     minWidth: 200,

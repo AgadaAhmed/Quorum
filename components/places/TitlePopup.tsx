@@ -179,7 +179,7 @@ const makeStyles = (Colors: ThemePalette) =>
       maxWidth: 420,
       backgroundColor: Colors.surfaceRaised,
       borderRadius: Radius.lg,
-      borderWidth: 1,
+      borderWidth: 2,
       borderColor: Colors.border,
       padding: Spacing.md,
     },
@@ -212,7 +212,7 @@ const makeStyles = (Colors: ThemePalette) =>
     review: {
       backgroundColor: Colors.surface,
       borderRadius: Radius.md,
-      borderWidth: 1,
+      borderWidth: 2,
       borderColor: Colors.border,
       padding: Spacing.sm,
       gap: 4,
@@ -248,7 +248,7 @@ const makeStyles = (Colors: ThemePalette) =>
       paddingHorizontal: Spacing.sm,
       paddingVertical: 8,
       borderRadius: Radius.md,
-      borderWidth: 1,
+      borderWidth: 2,
       borderColor: Colors.border,
       backgroundColor: Colors.surface,
     },
@@ -265,7 +265,7 @@ const makeStyles = (Colors: ThemePalette) =>
       color: Colors.background,
     },
     input: {
-      borderWidth: 1,
+      borderWidth: 2,
       borderColor: Colors.border,
       borderRadius: Radius.md,
       paddingHorizontal: Spacing.sm,
@@ -288,7 +288,7 @@ const makeStyles = (Colors: ThemePalette) =>
     },
     seeAll: {
     flexDirection: 'row', alignItems: 'center', gap: Spacing.xs, marginBottom: Spacing.sm,
-    borderWidth: 1, borderColor: Colors.border, borderRadius: Radius.md, paddingVertical: 10, paddingHorizontal: Spacing.sm,
+    borderWidth: 2, borderColor: Colors.border, borderRadius: Radius.md, paddingVertical: 10, paddingHorizontal: Spacing.sm,
   },
   seeAllText: { flex: 1, fontSize: FontSize.sm, fontWeight: FontWeight.semibold, color: Colors.text },
 });

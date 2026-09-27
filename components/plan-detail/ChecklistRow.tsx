@@ -92,7 +92,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderBottomWidth: 1, borderBottomColor: Colors.border + '55',
   },
   checklistCircle: {
-    width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: Colors.border,
+    width: 24, height: 24, borderRadius: 0, borderWidth: 2, borderColor: Colors.border,
     alignItems: 'center', justifyContent: 'center', flexShrink: 0,
   },
   checklistCircleDone: { backgroundColor: Colors.success, borderColor: Colors.success },

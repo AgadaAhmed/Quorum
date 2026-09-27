@@ -74,7 +74,7 @@ const makeStyles = (Colors: ThemePalette) =>
       height: SIZE,
       borderRadius: SIZE / 2,
       overflow: 'hidden',
-      borderWidth: 1,
+      borderWidth: 2,
       borderColor: Colors.border,
       backgroundColor: Colors.surfaceRaised,
     },

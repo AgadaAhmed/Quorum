@@ -95,13 +95,13 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderTopRightRadius: 24,
     padding: Spacing.md,
     paddingBottom: 40,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
   },
   handle: {
     width: 40,
     height: 4,
-    borderRadius: 2,
+    borderRadius: 0,
     backgroundColor: Colors.border,
     alignSelf: 'center',
     marginBottom: 16,
@@ -122,7 +122,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderRadius: Radius.md,
     padding: Spacing.md,
     marginBottom: 12,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
   },
   infoLabel: {
@@ -175,7 +175,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderRadius: Radius.full,
     paddingVertical: 14,
     marginBottom: 10,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
   },
   copyBtnText: {

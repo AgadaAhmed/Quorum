@@ -126,7 +126,7 @@ const makeInputStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderRadius: Radius.md,
     paddingHorizontal: Spacing.gutter,
     paddingVertical: 14,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: Colors.border,
     minHeight: 56,
   },
@@ -930,7 +930,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   taglineDot: {
     width: 3,
     height: 3,
-    borderRadius: Radius.full,
+    borderRadius: Radius.round,
     backgroundColor: Colors.textMuted,
   },
   tagline: {
@@ -948,7 +948,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderRadius: Radius.md,
     padding: Spacing.xs,
     marginBottom: Spacing.md,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
   },
   tab: {
@@ -986,7 +986,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     backgroundColor: Colors.background,
     borderRadius: Radius.md,
     padding: Spacing.md,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
     gap: Spacing.sm,
     marginBottom: Spacing.md,
@@ -1018,7 +1018,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     gap: Spacing.sm,
     minHeight: 52,
     borderRadius: Radius.md,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: Colors.border,
     backgroundColor: Colors.surfaceRaised,
     paddingHorizontal: Spacing.gutter,
@@ -1152,7 +1152,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   // ── City dropdown ──
   cityDropdown: {
     backgroundColor: Colors.surface,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
     borderRadius: Radius.md,
     overflow: 'hidden',
@@ -1225,7 +1225,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderRadius: Radius.sm,
     paddingHorizontal: Spacing.sm,
     paddingVertical: 10,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.borderStrong,
   },
   errorIcon: {

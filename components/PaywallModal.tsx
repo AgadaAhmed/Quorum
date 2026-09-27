@@ -274,7 +274,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   planOption: {
     flex: 1,
     borderRadius: Radius.md,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
     padding: Spacing.md,
     alignItems: 'center',

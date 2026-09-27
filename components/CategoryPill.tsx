@@ -66,8 +66,9 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     paddingVertical: 6,
     borderRadius: Radius.md,
     backgroundColor: Colors.surfaceRaised,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    // Website chips: 2px, light grey until picked (then solid ink).
+    borderWidth: 2,
+    borderColor: Colors.border + '33',
     minHeight: 44,
     justifyContent: 'center',
   },
