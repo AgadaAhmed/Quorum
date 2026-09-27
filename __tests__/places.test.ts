@@ -4,6 +4,9 @@ import {
   TIME_TITLE_PARTS,
   mapGoogleTypesToCategory,
   searchPlaces,
+  queryPlaces,
+  localMatches,
+  distanceKm,
   type Place,
 } from '../lib/places';
 
@@ -80,5 +83,60 @@ describe('searchPlaces', () => {
   it('returns [] when proxy returns no places', async () => {
     mockCallable.mockResolvedValue({ data: { places: [] } });
     expect(await searchPlaces({ lat: 1, lng: 2 })).toEqual([]);
+  });
+});
+
+describe('area / city from the proxy', () => {
+  beforeEach(() => mockCallable.mockReset());
+  it('keeps area and city for region tags', async () => {
+    mockCallable.mockResolvedValue({
+      data: { places: [{ placeId: 'r1', name: 'Marble', address: 'x', lat: 5, lng: 6, area: 'Rosebank', city: 'Johannesburg' }] },
+    });
+    const [p] = await searchPlaces({ lat: 5, lng: 6 }, 'Food');
+    expect(p.area).toBe('Rosebank');
+    expect(p.city).toBe('Johannesburg');
+  });
+});
+
+describe('queryPlaces (search as you type)', () => {
+  beforeEach(() => mockCallable.mockReset());
+  it('ignores one-letter queries without calling the server', async () => {
+    expect(await queryPlaces({ lat: 1, lng: 2 }, 'a')).toEqual([]);
+    expect(mockCallable).not.toHaveBeenCalled();
+  });
+  it('calls placesQuery with the trimmed, lower-cased text and keeps thumbnails', async () => {
+    mockCallable.mockResolvedValue({
+      data: { places: [{ placeId: 'q1', name: 'Kitchener’s', address: 'Braamfontein', lat: 1, lng: 2, thumbUrl: 'https://t/1.jpg' }] },
+    });
+    const rows = await queryPlaces({ lat: 1, lng: 2 }, '  Kitch  ');
+    expect(mockCallable).toHaveBeenCalledWith({ lat: 1, lng: 2, q: 'kitch' });
+    expect(rows[0].thumbUrl).toBe('https://t/1.jpg');
+  });
+  it('returns [] when the call fails', async () => {
+    mockCallable.mockRejectedValue(new Error('offline'));
+    expect(await queryPlaces({ lat: 9, lng: 9 }, 'nowhere')).toEqual([]);
+  });
+});
+
+describe('localMatches', () => {
+  it('matches places already loaded this session, best name match first', async () => {
+    mockCallable.mockReset();
+    mockCallable.mockResolvedValue({
+      data: {
+        places: [
+          { placeId: 'l1', name: 'The Great Room', address: 'Sandton', lat: 1, lng: 1 },
+          { placeId: 'l2', name: 'Great Dane', address: 'Joburg', lat: 1, lng: 1 },
+        ],
+      },
+    });
+    await searchPlaces({ lat: 7.7, lng: 7.7 }, 'Music');
+    expect(localMatches('great').map((p) => p.placeId)).toEqual(['l2', 'l1']);
+    expect(localMatches('g')).toEqual([]);
+  });
+});
+
+describe('distanceKm', () => {
+  it('is about 111 km per degree of latitude', () => {
+    expect(distanceKm({ lat: 0, lng: 0 }, { lat: 1, lng: 0 })).toBeCloseTo(111.2, 0);
   });
 });

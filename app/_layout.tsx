@@ -11,6 +11,7 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { THEME_META, type ThemePalette } from '../lib/theme';
 import { ToastProvider } from '../components/Toast';
+import { LiveLocationProvider } from '../lib/liveLocation';
 import ErrorBoundary from '../components/ErrorBoundary';
 import OfflineBanner from '../components/OfflineBanner';
 import AppLogo from '../components/AppLogo';
@@ -206,7 +207,9 @@ export default function RootLayout() {
         <ThemeProvider>
           <SafeAreaProvider>
             <ToastProvider>
-              <RootNavigator />
+              <LiveLocationProvider>
+                <RootNavigator />
+              </LiveLocationProvider>
             </ToastProvider>
           </SafeAreaProvider>
         </ThemeProvider>

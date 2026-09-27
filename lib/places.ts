@@ -3,6 +3,7 @@
 
 import { httpsCallable } from 'firebase/functions';
 import { functions } from './firebase';
+import type { LatLng } from './geo';
 
 export interface PlaceReview {
   author: string;
@@ -15,6 +16,9 @@ export interface Place {
   placeId: string;
   name: string;
   address: string;
+  area?: string;         // suburb, from Google's address components (region tags)
+  city?: string;
+  region?: string;
   lat: number;
   lng: number;
   category: string;      // mapped app category ('' if none)
@@ -22,6 +26,7 @@ export interface Place {
   userRatingCount?: number; // how many Google ratings back the score
   reviews?: PlaceReview[];  // up to 3 recent reviews from Google
   photoRef?: string;     // Google photo resource name, resolved via the proxy
+  thumbUrl?: string;     // small ready-to-use photo (search-as-you-type results only)
   featured?: boolean;    // Feature B hook — always false in Plan A
   source: 'google';
 }
@@ -57,13 +62,83 @@ export function mapGoogleTypesToCategory(types: string[] = []): string {
   return '';
 }
 
-export interface LatLng { lat: number; lng: number; }
+export type { LatLng } from './geo';
 
 // Session cache of venue searches, keyed by rounded location + category (the
 // same ~110m granularity the server cache uses). Re-opening the Places tab, the
 // map, or the Discover carousel at the same spot then skips the function
 // round-trip (and its cold start) entirely. Empty/failed results aren't cached.
 const searchCache = new Map<string, Promise<Place[]>>();
+
+/** Proxy row → Place (adds the app `category`). */
+function toPlace(p: any): Place {
+  return {
+    placeId: p.placeId,
+    name: p.name,
+    address: p.address || '',
+    area: p.area || undefined,
+    city: p.city || undefined,
+    region: p.region || undefined,
+    lat: p.lat,
+    lng: p.lng,
+    category: p.category || mapGoogleTypesToCategory(p.types || []),
+    rating: typeof p.rating === 'number' ? p.rating : undefined,
+    userRatingCount: typeof p.userRatingCount === 'number' ? p.userRatingCount : undefined,
+    reviews: Array.isArray(p.reviews) ? (p.reviews as PlaceReview[]) : undefined,
+    photoRef: p.photoRef || undefined,
+    thumbUrl: p.thumbUrl || undefined,
+    featured: !!p.featured,
+    source: 'google' as const,
+  };
+}
+
+// Every place loaded this session, so typing in search matches them instantly
+// while the server query is in flight (same as the website).
+const seen = new Map<string, Place>();
+function remember(rows: Place[]) {
+  for (const r of rows) seen.set(r.placeId, { ...seen.get(r.placeId), ...r });
+}
+const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+/** Instant matches from places already loaded (name first, then region/address). */
+export function localMatches(q: string, limit = 5): Place[] {
+  const t = norm(q.trim());
+  if (t.length < 2) return [];
+  const scored: [number, Place][] = [];
+  for (const p of seen.values()) {
+    const name = norm(p.name);
+    const where = norm(`${p.region ?? ''} ${p.address}`);
+    const score = name.startsWith(t) ? 3 : name.split(/\s+/).some((w) => w.startsWith(t)) ? 2 : name.includes(t) ? 1 : where.includes(t) ? 0.5 : 0;
+    if (score) scored.push([score, p]);
+  }
+  return scored.sort((a, b) => b[0] - a[0]).slice(0, limit).map(([, p]) => p);
+}
+
+const queryCache = new Map<string, Promise<Place[]>>();
+/** Search places by name (server-indexed text search, with thumbnails). Never throws. */
+export function queryPlaces(center: LatLng, q: string): Promise<Place[]> {
+  const t = q.toLowerCase().replace(/\s+/g, ' ').trim();
+  if (t.length < 2) return Promise.resolve([]);
+  const r = (n: number) => Math.round(n * 100) / 100;
+  const key = `${r(center.lat)},${r(center.lng)},${t}`;
+  const hit = queryCache.get(key);
+  if (hit) return hit;
+  const pending = (async () => {
+    try {
+      const res: any = await httpsCallable(functions, 'placesQuery')({ lat: center.lat, lng: center.lng, q: t });
+      const rows: Place[] = ((res?.data?.places) || []).map(toPlace);
+      remember(rows);
+      return rows;
+    } catch {
+      return [] as Place[];
+    }
+  })();
+  queryCache.set(key, pending);
+  pending.then((rows) => { if (!rows.length) queryCache.delete(key); });
+  return pending;
+}
+
+export { distanceKm } from './geo';
 
 /** Search venues near a point via the Cloud Function proxy. Maps raw proxy rows
  *  into Place objects (adds the app `category`). Never throws to the UI — returns
@@ -78,21 +153,9 @@ export function searchPlaces(center: LatLng, category = ''): Promise<Place[]> {
     try {
       const call = httpsCallable(functions, 'placesSearch');
       const res: any = await call({ lat: center.lat, lng: center.lng, category });
-      const rows: any[] = (res?.data?.places) || [];
-      return rows.map((p) => ({
-        placeId: p.placeId,
-        name: p.name,
-        address: p.address || '',
-        lat: p.lat,
-        lng: p.lng,
-        category: p.category || mapGoogleTypesToCategory(p.types || []),
-        rating: typeof p.rating === 'number' ? p.rating : undefined,
-        userRatingCount: typeof p.userRatingCount === 'number' ? p.userRatingCount : undefined,
-        reviews: Array.isArray(p.reviews) ? (p.reviews as PlaceReview[]) : undefined,
-        photoRef: p.photoRef || undefined,
-        featured: !!p.featured,
-        source: 'google' as const,
-      }));
+      const rows: Place[] = ((res?.data?.places) || []).map(toPlace);
+      remember(rows);
+      return rows;
     } catch (e) {
       console.warn('searchPlaces failed', e);
       return [];
