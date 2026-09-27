@@ -13,7 +13,7 @@ import { THEME_META, type ThemePalette } from '../lib/theme';
 import { ToastProvider } from '../components/Toast';
 import ErrorBoundary from '../components/ErrorBoundary';
 import OfflineBanner from '../components/OfflineBanner';
-import QuorumMark from '../components/motion/QuorumMark';
+import AppLogo from '../components/AppLogo';
 import { initErrorReporting } from '../lib/sentry';
 import { RC_API_KEY_IOS, RC_API_KEY_ANDROID } from '../lib/subscription';
 import { registerPushToken } from '../lib/push';
@@ -54,9 +54,9 @@ function SplashScreen() {
 
   return (
     <View style={splashStyles.container}>
-      {/* Same living mark as the login screen, so launch → sign-in is one continuous object. */}
+      {/* The app icon, same as the login screen, so launch → sign-in is one continuous object. */}
       <Animated.View style={{ transform: [{ scale }], opacity }}>
-        <QuorumMark size={148} />
+        <AppLogo size={128} />
       </Animated.View>
       <Animated.View style={[{ alignItems: 'center', gap: 6 }, { opacity }]}>
         <Text style={splashStyles.appName}>Quorum</Text>

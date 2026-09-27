@@ -1164,7 +1164,9 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   userInfo: { flex: 1, gap: 2 },
   flexOne: { flex: 1 },
 
-  avatarWrap: { position: 'relative' },
+  // Fixed to the avatar's size: unsized, the wrapper stretched to the row's height
+  // and the decoration (a % of the wrapper) sat low and squashed.
+  avatarWrap: { position: 'relative', width: 44, height: 44 },
   avatarDecoration: { position: 'absolute', top: '-15%', left: '-15%', width: '130%', height: '130%' },
   avatar: {
     width: 44,

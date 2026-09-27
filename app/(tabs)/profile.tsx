@@ -959,14 +959,16 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderWidth: 2,
     borderColor: Colors.borderStrong,
   },
+  // Fill the circle's content box (inside its 2px border) so the photo and any
+  // decoration are centred on the ring — a fixed 72 overflowed it by the border.
   avatarImage: {
-    width: 72,
-    height: 72,
+    width: '100%',
+    height: '100%',
     borderRadius: 36,
   },
   avatarFallback: {
-    width: 72,
-    height: 72,
+    width: '100%',
+    height: '100%',
     borderRadius: 36,
     backgroundColor: Colors.surfaceRaised,
     alignItems: 'center',

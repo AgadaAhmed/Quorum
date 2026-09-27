@@ -35,7 +35,7 @@ import TermsCheckbox from '../../components/TermsCheckbox';
 import { Fonts, FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 import AnimatedButton from '../../components/AnimatedButton';
-import QuorumMark from '../../components/motion/QuorumMark';
+import AppLogo from '../../components/AppLogo';
 import OrbitLoader from '../../components/motion/OrbitLoader';
 
 type AutoCapitalize = 'none' | 'sentences' | 'words' | 'characters';
@@ -522,7 +522,7 @@ export default function LoginScreen() {
           ]}
         >
           <View style={styles.logoMark}>
-            <QuorumMark size={148} />
+            <AppLogo size={128} />
           </View>
 
           <Text style={styles.appName}>Quorum</Text>

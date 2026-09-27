@@ -33,7 +33,7 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { auth, db } from '../../lib/firebase';
 import ScreenWrapper from '../../components/ScreenWrapper';
 import { useToast } from '../../components/Toast';
-import Tutorial from '../../components/tutorial/Tutorial';
+import Intro from '../../components/Intro';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import CategoryPillRow from '../../components/CategoryPill';
 import FriendPlanCard from '../../components/home/FriendPlanCard';
@@ -58,7 +58,8 @@ import NotificationDot from '../../components/NotificationDot';
 import { useNotificationBadges } from '../../hooks/useNotificationBadges';
 
 const SWIPE_PEEK_KEY = 'quorum.swipePeekDone';
-// Bump when the tutorial changes enough that everyone should see it again.
+// Bump when the intro changes enough that everyone should see it again.
+// (Stored as users.tutorialVersion — the intro replaced the old tutorial.)
 const TUTORIAL_VERSION = 2;
 
 export default function HomeScreen() {
@@ -120,7 +121,7 @@ export default function HomeScreen() {
     let active = true;
     getDoc(doc(db, 'users', uid))
       .then((snap) => {
-        // Versioned so a new tutorial is shown once to existing users too
+        // Versioned so a new intro is shown once to existing users too
         // (they already have onboardingDone from the old intro slides).
         if (active && snap.exists() && (snap.data()?.tutorialVersion ?? 0) < TUTORIAL_VERSION) {
           setShowOnboarding(true);
@@ -133,7 +134,7 @@ export default function HomeScreen() {
   }, [uid]);
 
   // ---- One-time swipe hint ----
-  // The first time real plans show up (and the tutorial isn't open), the top
+  // The first time real plans show up (and the intro isn't open), the top
   // card slides open to reveal its actions once, then springs back.
   const [peekFirst, setPeekFirst] = useState(false);
   const hasPlans = plans.length > 0;
@@ -473,7 +474,7 @@ export default function HomeScreen() {
   // ------------------------------------------------------------------------
   return (
     <ScreenWrapper>
-      <Tutorial visible={showOnboarding} onDone={handleOnboardingDone} />
+      <Intro visible={showOnboarding} onDone={handleOnboardingDone} />
 
       {/* Header */}
       <View style={styles.header}>
