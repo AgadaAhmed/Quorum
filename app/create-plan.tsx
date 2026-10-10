@@ -362,7 +362,8 @@ export default function CreatePlanScreen() {
               lat: seededPlace.lat,
               lng: seededPlace.lng,
               photoRef: seededPlace.photoRef || null,
-              source: 'google',
+              // 'pin' = dropped on the map (no Google place behind it).
+              source: seededPlace.source === 'pin' ? 'pin' : 'google',
               featured: false,
             }
           : null,

@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { FlatList, Modal, Pressable, StyleSheet, Switch, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as Location from 'expo-location';
+import * as Haptics from 'expo-haptics';
+import { Ionicons } from '@expo/vector-icons';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, db } from '../../lib/firebase';
@@ -9,23 +11,30 @@ import ScreenWrapper from '../../components/ScreenWrapper';
 import CategoryPillRow from '../../components/CategoryPill';
 import TitlePopup from '../../components/places/TitlePopup';
 import VenueReviewsSheet from '../../components/places/VenueReviewsSheet';
+import VenueStatsLine from '../../components/places/VenueStatsLine';
 import ProfileAvatarButton from '../../components/ProfileAvatarButton';
 import InboxButton from '../../components/InboxButton';
 import SkeletonCard from '../../components/SkeletonLoader';
-import QuorumMap, { type MapFriend } from '../../components/map/QuorumMap';
+import QuorumMap, { type MapFriend, type MapSos } from '../../components/map/QuorumMap';
 import VenueCard from '../../components/map/VenueCard';
 import LivePanel from '../../components/map/LivePanel';
 import FriendCard from '../../components/map/FriendCard';
 import PlaceSearch from '../../components/map/PlaceSearch';
-import { useLiveLocation, subscribeFriendLocations } from '../../lib/liveLocation';
+import SosSheet from '../../components/sos/SosSheet';
+import { SOS_RED } from '../../components/sos/HoldButton';
+import { useLiveLocation, subscribeFriendLocations, areaName } from '../../lib/liveLocation';
 import type { FriendLocation } from '../../lib/liveLocationCore';
+import { subscribeAlertsForMe, type SosAlert } from '../../lib/sos';
 import { useUsers } from '../../hooks/useUsers';
+import { useMapPlans } from '../../hooks/useMapPlans';
 import { dmRoomId } from '../../lib/dm';
+import { openInMaps } from '../../lib/openInMaps';
 import { distanceKm, searchPlaces, type LatLng, type Place } from '../../lib/places';
+import { midpoint as middleOf, planPinLabel, travelLabel, whenLabel, worstTripKm, type MapPlan } from '../../lib/mapCore';
 import { regionFor } from '../../lib/region';
 import { CATEGORIES as PLAN_CATEGORIES } from '../../components/create-plan/shared';
 import { FontSize, FontWeight, Spacing, blockShadow, type ThemePalette } from '../../lib/theme';
-import { useThemedStyles } from '../../lib/ThemeContext';
+import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 
 // Johannesburg — the fallback when GPS is denied or unavailable (ZA-only for now).
 const DEFAULT_CENTER: LatLng = { lat: -26.2041, lng: 28.0473 };
@@ -39,13 +48,19 @@ const CATEGORY_PILLS = [
   { label: 'Vegetarian', value: 'Vegetarian' },
 ];
 
+type Layers = { places: boolean; plans: boolean; friends: boolean };
+type Middle = { point: LatLng; who: string[]; worstKm: number };
+
 /**
- * The Map tab — the website's Places page on the phone: search, category chips,
- * a map with numbered venue pins and friends sharing their live location, the
- * share-my-location panel, then the numbered venue list.
+ * The Map tab: search, categories, and a map with venue pins, plan pins
+ * (vote progress), friends sharing their live location and SOS alerts you're
+ * watching. Tools on the map: layers, satellite, full screen, "meet in the
+ * middle" and SOS; long-press anywhere to start a quorum there. Then the venue
+ * list.
  */
 export default function MapScreen() {
   const router = useRouter();
+  const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
   const { height: screenH } = useWindowDimensions();
   const live = useLiveLocation();
@@ -61,6 +76,7 @@ export default function MapScreen() {
   const [loading, setLoading] = useState(true);
   const [picked, setPicked] = useState<Place | null>(null); // from search; may be outside the list
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
   const [focus, setFocus] = useState<LatLng | null>(null);
   const [recenterKey, setRecenterKey] = useState(0);
   const [startAt, setStartAt] = useState<Place | null>(null); // "start a quorum" popup
@@ -68,6 +84,15 @@ export default function MapScreen() {
   const [friendLocs, setFriendLocs] = useState<FriendLocation[]>([]);
   const [openFriend, setOpenFriend] = useState<string | null>(null);
   const [myFriendIds, setMyFriendIds] = useState<string[]>([]);
+  const [layers, setLayers] = useState<Layers>({ places: true, plans: true, friends: true });
+  const [layersOpen, setLayersOpen] = useState(false);
+  const [satellite, setSatellite] = useState(false);
+  const [full, setFull] = useState(false);
+  const [sosOpen, setSosOpen] = useState(false);
+  const [watching, setWatching] = useState<SosAlert[]>([]);
+  const [meetOpen, setMeetOpen] = useState(false);
+  const [middle, setMiddle] = useState<Middle | null>(null);
+  const [dropped, setDropped] = useState<{ point: LatLng; label: string } | null>(null);
   const listRef = useRef<FlatList<Place>>(null);
 
   // Location: ask once; fall back to Johannesburg so the screen never blocks on GPS.
@@ -86,16 +111,17 @@ export default function MapScreen() {
     return () => { cancelled = true; };
   }, []);
 
-  // Venues (the Places proxy needs auth — wait for both).
+  // Venues around the search point: you, or the middle of your group.
+  const searchAt = middle?.point ?? center;
   useEffect(() => {
-    if (!center || !uid) return;
+    if (!searchAt || !uid) return;
     let cancelled = false;
     setLoading(true);
-    searchPlaces(center, category).then((res) => {
+    searchPlaces(searchAt, category).then((res) => {
       if (!cancelled) { setPlaces(res); setLoading(false); }
     });
     return () => { cancelled = true; };
-  }, [center, category, uid]);
+  }, [searchAt?.lat, searchAt?.lng, category, uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Friends sharing with me, and my own friend list (for "who can see me").
   useEffect(() => (uid && !anon ? subscribeFriendLocations(uid, setFriendLocs) : undefined), [uid, anon]);
@@ -103,6 +129,9 @@ export default function MapScreen() {
     if (!uid || anon) return;
     return onSnapshot(doc(db, 'users', uid), (s) => setMyFriendIds((s.data()?.friends as string[]) ?? []), () => {});
   }, [uid, anon]);
+  // SOS alerts I'm a contact for.
+  useEffect(() => (uid && !anon ? subscribeAlertsForMe(uid, setWatching) : undefined), [uid, anon]);
+
   const users = useUsers(friendLocs.map((f) => f.uid));
   const friends: MapFriend[] = useMemo(
     () => friendLocs.map((f) => ({ ...f, name: users[f.uid]?.displayName })),
@@ -111,24 +140,50 @@ export default function MapScreen() {
   // Keep the open card live as the friend moves; it closes if they stop sharing.
   const opened = friends.find((f) => f.uid === openFriend) ?? null;
 
+  const base = center ?? DEFAULT_CENTER;
+  const plans = useMapPlans(anon ? '' : uid, base);
+  const openPlan = plans.find((p) => p.id === selectedPlanId) ?? null;
+  const sosPins: MapSos[] = useMemo(
+    () => watching
+      .filter((a) => a.lat !== null && a.lng !== null)
+      .map((a) => ({ id: a.id, lat: a.lat as number, lng: a.lng as number, name: a.ownerName })),
+    [watching],
+  );
+
   const shown = useMemo(
     () => (picked && !places.some((p) => p.placeId === picked.placeId) ? [picked, ...places] : places),
     [places, picked],
   );
   const selected = shown.find((p) => p.placeId === selectedId) ?? null;
-  const base = center ?? DEFAULT_CENTER;
 
   const flyTo = useCallback((p: LatLng) => { setFocus(p); setRecenterKey((k) => k + 1); }, []);
-  const select = useCallback((p: Place) => {
-    setSelectedId(p.placeId);
-    setOpenFriend(null);
-  }, []);
-  const showFriend = useCallback((f: MapFriend) => {
-    setOpenFriend(f.uid);
+  const clearCards = useCallback(() => {
     setSelectedId(null);
+    setSelectedPlanId(null);
+    setOpenFriend(null);
+    setDropped(null);
+  }, []);
+  const select = useCallback((p: Place) => {
+    clearCards();
+    setSelectedId(p.placeId);
+  }, [clearCards]);
+  const showFriend = useCallback((f: MapFriend) => {
+    clearCards();
+    setOpenFriend(f.uid);
     flyTo(f);
     listRef.current?.scrollToOffset({ offset: 0, animated: true });
-  }, [flyTo]);
+  }, [flyTo, clearCards]);
+  const showPlan = useCallback((p: MapPlan) => {
+    clearCards();
+    setSelectedPlanId(p.id);
+  }, [clearCards]);
+
+  const onLongPress = useCallback((p: LatLng) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    clearCards();
+    setDropped({ point: p, label: 'Dropped pin' });
+    areaName(p).then((a) => setDropped((d) => (d && d.point === p ? { point: p, label: a || 'Dropped pin' } : d)));
+  }, [clearCards]);
 
   const goToCreatePlan = useCallback((place: Place, title: string) => {
     setStartAt(null);
@@ -144,7 +199,89 @@ export default function MapScreen() {
     } as any);
   }, [router]);
 
-  const mapHeight = Math.round(Math.min(Math.max(screenH * 0.5, 320), 520));
+  const startAtDropped = useCallback(() => {
+    if (!dropped) return;
+    const label = dropped.label === 'Dropped pin' ? 'Meet-up spot' : dropped.label;
+    router.push({
+      pathname: '/create-plan',
+      params: {
+        title: '',
+        placeJson: JSON.stringify({
+          placeId: '', name: label, address: label, lat: dropped.point.lat, lng: dropped.point.lng,
+          photoRef: '', category: '', source: 'pin', featured: false,
+        }),
+      },
+    } as any);
+    setDropped(null);
+  }, [dropped, router]);
+
+  const meetInMiddle = useCallback((uids: string[]) => {
+    setMeetOpen(false);
+    const me = live.me ?? center;
+    const pts: LatLng[] = [
+      ...(me ? [me] : []),
+      ...friends.filter((f) => uids.includes(f.uid)).map((f) => ({ lat: f.lat, lng: f.lng })),
+    ];
+    const point = middleOf(pts);
+    if (!point || pts.length < 2) return;
+    clearCards();
+    setPicked(null);
+    setMiddle({ point, who: uids, worstKm: worstTripKm(point, pts) });
+    flyTo(point);
+  }, [live.me, center, friends, flyTo, clearCards]);
+
+  const normalH = Math.round(Math.min(Math.max(screenH * 0.5, 320), 520));
+  const mapHeight = full ? Math.round(screenH * 0.82) : normalH;
+
+  const toolbar = (
+    <>
+      <ToolButton icon="layers-outline" label="Layers" onPress={() => setLayersOpen(true)} styles={styles} color={Colors.text} />
+      <ToolButton icon={satellite ? 'map-outline' : 'earth-outline'} label={satellite ? 'Map view' : 'Satellite view'}
+        onPress={() => setSatellite((s) => !s)} styles={styles} color={Colors.text} active={satellite} />
+      <ToolButton icon={full ? 'contract-outline' : 'expand-outline'} label={full ? 'Smaller map' : 'Full-screen map'}
+        onPress={() => { setFull((f) => !f); listRef.current?.scrollToOffset({ offset: 0, animated: true }); }} styles={styles} color={Colors.text} />
+      {uid && !anon ? (
+        <ToolButton icon="git-merge-outline" label="Meet in the middle" onPress={() => setMeetOpen(true)}
+          styles={styles} color={Colors.text} active={!!middle} />
+      ) : null}
+      {uid && !anon ? (
+        <TouchableOpacity style={styles.sosTool} onPress={() => setSosOpen(true)} accessibilityRole="button" accessibilityLabel="Emergency SOS">
+          <Text style={styles.sosToolText}>SOS</Text>
+        </TouchableOpacity>
+      ) : null}
+    </>
+  );
+
+  const card = opened && uid ? (
+    <FriendCard
+      f={opened}
+      user={users[opened.uid]}
+      me={live.sharing ? live.me : null}
+      meAccuracy={live.meAccuracy}
+      onClose={() => setOpenFriend(null)}
+      onMessage={() => router.push({
+        pathname: '/chat',
+        params: { roomId: dmRoomId(uid, opened.uid), kind: 'dm', title: users[opened.uid]?.displayName || 'Chat' },
+      } as any)}
+    />
+  ) : openPlan ? (
+    <PlanCard plan={openPlan} center={base} onOpen={() => router.push({ pathname: '/plan-detail', params: { id: openPlan.id } })}
+      onClose={() => setSelectedPlanId(null)} />
+  ) : dropped ? (
+    <DropCard label={dropped.label} km={distanceKm(live.me ?? base, dropped.point)} onStart={startAtDropped}
+      onDirections={() => openInMaps({ name: dropped.label, lat: dropped.point.lat, lng: dropped.point.lng })}
+      onClose={() => setDropped(null)} />
+  ) : selected ? (
+    <VenuePreview
+      place={selected}
+      n={shown.indexOf(selected) + 1}
+      center={live.me ?? base}
+      onStart={() => setStartAt(selected)}
+      onReviews={() => setReviewsFor(selected)}
+      onDirections={() => openInMaps({ name: selected.name, address: selected.address, placeId: selected.placeId, lat: selected.lat, lng: selected.lng })}
+      onClose={() => setSelectedId(null)}
+    />
+  ) : null;
 
   const header = (
     <View>
@@ -152,7 +289,7 @@ export default function MapScreen() {
         <View style={styles.titleCol}>
           <Text style={styles.title}>Map</Text>
           <Text style={styles.subtitle}>
-            {usingDefault ? 'Showing Johannesburg — allow location for places near you' : 'Near you'}
+            {usingDefault ? 'Showing Johannesburg — allow location for places near you' : 'Near you · hold the map to drop a pin'}
           </Text>
         </View>
         <View style={styles.headerIcons}>
@@ -165,44 +302,46 @@ export default function MapScreen() {
       </View>
       <CategoryPillRow pills={CATEGORY_PILLS} selected={category} onSelect={(c) => { setCategory(c); setSelectedId(null); }} />
       <View style={styles.pad}>
+        {middle ? (
+          <View style={styles.middleBar}>
+            <Text style={styles.middleText} numberOfLines={2}>
+              Meeting in the middle of you and {middle.who.length === 1 ? (users[middle.who[0]]?.displayName?.split(' ')[0] || '1 friend') : `${middle.who.length} friends`}
+              {' · '}furthest trip {middle.worstKm < 1 ? `${Math.round(middle.worstKm * 1000)} m` : `${middle.worstKm.toFixed(1)} km`}
+            </Text>
+            <TouchableOpacity onPress={() => { setMiddle(null); flyTo(live.me ?? base); }} hitSlop={10} accessibilityRole="button" accessibilityLabel="Stop meeting in the middle">
+              <Ionicons name="close" size={18} color={Colors.background} />
+            </TouchableOpacity>
+          </View>
+        ) : null}
         <QuorumMap
           height={mapHeight}
           center={focus ?? base}
           recenterKey={recenterKey}
-          places={shown}
+          places={layers.places ? shown : EMPTY}
           selectedId={selectedId}
           onSelect={select}
-          friends={friends}
+          friends={layers.friends ? friends : EMPTY_FRIENDS}
           onFriend={showFriend}
           onRecenter={() => flyTo(live.me ?? base)}
+          plans={layers.plans ? plans : EMPTY_PLANS}
+          selectedPlanId={selectedPlanId}
+          onPlan={showPlan}
+          sos={sosPins}
+          onSos={(s) => router.push({ pathname: '/sos-watch', params: { alert: s.id } } as any)}
+          midpoint={middle?.point ?? null}
+          dropped={dropped?.point ?? null}
+          onLongPress={onLongPress}
+          satellite={satellite}
+          toolbar={toolbar}
         >
-          {opened && uid ? (
-            <FriendCard
-              f={opened}
-              user={users[opened.uid]}
-              me={live.sharing ? live.me : null}
-              meAccuracy={live.meAccuracy}
-              onClose={() => setOpenFriend(null)}
-              onMessage={() => router.push({
-                pathname: '/chat',
-                params: { roomId: dmRoomId(uid, opened.uid), kind: 'dm', title: users[opened.uid]?.displayName || 'Chat' },
-              } as any)}
-            />
-          ) : selected ? (
-            <VenuePreview
-              place={selected}
-              n={shown.indexOf(selected) + 1}
-              center={base}
-              onStart={() => setStartAt(selected)}
-              onReviews={() => setReviewsFor(selected)}
-              onClose={() => setSelectedId(null)}
-            />
-          ) : null}
+          {card}
         </QuorumMap>
         {uid && !anon ? (
           <LivePanel friends={friends} users={users} myFriendIds={myFriendIds} onFriend={showFriend} />
         ) : null}
-        <Text style={styles.listLabel}>{loading ? 'Finding places…' : `${shown.length} places`}</Text>
+        <Text style={styles.listLabel}>
+          {loading ? 'Finding places…' : middle ? `${shown.length} places near the middle` : `${shown.length} places`}
+        </Text>
         {loading ? <View style={styles.skeletons}><SkeletonCard /><SkeletonCard /></View> : null}
       </View>
     </View>
@@ -246,13 +385,34 @@ export default function MapScreen() {
         onClose={() => setStartAt(null)}
       />
       <VenueReviewsSheet place={reviewsFor} visible={!!reviewsFor} onClose={() => setReviewsFor(null)} />
+      <LayersSheet visible={layersOpen} layers={layers} onChange={setLayers} onClose={() => setLayersOpen(false)} />
+      <MeetSheet
+        visible={meetOpen}
+        friends={friends}
+        initial={middle?.who ?? []}
+        canLocateMe={!!(live.me ?? center)}
+        onGo={meetInMiddle}
+        onClose={() => setMeetOpen(false)}
+      />
+      <SosSheet visible={sosOpen} onClose={() => setSosOpen(false)} />
     </ScreenWrapper>
   );
 }
 
-/** The selected pin's card over the map: number, name, rating, area, distance, actions. */
-function VenuePreview({ place: p, n, center, onStart, onReviews, onClose }: {
-  place: Place; n: number; center: LatLng; onStart: () => void; onReviews: () => void; onClose: () => void;
+function ToolButton({ icon, label, onPress, styles, color, active }: {
+  icon: React.ComponentProps<typeof Ionicons>['name']; label: string; onPress: () => void;
+  styles: ReturnType<typeof makeStyles>; color: string; active?: boolean;
+}) {
+  return (
+    <TouchableOpacity style={[styles.tool, active && styles.toolActive]} onPress={onPress} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: !!active }}>
+      <Ionicons name={icon} size={18} color={active ? styles.toolActiveIcon.color : color} />
+    </TouchableOpacity>
+  );
+}
+
+/** The selected pin's card over the map: number, name, rating, area, distance + travel time, actions. */
+function VenuePreview({ place: p, n, center, onStart, onReviews, onDirections, onClose }: {
+  place: Place; n: number; center: LatLng; onStart: () => void; onReviews: () => void; onDirections: () => void; onClose: () => void;
 }) {
   const styles = useThemedStyles(makeStyles);
   const km = distanceKm(center, p);
@@ -266,14 +426,19 @@ function VenuePreview({ place: p, n, center, onStart, onReviews, onClose }: {
           <Text style={styles.previewMeta} numberOfLines={1}>
             {typeof p.rating === 'number' ? `★ ${p.rating.toFixed(1)} · ` : ''}{region ? `${region} · ` : ''}{km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(1)} km`}
           </Text>
+          <Text style={styles.previewMeta} numberOfLines={1}>{travelLabel(km)}</Text>
         </View>
         <TouchableOpacity onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close venue preview">
           <Text style={styles.previewClose}>✕</Text>
         </TouchableOpacity>
       </View>
+      <VenueStatsLine placeId={p.placeId} />
       <View style={styles.previewActions}>
         <TouchableOpacity style={styles.previewStart} onPress={onStart} accessibilityRole="button" accessibilityLabel={`Start a quorum at ${p.name}`}>
           <Text style={styles.previewStartText}>Start a quorum</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.previewAlt} onPress={onDirections} accessibilityRole="button" accessibilityLabel={`Directions to ${p.name}`}>
+          <Text style={styles.previewAltText}>Go</Text>
         </TouchableOpacity>
         <TouchableOpacity style={styles.previewAlt} onPress={onReviews} accessibilityRole="button" accessibilityLabel={`Reviews for ${p.name}`}>
           <Text style={styles.previewAltText}>Reviews</Text>
@@ -283,7 +448,150 @@ function VenuePreview({ place: p, n, center, onStart, onReviews, onClose }: {
   );
 }
 
+/** A plan pin's card: title, when, vote progress, open. */
+function PlanCard({ plan: p, center, onOpen, onClose }: { plan: MapPlan; center: LatLng; onOpen: () => void; onClose: () => void }) {
+  const styles = useThemedStyles(makeStyles);
+  const km = distanceKm(center, p);
+  const when = whenLabel(p.startMs);
+  const pct = Math.min(1, p.votes / Math.max(1, p.required));
+  return (
+    <View style={styles.preview}>
+      <View style={styles.previewTop}>
+        <View style={[styles.previewNum, styles.planBadge]}><Text style={styles.previewNumText}>{planPinLabel(p)}</Text></View>
+        <View style={styles.previewInfo}>
+          <Text style={styles.previewName} numberOfLines={1}>{p.title}</Text>
+          <Text style={styles.previewMeta} numberOfLines={1}>
+            {[p.mine ? 'Your plan' : 'Public', when, km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(1)} km`].filter(Boolean).join(' · ')}
+          </Text>
+        </View>
+        <TouchableOpacity onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close plan preview">
+          <Text style={styles.previewClose}>✕</Text>
+        </TouchableOpacity>
+      </View>
+      <View style={styles.track}><View style={[styles.trackFill, { width: `${Math.round(pct * 100)}%` }]} /></View>
+      <Text style={styles.previewMeta}>
+        {p.confirmed || p.votes >= p.required ? 'Quorum reached — it’s on' : `${p.required - p.votes} more “I’m in” to make it happen`}
+      </Text>
+      <View style={styles.previewActions}>
+        <TouchableOpacity style={styles.previewStart} onPress={onOpen} accessibilityRole="button" accessibilityLabel={`Open ${p.title}`}>
+          <Text style={styles.previewStartText}>Open plan</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+}
+
+/** A long-press pin: where it is, how far, start a quorum there or get directions. */
+function DropCard({ label, km, onStart, onDirections, onClose }: {
+  label: string; km: number; onStart: () => void; onDirections: () => void; onClose: () => void;
+}) {
+  const styles = useThemedStyles(makeStyles);
+  return (
+    <View style={styles.preview}>
+      <View style={styles.previewTop}>
+        <View style={styles.previewInfo}>
+          <Text style={styles.previewName} numberOfLines={1}>{label}</Text>
+          <Text style={styles.previewMeta} numberOfLines={1}>
+            {km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(1)} km`} away · {travelLabel(km)}
+          </Text>
+        </View>
+        <TouchableOpacity onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Remove the pin">
+          <Text style={styles.previewClose}>✕</Text>
+        </TouchableOpacity>
+      </View>
+      <View style={styles.previewActions}>
+        <TouchableOpacity style={styles.previewStart} onPress={onStart} accessibilityRole="button" accessibilityLabel="Start a quorum here">
+          <Text style={styles.previewStartText}>Start a quorum here</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.previewAlt} onPress={onDirections} accessibilityRole="button" accessibilityLabel="Directions to the pin">
+          <Text style={styles.previewAltText}>Go</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+}
+
+function LayersSheet({ visible, layers, onChange, onClose }: {
+  visible: boolean; layers: Layers; onChange: (l: Layers) => void; onClose: () => void;
+}) {
+  const styles = useThemedStyles(makeStyles);
+  const Colors = useTheme();
+  const rows: { key: keyof Layers; label: string; hint: string }[] = [
+    { key: 'places', label: 'Places', hint: 'Numbered venues for the category you picked' },
+    { key: 'plans', label: 'Plans', hint: 'Your plans and public ones nearby, with their votes' },
+    { key: 'friends', label: 'Friends', hint: 'Friends sharing their live location with you' },
+  ];
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <Pressable style={styles.sheetBackdrop} onPress={onClose} />
+      <View style={styles.sheet}>
+        <Text style={styles.sheetTitle}>Show on the map</Text>
+        {rows.map((r) => (
+          <View key={r.key} style={styles.sheetRow}>
+            <View style={styles.previewInfo}>
+              <Text style={styles.sheetRowLabel}>{r.label}</Text>
+              <Text style={styles.sheetRowHint}>{r.hint}</Text>
+            </View>
+            <Switch
+              value={layers[r.key]}
+              onValueChange={(v) => onChange({ ...layers, [r.key]: v })}
+              trackColor={{ true: Colors.primary, false: Colors.surfaceBright }}
+              accessibilityLabel={`Show ${r.label}`}
+            />
+          </View>
+        ))}
+      </View>
+    </Modal>
+  );
+}
+
+/** Pick friends who share their location; the map finds the fair middle. */
+function MeetSheet({ visible, friends, initial, canLocateMe, onGo, onClose }: {
+  visible: boolean; friends: MapFriend[]; initial: string[]; canLocateMe: boolean;
+  onGo: (uids: string[]) => void; onClose: () => void;
+}) {
+  const styles = useThemedStyles(makeStyles);
+  const Colors = useTheme();
+  const [chosen, setChosen] = useState<string[]>(initial);
+  useEffect(() => { if (visible) setChosen(initial); }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggle = (id: string) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <Pressable style={styles.sheetBackdrop} onPress={onClose} />
+      <View style={styles.sheet}>
+        <Text style={styles.sheetTitle}>Meet in the middle</Text>
+        <Text style={styles.sheetRowHint}>
+          Pick friends who share their live location with you. Quorum finds the point fairest for everyone and shows places
+          there.
+        </Text>
+        {!canLocateMe ? <Text style={styles.sheetRowHint}>Allow location for Quorum so you count too.</Text> : null}
+        {friends.length === 0 ? (
+          <Text style={[styles.sheetRowHint, styles.sheetEmpty]}>No friends are sharing their location right now.</Text>
+        ) : friends.map((f) => {
+          const on = chosen.includes(f.uid);
+          return (
+            <TouchableOpacity key={f.uid} style={styles.sheetRow} onPress={() => toggle(f.uid)} accessibilityRole="checkbox" accessibilityState={{ checked: on }}>
+              <Text style={[styles.sheetRowLabel, styles.previewInfo]}>{f.name || 'Friend'}</Text>
+              <Ionicons name={on ? 'checkbox' : 'square-outline'} size={22} color={Colors.text} />
+            </TouchableOpacity>
+          );
+        })}
+        <TouchableOpacity
+          style={[styles.previewStart, styles.sheetGo, (!chosen.length || !canLocateMe) && styles.dim]}
+          disabled={!chosen.length || !canLocateMe}
+          onPress={() => onGo(chosen)}
+          accessibilityRole="button"
+        >
+          <Text style={styles.previewStartText}>Find the middle</Text>
+        </TouchableOpacity>
+      </View>
+    </Modal>
+  );
+}
+
 const EMPTY: Place[] = [];
+const EMPTY_FRIENDS: MapFriend[] = [];
+const EMPTY_PLANS: MapPlan[] = [];
 const mono = { fontSize: 10, fontWeight: FontWeight.heavy, letterSpacing: 1.4, textTransform: 'uppercase' as const };
 
 const makeStyles = (Colors: ThemePalette) =>
@@ -301,17 +609,49 @@ const makeStyles = (Colors: ThemePalette) =>
     listLabel: { ...mono, color: Colors.textSecondary, marginTop: Spacing.lg, marginBottom: Spacing.sm },
     skeletons: { gap: Spacing.sm },
     empty: { ...mono, color: Colors.textMuted },
-    preview: { backgroundColor: Colors.background, borderWidth: 2, borderColor: Colors.border, padding: Spacing.sm, ...blockShadow(Colors, 4) },
+    tool: {
+      width: 36, height: 36, alignItems: 'center', justifyContent: 'center',
+      backgroundColor: Colors.background, borderWidth: 2, borderColor: Colors.border, ...blockShadow(Colors, 2),
+    },
+    toolActive: { backgroundColor: Colors.text },
+    toolActiveIcon: { color: Colors.background },
+    sosTool: {
+      width: 36, height: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: SOS_RED,
+      borderWidth: 2, borderColor: '#ffffff',
+    },
+    sosToolText: { color: '#ffffff', fontSize: 10, fontWeight: FontWeight.black, letterSpacing: 0.5 },
+    middleBar: {
+      flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, backgroundColor: Colors.text,
+      paddingHorizontal: Spacing.sm, paddingVertical: 8, marginBottom: Spacing.xs,
+    },
+    middleText: { ...mono, flex: 1, color: Colors.background },
+    preview: { backgroundColor: Colors.background, borderWidth: 2, borderColor: Colors.border, padding: Spacing.sm, gap: 4, ...blockShadow(Colors, 4) },
     previewTop: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
     previewNum: { width: 28, height: 28, backgroundColor: Colors.text, alignItems: 'center', justifyContent: 'center' },
+    planBadge: { width: undefined, minWidth: 36, paddingHorizontal: 4, backgroundColor: Colors.primary },
     previewNumText: { color: Colors.background, fontSize: FontSize.xs, fontWeight: FontWeight.heavy },
     previewInfo: { flex: 1 },
     previewName: { color: Colors.text, fontSize: FontSize.md, fontWeight: FontWeight.black, textTransform: 'uppercase' },
     previewMeta: { ...mono, color: Colors.textSecondary, marginTop: 2 },
     previewClose: { color: Colors.text, fontSize: FontSize.md, fontWeight: FontWeight.heavy },
-    previewActions: { flexDirection: 'row', gap: Spacing.xs, marginTop: Spacing.sm },
+    previewActions: { flexDirection: 'row', gap: Spacing.xs, marginTop: Spacing.xs },
     previewStart: { flex: 1, backgroundColor: Colors.text, paddingVertical: 9, alignItems: 'center', borderWidth: 2, borderColor: Colors.border },
     previewStartText: { ...mono, color: Colors.background },
     previewAlt: { paddingHorizontal: Spacing.md, paddingVertical: 9, alignItems: 'center', borderWidth: 2, borderColor: Colors.border },
     previewAltText: { ...mono, color: Colors.text },
+    track: { height: 6, backgroundColor: Colors.surfaceBright, marginTop: 6 },
+    trackFill: { height: 6, backgroundColor: Colors.primary },
+    sheetBackdrop: { flex: 1, backgroundColor: Colors.overlay },
+    sheet: {
+      position: 'absolute', left: Spacing.md, right: Spacing.md, top: '22%',
+      backgroundColor: Colors.background, borderWidth: 2, borderColor: Colors.border, padding: Spacing.md, gap: Spacing.sm,
+      ...blockShadow(Colors, 4),
+    },
+    sheetTitle: { fontSize: FontSize.lg, fontWeight: FontWeight.black, color: Colors.text, textTransform: 'uppercase' },
+    sheetRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, paddingVertical: 6 },
+    sheetRowLabel: { fontSize: FontSize.md, fontWeight: FontWeight.bold, color: Colors.text },
+    sheetRowHint: { fontSize: FontSize.xs, color: Colors.textMuted },
+    sheetEmpty: { paddingVertical: Spacing.sm },
+    sheetGo: { flex: 0, marginTop: Spacing.xs },
+    dim: { opacity: 0.45 },
   });

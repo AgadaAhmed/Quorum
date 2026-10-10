@@ -4,11 +4,13 @@ import Constants from 'expo-constants';
 import { Ionicons } from '@expo/vector-icons';
 import type { LatLng, Place } from '../../lib/places';
 import type { FriendLocation } from '../../lib/liveLocationCore';
+import { planPinLabel, type MapPlan } from '../../lib/mapCore';
 import { mapStyleFor } from '../../lib/mapStyle';
 import { FontSize, FontWeight, Spacing, blockShadow, THEME_META, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemeControls, useThemedStyles } from '../../lib/ThemeContext';
 
 export type MapFriend = FriendLocation & { name?: string };
+export type MapSos = { id: string; lat: number; lng: number; name?: string };
 
 interface Props {
   center: LatLng;
@@ -22,7 +24,22 @@ interface Props {
   onRecenter: () => void;
   /** Overlay (friend card / venue preview) drawn over the bottom of the map. */
   children?: React.ReactNode;
+  /** Controls drawn down the top-right corner. */
+  toolbar?: React.ReactNode;
   height: number;
+  /** Plans as progress pins ("3/5"); mine are inked, public ones outlined. */
+  plans?: MapPlan[];
+  selectedPlanId?: string | null;
+  onPlan?: (p: MapPlan) => void;
+  /** Live SOS alerts I'm watching — red pins. */
+  sos?: MapSos[];
+  onSos?: (s: MapSos) => void;
+  /** "Meet in the middle" point. */
+  midpoint?: LatLng | null;
+  /** A pin dropped by long-pressing the map. */
+  dropped?: LatLng | null;
+  onLongPress?: (p: LatLng) => void;
+  satellite?: boolean;
 }
 
 // react-native-maps isn't in Expo Go; load it lazily (same as PlacesMap).
@@ -35,7 +52,8 @@ const initials = (name?: string) =>
  *  inverts), friends as round initials pins, and a Recentre block. Pins are
  *  plain Views + Text — icon fonts rasterise as black boxes on Android. */
 export default function QuorumMap({
-  center, recenterKey, places, selectedId, onSelect, friends, onFriend, onRecenter, children, height,
+  center, recenterKey, places, selectedId, onSelect, friends, onFriend, onRecenter, children, toolbar, height,
+  plans = NONE_PLANS, selectedPlanId = null, onPlan, sos = NONE_SOS, onSos, midpoint, dropped, onLongPress, satellite,
 }: Props) {
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
@@ -56,7 +74,11 @@ export default function QuorumMap({
   // Custom markers are snapshotted on Android; keep them live briefly after any
   // change so the new number/colour is drawn, then freeze for smooth panning.
   const [track, setTrack] = useState(true);
-  const trackKey = `${places.map((p) => p.placeId).join()}|${selectedId}|${friends.map((f) => f.uid + f.moving).join()}|${dark}`;
+  const trackKey = [
+    places.map((p) => p.placeId).join(), selectedId, friends.map((f) => f.uid + f.moving).join(), dark,
+    plans.map((p) => `${p.id}${p.votes}${p.confirmed}`).join(), selectedPlanId, sos.map((s) => s.id).join(),
+    midpoint ? `${midpoint.lat},${midpoint.lng}` : '', dropped ? `${dropped.lat},${dropped.lng}` : '',
+  ].join('|');
   useEffect(() => {
     setTrack(true);
     const t = setTimeout(() => setTrack(false), 800);
@@ -95,7 +117,53 @@ export default function QuorumMap({
         showsUserLocation
         showsMyLocationButton={false}
         toolbarEnabled={false}
+        mapType={satellite ? 'hybrid' : 'standard'}
+        onLongPress={onLongPress ? (e: any) => {
+          const c = e?.nativeEvent?.coordinate;
+          if (c) onLongPress({ lat: c.latitude, lng: c.longitude });
+        } : undefined}
       >
+        {plans.map((p) => {
+          const on = p.id === selectedPlanId;
+          return (
+            <Marker
+              key={`plan-${p.id}`}
+              coordinate={{ latitude: p.lat, longitude: p.lng }}
+              anchor={{ x: 0.5, y: 1 }}
+              tracksViewChanges={track}
+              zIndex={on ? 30 : 15}
+              onPress={() => onPlan?.(p)}
+            >
+              <View style={[styles.planPin, p.mine ? styles.planPinMine : styles.planPinPublic, on && styles.planPinOn]}>
+                <Text style={[styles.planPinText, p.mine && styles.planPinTextMine]}>{planPinLabel(p)}</Text>
+              </View>
+              <View style={[styles.planPinTail, p.mine && styles.planPinTailMine]} />
+            </Marker>
+          );
+        })}
+        {sos.map((s) => (
+          <Marker
+            key={`sos-${s.id}`}
+            coordinate={{ latitude: s.lat, longitude: s.lng }}
+            anchor={{ x: 0.5, y: 0.5 }}
+            tracksViewChanges={track}
+            zIndex={100}
+            onPress={() => onSos?.(s)}
+          >
+            <View style={styles.sosPin}><Text style={styles.sosPinText}>SOS</Text></View>
+          </Marker>
+        ))}
+        {midpoint ? (
+          <Marker coordinate={{ latitude: midpoint.lat, longitude: midpoint.lng }} anchor={{ x: 0.5, y: 0.5 }} tracksViewChanges={track} zIndex={40}>
+            <View style={styles.midPin}><Text style={styles.midPinText}>★</Text></View>
+          </Marker>
+        ) : null}
+        {dropped ? (
+          <Marker coordinate={{ latitude: dropped.lat, longitude: dropped.lng }} anchor={{ x: 0.5, y: 1 }} tracksViewChanges={track} zIndex={45}>
+            <View style={styles.dropPin} />
+            <View style={styles.dropTail} />
+          </Marker>
+        ) : null}
         {places.map((p, i) => {
           const on = p.placeId === selectedId;
           return (
@@ -139,10 +207,14 @@ export default function QuorumMap({
         <Text style={styles.recenterText}>Recentre</Text>
       </TouchableOpacity>
 
+      {toolbar ? <View style={styles.toolbar} pointerEvents="box-none">{toolbar}</View> : null}
       {children ? <View style={styles.overlay} pointerEvents="box-none">{children}</View> : null}
     </View>
   );
 }
+
+const NONE_PLANS: MapPlan[] = [];
+const NONE_SOS: MapSos[] = [];
 
 const makeStyles = (Colors: ThemePalette) =>
   StyleSheet.create({
@@ -192,4 +264,27 @@ const makeStyles = (Colors: ThemePalette) =>
     },
     recenterText: { color: Colors.text, fontSize: 10, fontWeight: FontWeight.heavy, letterSpacing: 1.5, textTransform: 'uppercase' },
     overlay: { position: 'absolute', left: Spacing.sm, right: Spacing.sm, bottom: Spacing.sm },
+    toolbar: { position: 'absolute', right: Spacing.sm, top: Spacing.sm, gap: Spacing.xs, alignItems: 'flex-end' },
+    // Plan pin: a tag with the vote progress and a tail. Mine are solid ink,
+    // public ones outlined; the selected one grows.
+    planPin: { minWidth: 34, paddingHorizontal: 6, height: 24, alignItems: 'center', justifyContent: 'center', borderWidth: 2 },
+    planPinMine: { backgroundColor: Colors.primary, borderColor: Colors.background },
+    planPinPublic: { backgroundColor: Colors.background, borderColor: Colors.primary },
+    planPinOn: { transform: [{ scale: 1.2 }] },
+    planPinText: { color: Colors.primary, fontSize: 11, fontWeight: FontWeight.heavy },
+    planPinTextMine: { color: Colors.background },
+    planPinTail: { alignSelf: 'center', width: 2, height: 8, backgroundColor: Colors.primary },
+    planPinTailMine: { backgroundColor: Colors.primary },
+    sosPin: {
+      width: 44, height: 44, borderRadius: 22, backgroundColor: '#E11D48', borderWidth: 3, borderColor: '#ffffff',
+      alignItems: 'center', justifyContent: 'center',
+    },
+    sosPinText: { color: '#ffffff', fontSize: 11, fontWeight: FontWeight.black },
+    midPin: {
+      width: 34, height: 34, borderRadius: 17, backgroundColor: Colors.background, borderWidth: 3, borderColor: Colors.text,
+      alignItems: 'center', justifyContent: 'center',
+    },
+    midPinText: { color: Colors.text, fontSize: 18, fontWeight: FontWeight.black, lineHeight: 20 },
+    dropPin: { alignSelf: 'center', width: 22, height: 22, borderRadius: 11, backgroundColor: Colors.text, borderWidth: 3, borderColor: Colors.background },
+    dropTail: { alignSelf: 'center', width: 3, height: 12, backgroundColor: Colors.text },
   });
