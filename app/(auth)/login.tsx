@@ -37,11 +37,11 @@ import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 import AnimatedButton from '../../components/AnimatedButton';
 import AppLogo from '../../components/AppLogo';
 import OrbitLoader from '../../components/motion/OrbitLoader';
+import { USERNAME_RULE, USERNAME_RE } from '../../lib/username';
 
 type AutoCapitalize = 'none' | 'sentences' | 'words' | 'characters';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const USERNAME_RE = /^[a-zA-Z0-9_]+$/;
 const MIN_PASSWORD_LENGTH = 6;
 
 // ── GlassInput ──────────────────────────────────────────────────────────────
@@ -303,7 +303,7 @@ export default function LoginScreen() {
         return;
       }
       if (!USERNAME_RE.test(trimmedUsername)) {
-        setError('Username can only contain letters, numbers, and underscores');
+        setError(USERNAME_RULE);
         return;
       }
       if (password.length < MIN_PASSWORD_LENGTH) {

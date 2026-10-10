@@ -15,6 +15,17 @@ service cloud.firestore {
       return ['subscriptionTier', 'subscriptionExpiresAt', 'subscriptionUpdatedAt'];
     }
 
+    // Usernames: 3–20 letters/numbers/underscores, starting with a letter (no
+    // all-number names). Checked only when the username is set or changed, so
+    // existing accounts keep theirs. Keep in sync with lib/username.ts.
+    function validUsername(data) {
+      return !('username' in data) || data.username == null || data.username == ''
+        || (data.username is string && data.username.matches('^[a-zA-Z][a-zA-Z0-9_]{2,19}$'));
+    }
+    function usernameUnchanged() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['username']);
+    }
+
     match /users/{uid} {
       // Any signed-in user can read profiles (needed for friend lookups, chat, user-profile screen)
       allow read: if isAuth();
@@ -24,7 +35,8 @@ service cloud.firestore {
         && (!('subscriptionTier' in request.resource.data)
             || request.resource.data.subscriptionTier == 'free')
         && (!('subscriptionExpiresAt' in request.resource.data)
-            || request.resource.data.subscriptionExpiresAt == null);
+            || request.resource.data.subscriptionExpiresAt == null)
+        && validUsername(request.resource.data);
 
       allow update: if isAuth() && (
         // Owner may edit their own profile, but NOT the entitlement fields.
@@ -32,7 +44,8 @@ service cloud.firestore {
           request.auth.uid == uid &&
           !request.resource.data.diff(resource.data)
             .affectedKeys()
-            .hasAny(lockedEntitlementFields())
+            .hasAny(lockedEntitlementFields()) &&
+          (usernameUnchanged() || validUsername(request.resource.data))
         ) ||
         // Anyone else may only touch social fields (friend-request flow), and
         // still never the entitlement fields.

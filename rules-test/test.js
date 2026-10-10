@@ -102,6 +102,26 @@ async function check(name, promise) {
   await check('can create own doc as free',
     assertSucceeds(setDoc(doc(dave, 'users/dave'), { displayName: 'Dave', subscriptionTier: 'free' })));
 
+  console.log('\nUsername rules:');
+  await seed();
+  await check('owner CAN set a normal username',
+    assertSucceeds(updateDoc(doc(alice, 'users/alice'), { username: 'alice_99', usernameLower: 'alice_99' })));
+  await check('owner CANNOT set an all-number username',
+    assertFails(updateDoc(doc(alice, 'users/alice'), { username: '12345', usernameLower: '12345' })));
+  await check('owner CANNOT set a username starting with a number',
+    assertFails(updateDoc(doc(alice, 'users/alice'), { username: '9lives' })));
+  await check('owner CANNOT set a 2-char username',
+    assertFails(updateDoc(doc(alice, 'users/alice'), { username: 'ab' })));
+  await check('cannot create own doc with an all-number username',
+    assertFails(setDoc(doc(carol, 'users/carol'), { displayName: 'Carol', username: '000000' })));
+  await check('can create own doc with a valid username',
+    assertSucceeds(setDoc(doc(carol, 'users/carol'), { displayName: 'Carol', username: 'carol' })));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'users/legacy'), { displayName: 'Old', username: '123456' });
+  });
+  await check('existing all-number username still lets the owner edit other fields',
+    assertSucceeds(updateDoc(doc(testEnv.authenticatedContext('legacy').firestore(), 'users/legacy'), { displayName: 'Old timer' })));
+
   // ───────────────────────── Pro customization lockdown ─────────────────────────
   console.log('\nPro customization lockdown:');
   await seed();

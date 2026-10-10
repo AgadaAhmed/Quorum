@@ -174,7 +174,8 @@ exports.joinPlanByCode = onCall(async (request) => {
  */
 exports.checkUsername = onCall(async (request) => {
   const raw = String((request.data && request.data.username) || '').trim();
-  if (!raw || !/^[a-zA-Z0-9_]{1,30}$/.test(raw)) {
+  // Same rule as lib/username.ts: 3–20 chars, starts with a letter.
+  if (!raw || !/^[a-zA-Z][a-zA-Z0-9_]{2,19}$/.test(raw)) {
     throw new HttpsError('invalid-argument', 'Invalid username.');
   }
   const snap = await db

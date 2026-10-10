@@ -20,8 +20,8 @@ import { Fonts, FontSize, FontWeight, Radius, Spacing, type ThemePalette } from 
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 import AnimatedButton from '../../components/AnimatedButton';
 import TermsCheckbox from '../../components/TermsCheckbox';
+import { USERNAME_RULE, USERNAME_RE } from '../../lib/username';
 
-const USERNAME_RE = /^[a-zA-Z0-9_]+$/;
 
 // First-time social/phone sign-ins land here: they have a Firebase auth user but
 // no users/{uid} profile doc yet. We collect the same required fields the email
@@ -114,7 +114,7 @@ export default function CompleteProfileScreen() {
       return;
     }
     if (!USERNAME_RE.test(trimmedUsername)) {
-      setError('Username can only contain letters, numbers, and underscores');
+      setError(USERNAME_RULE);
       return;
     }
     if (!country) {

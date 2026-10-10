@@ -32,6 +32,7 @@ import { bioMaxFor, resolveColor, TAGLINE_MAX } from '../../lib/profileCustomiza
 import { pickAndUploadAvatar } from '../../lib/avatarUpload';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
+import { isValidUsername, USERNAME_RULE } from '../../lib/username';
 
 type UserProfile = {
   displayName: string;
@@ -292,7 +293,7 @@ export default function ProfileScreen() {
     const trimmedUsername = username.trim();
     if (trimmedUsername !== profile?.username) {
       if (!trimmedUsername) { setUsernameError('Username cannot be empty'); return; }
-      if (!/^[a-zA-Z0-9_]+$/.test(trimmedUsername)) { setUsernameError('Only letters, numbers, and underscores'); return; }
+      if (!isValidUsername(trimmedUsername)) { setUsernameError(USERNAME_RULE); return; }
       const taken = await getDocs(query(collection(db, 'users'), where('usernameLower', '==', trimmedUsername.toLowerCase())));
       if (!taken.empty) {
         const base = trimmedUsername.replace(/\d+$/, '');
