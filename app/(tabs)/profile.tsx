@@ -15,6 +15,7 @@ import {
   View,
 } from 'react-native';
 import { doc, getDoc, updateDoc, collection, query, where, getDocs, orderBy, limit, onSnapshot } from 'firebase/firestore';
+import { getPrivateProfile, setPrivateProfile, type PrivateProfile } from '../../lib/privateProfile';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { onAuthStateChanged } from 'firebase/auth';
@@ -211,8 +212,10 @@ export default function ProfileScreen() {
       setUsername(data.username || '');
       setCity(data.city || '');
       setCountry(data.country || '');
-      setEmergencyName(data.emergencyContact?.name || '');
-      setEmergencyPhone(data.emergencyContact?.phone || '');
+      const priv = await getPrivateProfile(uid).catch((): PrivateProfile => ({}));
+      const ec = priv.emergencyContact || data.emergencyContact;
+      setEmergencyName(ec?.name || '');
+      setEmergencyPhone(ec?.phone || '');
     } catch {
       showToast('Failed to load profile', 'error');
     }
@@ -312,7 +315,6 @@ export default function ProfileScreen() {
       tagline: tagline.trim().slice(0, TAGLINE_MAX),
       city: trimmedCity,
       country: trimmedCountry,
-      emergencyContact: { name: emergencyName.trim(), phone: emergencyPhone.trim() },
     };
     if (trimmedUsername !== profile?.username && trimmedUsername) {
       updates.username = trimmedUsername;
@@ -321,7 +323,13 @@ export default function ProfileScreen() {
     // Words about you (incl. tagline) are edited here; how the profile LOOKS
     // (picture, banner, decoration, name colour) is on the Customize screen.
     try {
-      await updateDoc(doc(db, 'users', uid), updates);
+      await Promise.all([
+        updateDoc(doc(db, 'users', uid), updates),
+        // Owner-only: every signed-in user can read the public profile doc.
+        setPrivateProfile(uid, {
+          emergencyContact: { name: emergencyName.trim(), phone: emergencyPhone.trim() },
+        }),
+      ]);
       setProfile((p) =>
         p
           ? {
@@ -332,7 +340,6 @@ export default function ProfileScreen() {
               username: trimmedUsername || p.username,
               city: trimmedCity,
               country: trimmedCountry,
-              emergencyContact: { name: emergencyName.trim(), phone: emergencyPhone.trim() },
             }
           : p
       );

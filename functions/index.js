@@ -22,7 +22,7 @@
 // Deploy marker (bump to force redeploy past the CLI's source-hash cache):
 // 2026-09-20 venueStats counters on onPlanCreate / onPlanUpdate.
 const { onRequest, onCall, HttpsError } = require('firebase-functions/v2/https');
-const { onDocumentCreated, onDocumentUpdated } = require('firebase-functions/v2/firestore');
+const { onDocumentCreated, onDocumentUpdated, onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { defineSecret } = require('firebase-functions/params');
 const logger = require('firebase-functions/logger');
 const admin = require('firebase-admin');
@@ -43,12 +43,15 @@ async function pushToUids(uids, { title, body, data, collapseId }) {
   const unique = [...new Set(uids)].filter(Boolean);
   if (unique.length === 0) return;
   const snaps = await db.getAll(...unique.map((u) => db.collection('users').doc(u)));
+  const privSnaps = await db.getAll(...unique.map((u) => privateRef(u)));
   const messages = [];
-  for (const snap of snaps) {
+  for (let i = 0; i < snaps.length; i++) {
+    const snap = snaps[i];
     if (!snap.exists) continue;
     const d = snap.data() || {};
     if (d.notificationsEnabled === false) continue; // absent = enabled
-    const token = d.pushToken;
+    const p = (privSnaps[i].exists && privSnaps[i].data()) || {};
+    const token = p.pushToken || d.pushToken;
     if (!token || !Expo.isExpoPushToken(token)) continue;
     messages.push({
       to: token,
@@ -69,6 +72,50 @@ async function pushToUids(uids, { title, body, data, collapseId }) {
     }
   }
 }
+
+// Fields only the owner may see. Every signed-in user can read users/{uid}, so
+// these live in users/{uid}/private/info (owner-only in the rules).
+const PRIVATE_USER_FIELDS = ['email', 'phone', 'pushToken', 'emergencyContact'];
+
+function privateRef(uid) {
+  return db.collection('users').doc(uid).collection('private').doc('info');
+}
+
+/**
+ * Move private fields off a public user doc into users/{uid}/private/info.
+ * Current clients write there directly; this catches older app versions (and
+ * the web signup) that still put them on the public doc. Returns true if it
+ * moved anything.
+ */
+async function movePrivateFields(uid, data) {
+  const found = PRIVATE_USER_FIELDS.filter((f) => data && data[f] !== undefined);
+  if (found.length === 0) return false;
+  const priv = {};
+  const strip = {};
+  for (const f of found) {
+    if (data[f] !== null && data[f] !== '') priv[f] = data[f];
+    strip[f] = admin.firestore.FieldValue.delete();
+  }
+  const batch = db.batch();
+  if (Object.keys(priv).length) batch.set(privateRef(uid), priv, { merge: true });
+  batch.update(db.collection('users').doc(uid), strip);
+  await batch.commit();
+  return true;
+}
+
+exports.onUserWritten = onDocumentWritten('users/{uid}', async (event) => {
+  const after = event.data.after && event.data.after.exists ? event.data.after.data() : null;
+  if (!after) {
+    // Account deleted — take the private doc with it.
+    await privateRef(event.params.uid).delete().catch(() => {});
+    return;
+  }
+  try {
+    await movePrivateFields(event.params.uid, after);
+  } catch (err) {
+    logger.error('movePrivateFields failed', err && err.message ? err.message : err);
+  }
+});
 
 async function displayNameOf(uid) {
   try {
@@ -669,8 +716,9 @@ exports.revenuecatWebhook = onRequest(
 
 // ── Push notifications ──────────────────────────────────────────────────────
 // Firestore-triggered senders (Admin SDK) that push to recipients' Expo tokens.
-// Client stores the token at users/{uid}.pushToken and a notificationsEnabled
-// preference; pushToUids() honors both. Tap-routing payloads carry `type` and,
+// Client stores the token at users/{uid}/private/info.pushToken (older builds:
+// users/{uid}.pushToken, moved there by onUserWritten) and a notificationsEnabled
+// preference on the public doc; pushToUids() honors both. Tap-routing payloads carry `type` and,
 // where relevant, `planId` (see the response listener in app/_layout.tsx).
 
 // users/{uid} update → friend request received / accepted.

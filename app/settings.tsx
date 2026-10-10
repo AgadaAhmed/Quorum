@@ -14,6 +14,7 @@ import { useRouter } from 'expo-router';
 import { useToast } from '../components/Toast';
 import { signOut, deleteUser, sendPasswordResetEmail } from 'firebase/auth';
 import { doc, onSnapshot, updateDoc, deleteDoc } from 'firebase/firestore';
+import { subscribePrivateProfile } from '../lib/privateProfile';
 import * as Haptics from 'expo-haptics';
 import { auth, db } from '../lib/firebase';
 import ThemePicker from '../components/ThemePicker';
@@ -67,9 +68,12 @@ export default function SettingsScreen() {
       setShowLocation(data?.showLocation ?? true);
       setAllowDMs(data?.allowDMs !== false);
       setPrivateProfile(data?.privateProfile ?? false);
-      setHasToken(!!data?.pushToken);
     });
-    return unsub;
+    const unsubPriv = subscribePrivateProfile(uid, (p) => setHasToken(!!p.pushToken));
+    return () => {
+      unsub();
+      unsubPriv();
+    };
   }, [uid]);
 
   // Read current push permission/support for the diagnostic status line.

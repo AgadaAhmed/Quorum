@@ -30,6 +30,7 @@ import {
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth, db, storage } from '../lib/firebase';
+import { getPrivateProfile } from '../lib/privateProfile';
 import { inviteShareMessage } from '../lib/invite';
 import ScreenWrapper from '../components/ScreenWrapper';
 import QuorumBurst, { type QuorumBurstRef } from '../components/motion/QuorumBurst';
@@ -215,8 +216,10 @@ export default function PlanDetailScreen() {
         setTimerEndsAt(timer.endsAt);
         setTimerNotifId(timer.notificationId || '');
       }
-      setEmergencyContact(data?.emergencyContact || null);
     });
+    getPrivateProfile(uid)
+      .then((p) => setEmergencyContact(p.emergencyContact || null))
+      .catch(() => {});
   }, [uid]);
 
   useEffect(() => {

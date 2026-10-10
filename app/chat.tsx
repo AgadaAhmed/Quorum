@@ -595,23 +595,25 @@ export default function ChatScreen({
     // listener dies for good.
     if (chatKind === 'dm' && !dmReady) return;
 
+    // Newest N, newest-first, then flipped for display. Ascending + limit kept
+    // the OLDEST N, so once a room passed the limit new messages never showed.
     const cutoff = getChatHistoryCutoff(isPro ? 'pro' : 'free');
     const q = cutoff
       ? query(
           collection(db, 'chats', ROOM_ID, 'messages'),
           where('timestamp', '>=', Timestamp.fromDate(cutoff)),
-          orderBy('timestamp', 'asc'),
+          orderBy('timestamp', 'desc'),
           limit(100)
         )
       : query(
           collection(db, 'chats', ROOM_ID, 'messages'),
-          orderBy('timestamp', 'asc'),
+          orderBy('timestamp', 'desc'),
           limit(200)
         );
     const unsub = onSnapshot(
       q,
       (snap) => {
-        setMessages(snap.docs.map((d) => ({ id: d.id, ...d.data() } as Message)));
+        setMessages(snap.docs.map((d) => ({ id: d.id, ...d.data() } as Message)).reverse());
         setLoadingMessages(false);
       },
       () => setLoadingMessages(false)

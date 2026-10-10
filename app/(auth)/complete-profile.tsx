@@ -144,7 +144,8 @@ export default function CompleteProfileScreen() {
         displayName: trimmedDisplayName,
         username: trimmedUsername,
         usernameLower: trimmedUsername.toLowerCase(),
-        email: current.email || '',
+        // No email here: this doc is readable by every signed-in user, and
+        // Firebase Auth already holds it.
         country: country?.name || countryCode,
         countryCode,
         city,

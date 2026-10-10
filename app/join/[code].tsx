@@ -3,6 +3,7 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { httpsCallable } from 'firebase/functions';
 import { auth, functions } from '../../lib/firebase';
+import { savePendingInvite } from '../../lib/pendingInvite';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 import OrbitLoader from '../../components/motion/OrbitLoader';
@@ -10,8 +11,8 @@ import OrbitLoader from '../../components/motion/OrbitLoader';
 /**
  * Deep-link join target: `quorum://join/<code>` (see lib/invite.ts). Auto-joins
  * the plan via the joinPlanByCode Cloud Function, then routes to the plan.
- * Unauthenticated users are sent to login (the code is still in the invite
- * message for manual entry on the Join-by-code card).
+ * Unauthenticated users are sent to login with the code parked in
+ * lib/pendingInvite, and land back here once signed in.
  */
 export default function JoinByLink() {
   const params = useLocalSearchParams<{ code?: string | string[] }>();
@@ -34,8 +35,8 @@ export default function JoinByLink() {
         return;
       }
       if (!auth.currentUser) {
-        // Root layout gates unauthenticated users; send them to sign in. The
-        // invite message includes the code so they can join after signing in.
+        // Park the code; the root layout reopens this link after sign-in.
+        await savePendingInvite(code);
         router.replace('/(auth)/login');
         return;
       }

@@ -1,7 +1,6 @@
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
-import { doc, updateDoc } from 'firebase/firestore';
-import { db } from './firebase';
+import { setPrivateProfile } from './privateProfile';
 
 // Push notifications were removed from Expo Go in SDK 53 — they only work in a
 // standalone/dev build. Guard every native access on this.
@@ -37,7 +36,7 @@ function lazyModules() {
 }
 
 /**
- * Register (or refresh) this device's Expo push token onto `users/{uid}.pushToken`
+ * Register (or refresh) this device's Expo push token onto `users/{uid}/private/info.pushToken`
  * and ensure the Android notification channel exists. Returns diagnostics so
  * callers (Settings) can surface the outcome. Never throws.
  *
@@ -78,7 +77,7 @@ export async function registerPushToken(uid: string): Promise<PushDiagnostics> {
     const token = (
       await Notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined)
     ).data;
-    await updateDoc(doc(db, 'users', uid), { pushToken: token });
+    await setPrivateProfile(uid, { pushToken: token });
     return { supported: true, permission: 'granted', tokenRegistered: true };
   } catch (e: any) {
     const error = e?.message || String(e);
@@ -92,7 +91,7 @@ export async function registerPushToken(uid: string): Promise<PushDiagnostics> {
 /**
  * Read the current push permission/support WITHOUT prompting or registering.
  * For the Settings status line. Token presence is checked separately by the
- * caller against `users/{uid}.pushToken`.
+ * caller against `users/{uid}/private/info.pushToken`.
  */
 export async function getPushDiagnostics(): Promise<PushDiagnostics> {
   if (isExpoGo) {

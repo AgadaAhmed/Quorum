@@ -18,6 +18,7 @@ import AppLogo from '../components/AppLogo';
 import { initErrorReporting } from '../lib/sentry';
 import { RC_API_KEY_IOS, RC_API_KEY_ANDROID } from '../lib/subscription';
 import { registerPushToken } from '../lib/push';
+import { takePendingInvite } from '../lib/pendingInvite';
 
 // Initialize crash reporting as early as possible (inert without a DSN).
 initErrorReporting();
@@ -83,6 +84,7 @@ function RootNavigator() {
   const [profileComplete, setProfileComplete] = useState<boolean | undefined>(undefined);
   const router = useRouter();
   const segments = useSegments();
+  const inviteChecked = useRef(false);
 
   useEffect(() => {
     if (isExpoGo) return;
@@ -157,6 +159,21 @@ function RootNavigator() {
       router.replace('/(tabs)');
     }
   }, [user, profileComplete, segments, router]);
+
+  // Finish an invite link that was opened while signed out (the join screen
+  // parked its code). Runs once per sign-in, after the profile is complete,
+  // wherever sign-in navigated to.
+  useEffect(() => {
+    if (!user || profileComplete !== true) {
+      inviteChecked.current = false;
+      return;
+    }
+    if (inviteChecked.current) return;
+    inviteChecked.current = true;
+    takePendingInvite().then((code) => {
+      if (code) router.push(`/join/${code}` as any);
+    });
+  }, [user, profileComplete, router]);
 
   useEffect(() => {
     if (isExpoGo) return;

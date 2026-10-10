@@ -396,6 +396,102 @@ async function check(name, promise) {
   await check('user CAN stop sharing (delete)',
     assertSucceeds(deleteDoc(doc(alice, 'liveLocations/alice'))));
 
+  // ─────────────── 2026-10 review fixes (the exact writes the screens send) ───────────────
+  const { arrayUnion, arrayRemove } = require('firebase/firestore');
+  const mallory = testEnv.authenticatedContext('mallory').firestore();
+  async function seedReview() {
+    await seed();
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'users/alice'), {
+        displayName: 'Alice', friends: ['bob'], friendRequests: [], blockedUsers: ['mallory'],
+      });
+      await setDoc(doc(db, 'users/alice/private/info'), { pushToken: 'ExponentPushToken[x]' });
+      await setDoc(doc(db, 'chats/dm__alice__bob'), { participants: ['alice', 'bob'], kind: 'dm' });
+      await setDoc(doc(db, 'chats/dm__alice__bob/messages/m1'), { text: 'secret', senderId: 'alice' });
+      await setDoc(doc(db, 'chats/global/messages/g1'), { text: 'hi', senderId: 'alice' });
+      await setDoc(doc(db, 'plans/committed'), {
+        createdBy: 'alice', isPublic: true, participants: ['alice', 'bob'], votes: ['alice', 'bob'],
+        requiredVotes: 3, status: 'pending', title: 'Committed',
+      });
+    });
+  }
+
+  console.log('\nReview fixes — joining & quorum integrity:');
+  await seedReview();
+  await check('Discover Join (participants + vote in one write) succeeds',
+    assertSucceeds(updateDoc(doc(carol, 'plans/pub1'), { participants: arrayUnion('carol'), votes: arrayUnion('carol') })));
+  await check('joining cannot add someone else\'s vote',
+    assertFails(updateDoc(doc(dave, 'plans/pub1'), { participants: arrayUnion('dave'), votes: arrayUnion('dave', 'bob') })));
+  await check('creator CAN edit the title after others voted',
+    assertSucceeds(updateDoc(doc(alice, 'plans/committed'), { title: 'Renamed' })));
+  await check('creator CANNOT change the goal after others voted',
+    assertFails(updateDoc(doc(alice, 'plans/committed'), { requiredVotes: 2 })));
+  await check('creator CANNOT move the deadline after others voted',
+    assertFails(updateDoc(doc(alice, 'plans/committed'), { voteDeadline: '2030-01-01T00:00:00Z' })));
+  await check('creator CAN change the goal while only they have voted',
+    assertSucceeds(updateDoc(doc(alice, 'plans/noquorum'), { requiredVotes: 2 })));
+  await check('creator CANNOT stuff votes',
+    assertFails(updateDoc(doc(alice, 'plans/noquorum'), { votes: ['alice', 'x', 'y'] })));
+  await check('creator CANNOT mark a short plan confirmed',
+    assertFails(updateDoc(doc(alice, 'plans/noquorum'), { status: 'confirmed' })));
+  await check('creator CAN still invite a participant',
+    assertSucceeds(updateDoc(doc(alice, 'plans/priv2'), { participants: arrayUnion('bob') })));
+
+  console.log('\nReview fixes — features that must keep working:');
+  await seedReview();
+  await check('Report a plan', assertSucceeds(addDoc(collection(carol, 'reports'),
+    { planId: 'pub1', reporterId: 'carol', reason: 'Spam or scam', status: 'pending', createdAt: serverTimestamp() })));
+  await check('Rate host (participant)', assertSucceeds(updateDoc(doc(bob, 'plans/priv1'), { 'hostRatings.bob': 5 })));
+  await check('Pin (participant, not creator)', assertSucceeds(updateDoc(doc(bob, 'plans/priv1'), { pinnedBy: arrayUnion('bob') })));
+  await check('accept: add yourself to the requester\'s friends',
+    assertSucceeds(updateDoc(doc(carol, 'users/alice'), { friends: arrayUnion('carol') })));
+  await check('unfriend: remove yourself from their friends',
+    assertSucceeds(updateDoc(doc(bob, 'users/alice'), { friends: arrayRemove('bob') })));
+  await check('send a friend request',
+    assertSucceeds(updateDoc(doc(dave, 'users/alice'), { friendRequests: arrayUnion({ fromId: 'dave', fromName: 'Dave' }) })));
+
+  console.log('\nReview fixes — security holes:');
+  await seedReview();
+  await check('outsider CANNOT add themselves to an existing DM',
+    assertFails(setDoc(doc(carol, 'chats/dm__alice__bob'), { participants: ['carol'] }, { merge: true })));
+  await check('outsider CANNOT read the DM',
+    assertFails(getDoc(doc(carol, 'chats/dm__alice__bob/messages/m1'))));
+  await check('outsider CANNOT create a DM room for two other people',
+    assertFails(setDoc(doc(carol, 'chats/dm__bob__dave'), { participants: ['bob', 'dave'], kind: 'dm' })));
+  await check('outsider CANNOT create a DM room under a mismatched id',
+    assertFails(setDoc(doc(carol, 'chats/dm__alice__bob2'), { participants: ['alice', 'carol'], kind: 'dm' })));
+  await check('member CAN open a new DM (the app\'s merge write)',
+    assertSucceeds(setDoc(doc(bob, 'chats/dm__bob__carol'), { participants: ['bob', 'carol'], kind: 'dm' }, { merge: true })));
+  await check('member CAN re-open an existing DM (same participants)',
+    assertSucceeds(setDoc(doc(bob, 'chats/dm__alice__bob'), { participants: ['alice', 'bob'], kind: 'dm', lastMessage: 'yo' }, { merge: true })));
+  await check('member CANNOT change who is in a DM',
+    assertFails(updateDoc(doc(bob, 'chats/dm__alice__bob'), { participants: ['bob', 'carol'] })));
+  await check('anyone CANNOT read another user\'s private info',
+    assertFails(getDoc(doc(carol, 'users/alice/private/info'))));
+  await check('owner CAN read their private info',
+    assertSucceeds(getDoc(doc(alice, 'users/alice/private/info'))));
+  await check('owner CAN write their push token privately',
+    assertSucceeds(setDoc(doc(alice, 'users/alice/private/info'), { pushToken: 'ExponentPushToken[y]' }, { merge: true })));
+  await check('blocked user CANNOT remove themselves from the block list',
+    assertFails(updateDoc(doc(mallory, 'users/alice'), { blockedUsers: arrayRemove('mallory') })));
+  await check('blocked user CANNOT send a friend request',
+    assertFails(updateDoc(doc(mallory, 'users/alice'), { friendRequests: arrayUnion({ fromId: 'mallory', fromName: 'M' }) })));
+  await check('others CANNOT remove a third person from your friends',
+    assertFails(updateDoc(doc(carol, 'users/alice'), { friends: arrayRemove('bob') })));
+  await check('CANNOT post a message as someone else',
+    assertFails(addDoc(collection(carol, 'chats/global/messages'), { text: 'x', senderId: 'alice' })));
+  await check('CAN post a message as yourself',
+    assertSucceeds(addDoc(collection(carol, 'chats/global/messages'), { text: 'x', senderId: 'carol' })));
+  await check('CANNOT delete someone else\'s global message',
+    assertFails(deleteDoc(doc(carol, 'chats/global/messages/g1'))));
+  await check('CAN react to someone else\'s message',
+    assertSucceeds(updateDoc(doc(carol, 'chats/global/messages/g1'), { 'reactions.love': arrayUnion('carol') })));
+  await check('CANNOT edit someone else\'s message text',
+    assertFails(updateDoc(doc(carol, 'chats/global/messages/g1'), { text: 'edited' })));
+  await check('sender CAN delete their own message',
+    assertSucceeds(deleteDoc(doc(alice, 'chats/global/messages/g1'))));
+
   await testEnv.cleanup();
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed === 0 ? 0 : 1);
