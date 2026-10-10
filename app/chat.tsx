@@ -75,6 +75,8 @@ import { previewOf } from '../lib/chatPreview';
 import { openInMaps } from '../lib/openInMaps';
 import StickerMessage, { type StickerRef } from '../components/chat/StickerMessage';
 import StickerPicker from '../components/StickerPicker';
+import ReactionsSheet from '../components/chat/ReactionsSheet';
+import * as Clipboard from 'expo-clipboard';
 
 const REACTION_EMOJIS = ['+1', 'love', 'haha', 'wow', 'sad', 'fire'] as const;
 // The design system bans emoji, so reactions render as monochrome Ionicons.
@@ -197,8 +199,9 @@ type ChatBubbleProps = {
   isOwn: boolean;
   index: number;
   myUid: string;
-  roomId: string;
   onLongPress: (msg: Message) => void;
+  /** Tap a reaction pill → who reacted (that reaction's tab). */
+  onShowReactions: (msg: Message, key: string) => void;
   onPressAuthor: (userId: string) => void;
   onPressPlace: (place: SharedPlace) => void;
   onPressLocation: (loc: SharedLocation) => void;
@@ -210,8 +213,8 @@ const ChatBubble = memo(function ChatBubble({
   isOwn,
   index,
   myUid,
-  roomId,
   onLongPress,
+  onShowReactions,
   onPressAuthor,
   onPressPlace,
   onPressLocation,
@@ -231,22 +234,6 @@ const ChatBubble = memo(function ChatBubble({
     // Run once on mount only — re-animating on prop changes would be jarring.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  const toggleReaction = useCallback(
-    async (emoji: string) => {
-      if (!myUid) return;
-      const reactionRef = doc(db, 'chats', roomId, 'messages', message.id);
-      const alreadyReacted = message.reactions?.[emoji]?.includes(myUid);
-      try {
-        await updateDoc(reactionRef, {
-          [`reactions.${emoji}`]: alreadyReacted ? arrayRemove(myUid) : arrayUnion(myUid),
-        });
-      } catch {
-        // Reaction is best-effort; ignore transient write failures.
-      }
-    },
-    [message.id, message.reactions, myUid, roomId]
-  );
 
   const handleLongPress = useCallback(() => onLongPress(message), [message, onLongPress]);
 
@@ -343,14 +330,14 @@ const ChatBubble = memo(function ChatBubble({
               return (
                 <TouchableOpacity
                   key={emoji}
-                  onPress={() => toggleReaction(emoji)}
+                  onPress={() => onShowReactions(message, emoji)}
                   style={[styles.reactionPill, mine && styles.reactionPillActive]}
                   activeOpacity={0.7}
                   hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
                   accessibilityRole="button"
                   accessibilityLabel={`${emoji} reaction, ${uids.length}${
-                    mine ? ', selected' : ''
-                  }`}
+                    mine ? ', including you' : ''
+                  }. Show who reacted`}
                 >
                   <Ionicons
                     name={REACTION_ICON[emoji] ?? 'ellipse'}
@@ -946,19 +933,49 @@ export default function ChatScreen({
     [ROOM_ID, showToast]
   );
 
-  const handlePickerClose = useCallback(() => {
-    const msg = reactionPickerMsg;
+  // Dismissing the menu just closes it (it used to ask to delete your own
+  // message, which read like a trap — Delete is its own button now).
+  const handlePickerClose = useCallback(() => setReactionPickerMsg(null), []);
+
+  const confirmDelete = useCallback(
+    (msg: Message) => {
+      setReactionPickerMsg(null);
+      Alert.alert('Delete message', 'Remove this message for everyone?', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: () => deleteMessage(msg.id) },
+      ]);
+    },
+    [deleteMessage]
+  );
+
+  const copyMessage = useCallback(
+    async (msg: Message) => {
+      setReactionPickerMsg(null);
+      if (!msg.text) return;
+      await Clipboard.setStringAsync(msg.text).catch(() => {});
+      Haptics.selectionAsync().catch(() => {});
+      showToast('Copied');
+    },
+    [showToast]
+  );
+
+  // Who reacted: the sheet follows the live message, so removing your own
+  // reaction updates it in place.
+  const [reactionsFor, setReactionsFor] = useState<{ id: string; key: string | null } | null>(null);
+  const showReactions = useCallback((msg: Message, key: string | null) => {
     setReactionPickerMsg(null);
-    // If dismissing the picker on own message, offer delete.
-    if (msg && msg.senderId === uid) {
-      setTimeout(() => {
-        Alert.alert('Delete message', 'Remove this message for everyone?', [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Delete', style: 'destructive', onPress: () => deleteMessage(msg.id) },
-        ]);
-      }, 100);
-    }
-  }, [deleteMessage, reactionPickerMsg, uid]);
+    setReactionsFor({ id: msg.id, key });
+  }, []);
+  const reactionsMsg = reactionsFor ? messages.find((m) => m.id === reactionsFor.id) : undefined;
+  const removeMyReaction = useCallback(
+    (key: string) => {
+      if (!reactionsFor || !uid) return;
+      updateDoc(doc(db, 'chats', ROOM_ID, 'messages', reactionsFor.id), {
+        [`reactions.${key}`]: arrayRemove(uid),
+      }).catch(() => showToast('Could not remove your reaction', 'error'));
+    },
+    [reactionsFor, uid, ROOM_ID, showToast]
+  );
 
   // ── List data + renderer ───────────────────────────────────────────────────
   // Inverted list expects newest-first; messages arrive oldest-first.
@@ -973,15 +990,15 @@ export default function ChatScreen({
         isOwn={item.senderId === uid}
         index={index}
         myUid={uid}
-        roomId={ROOM_ID}
         onLongPress={handleLongPress}
+        onShowReactions={showReactions}
         onPressAuthor={goToUser}
         onPressPlace={onPressPlaceMessage}
         onPressLocation={onPressLocationMessage}
         avatar={senderAvatars[item.senderId]}
       />
     ),
-    [ROOM_ID, handleLongPress, uid, goToUser, onPressPlaceMessage, onPressLocationMessage, senderAvatars]
+    [handleLongPress, showReactions, uid, goToUser, onPressPlaceMessage, onPressLocationMessage, senderAvatars]
   );
 
   const isOwnPickerMsg = !!reactionPickerMsg && reactionPickerMsg.senderId === uid;
@@ -1180,9 +1197,7 @@ export default function ChatScreen({
           <View style={styles.pickerOverlay}>
             <TouchableWithoutFeedback>
               <View style={styles.pickerCard}>
-                <Text style={styles.pickerHint}>
-                  {isOwnPickerMsg ? 'React or dismiss to delete' : 'Add a reaction'}
-                </Text>
+                <Text style={styles.pickerHint}>Add a reaction</Text>
                 <View style={styles.pickerRow}>
                   {REACTION_EMOJIS.map((emoji) => {
                     const active = reactionPickerMsg?.reactions?.[emoji]?.includes(uid);
@@ -1214,14 +1229,34 @@ export default function ChatScreen({
                   <Ionicons name="arrow-undo-outline" size={16} color={Colors.text} />
                   <Text style={styles.replyBtnText}>Reply</Text>
                 </TouchableOpacity>
+                {reactionPickerMsg?.text ? (
+                  <TouchableOpacity
+                    style={styles.replyBtn}
+                    onPress={() => reactionPickerMsg && copyMessage(reactionPickerMsg)}
+                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel="Copy message text"
+                  >
+                    <Ionicons name="copy-outline" size={16} color={Colors.text} />
+                    <Text style={styles.replyBtnText}>Copy text</Text>
+                  </TouchableOpacity>
+                ) : null}
+                {reactionPickerMsg && Object.values(reactionPickerMsg.reactions ?? {}).some((u) => u.length > 0) ? (
+                  <TouchableOpacity
+                    style={styles.replyBtn}
+                    onPress={() => reactionPickerMsg && showReactions(reactionPickerMsg, null)}
+                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel="See who reacted"
+                  >
+                    <Ionicons name="people-outline" size={16} color={Colors.text} />
+                    <Text style={styles.replyBtnText}>See reactions</Text>
+                  </TouchableOpacity>
+                ) : null}
                 {isOwnPickerMsg && (
                   <TouchableOpacity
                     style={styles.deleteBtn}
-                    onPress={() => {
-                      const msg = reactionPickerMsg;
-                      setReactionPickerMsg(null);
-                      if (msg) deleteMessage(msg.id);
-                    }}
+                    onPress={() => reactionPickerMsg && confirmDelete(reactionPickerMsg)}
                     activeOpacity={0.7}
                     accessibilityRole="button"
                     accessibilityLabel="Delete message"
@@ -1235,6 +1270,20 @@ export default function ChatScreen({
           </View>
         </TouchableWithoutFeedback>
       </Modal>
+
+      <ReactionsSheet
+        visible={!!reactionsMsg}
+        reactions={reactionsMsg?.reactions}
+        initialKey={reactionsFor?.key}
+        myUid={uid}
+        iconFor={(k) => REACTION_ICON[k] ?? 'ellipse'}
+        onRemoveMine={removeMyReaction}
+        onPressPerson={(id) => {
+          setReactionsFor(null);
+          goToUser(id);
+        }}
+        onClose={() => setReactionsFor(null)}
+      />
 
       <StickerPicker
         visible={showStickerPicker}

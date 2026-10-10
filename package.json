@@ -38,6 +38,7 @@
     "expo": "~55.0.26",
     "expo-blur": "~55.0.14",
     "expo-calendar": "~55.0.15",
+    "expo-clipboard": "~55.0.17",
     "expo-constants": "~55.0.16",
     "expo-dev-client": "~55.0.35",
     "expo-device": "~55.0.17",

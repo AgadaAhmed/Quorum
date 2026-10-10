@@ -49,6 +49,9 @@ import { useTheme, useThemedStyles } from '../lib/ThemeContext';
 import { Ionicons } from '@expo/vector-icons';
 import ReactionButton from '../components/plan-detail/ReactionButton';
 import ReactionBar from '../components/plan-detail/ReactionBar';
+import ReactionsSheet from '../components/chat/ReactionsSheet';
+
+const ALL_REACTIONS = '__all__';
 import StickerPicker from '../components/StickerPicker';
 import StickerMessage, { type StickerRef } from '../components/chat/StickerMessage';
 import ChecklistRow from '../components/plan-detail/ChecklistRow';
@@ -58,6 +61,7 @@ import EditPlanModal from '../components/plan-detail/EditPlanModal';
 import {
   Notifications,
   REACTIONS,
+  REACTION_ICON,
   DetailTab,
   VisibleTab,
   Friend,
@@ -134,6 +138,8 @@ export default function PlanDetailScreen() {
   // Bumped on each of *your* votes to replay the "+1" rising off the count.
   const [plusOneKey, setPlusOneKey] = useState(0);
   const [reactionBarOpen, setReactionBarOpen] = useState(false);
+  // Who reacted: null = closed, ALL_REACTIONS = the All tab, else one reaction's tab.
+  const [reactionsSheetKey, setReactionsSheetKey] = useState<string | null>(null);
   const [showStickerPicker, setShowStickerPicker] = useState(false);
 
   const [uid, setUid] = useState(auth.currentUser?.uid || '');
@@ -894,8 +900,17 @@ export default function PlanDetailScreen() {
                 count={plan.reactions?.[emoji]?.length || 0}
                 reacted={!!plan.reactions?.[emoji]?.includes(uid)}
                 onPress={handleReact}
+                onLongPress={(k) => setReactionsSheetKey(k)}
               />
             ))}
+            <TouchableOpacity
+              onPress={() => setReactionsSheetKey(ALL_REACTIONS)}
+              hitSlop={HIT_SLOP}
+              accessibilityRole="button"
+              accessibilityLabel="See who reacted"
+            >
+              <Text style={styles.whoReacted}>Who reacted</Text>
+            </TouchableOpacity>
           </View>
         ) : (
           <Text style={styles.reactHint}>Press and hold this card to react</Text>
@@ -1628,6 +1643,20 @@ export default function PlanDetailScreen() {
         onClose={() => setShowStickerPicker(false)}
       />
 
+      <ReactionsSheet
+        visible={reactionsSheetKey !== null}
+        reactions={plan?.reactions}
+        initialKey={reactionsSheetKey === ALL_REACTIONS ? null : reactionsSheetKey}
+        myUid={uid}
+        iconFor={(k) => REACTION_ICON[k] ?? 'ellipse'}
+        onRemoveMine={(k) => handleReact(k)}
+        onPressPerson={(id) => {
+          setReactionsSheetKey(null);
+          router.push({ pathname: '/user-profile', params: { userId: id } } as any);
+        }}
+        onClose={() => setReactionsSheetKey(null)}
+      />
+
       <ReactionBar
         visible={reactionBarOpen}
         reactions={REACTIONS}
@@ -1815,8 +1844,12 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   metaLink: { textDecorationLine: 'underline', flexShrink: 1 },
   metaText: { fontSize: FontSize.md, color: Colors.textSecondary },
-  reactionsRow: { flexDirection: 'row', gap: 8, marginBottom: 12, flexWrap: 'wrap' },
+  reactionsRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap' },
   reactHint: { fontSize: FontSize.xs, color: Colors.textMuted, marginBottom: 12 },
+  whoReacted: {
+    fontSize: FontSize.xs, color: Colors.textSecondary, fontWeight: FontWeight.semibold,
+    textDecorationLine: 'underline', paddingHorizontal: 4,
+  },
   creatorActions: { flexDirection: 'row', gap: 8, marginTop: 4, flexWrap: 'wrap' },
   editBtn: {
     flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: Radius.md,
