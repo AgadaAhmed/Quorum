@@ -10,6 +10,8 @@ import { db } from './firebase';
 export type PrivateProfile = {
   email?: string;
   pushToken?: string;
+  /** Android FCM device token — the functions send to it directly. */
+  fcmToken?: string;
   emergencyContact?: { name: string; phone: string } | null;
 };
 

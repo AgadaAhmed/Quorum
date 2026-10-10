@@ -69,7 +69,7 @@ export default function SettingsScreen() {
       setAllowDMs(data?.allowDMs !== false);
       setPrivateProfile(data?.privateProfile ?? false);
     });
-    const unsubPriv = subscribePrivateProfile(uid, (p) => setHasToken(!!p.pushToken));
+    const unsubPriv = subscribePrivateProfile(uid, (p) => setHasToken(!!(p.fcmToken || p.pushToken)));
     return () => {
       unsub();
       unsubPriv();

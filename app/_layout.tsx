@@ -189,7 +189,12 @@ function RootNavigator() {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const Notifications = require('expo-notifications');
     const sub = Notifications.addNotificationResponseReceivedListener((response: any) => {
-      const data = response.notification.request.content.data || {};
+      // Expo pushes carry the payload in content.data; notifications FCM showed
+      // while the app was closed carry it on the remote message instead.
+      const request = response.notification.request;
+      const contentData = request.content?.data;
+      const data =
+        (contentData && Object.keys(contentData).length ? contentData : request.trigger?.remoteMessage?.data) || {};
       const planId = data.planId as string | undefined;
       const type = data.type as string | undefined;
       if (type === 'sos' && data.alertId) {

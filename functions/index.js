@@ -49,12 +49,41 @@ async function pushToUids(uids, { title, body, data, collapseId, urgent = false 
   const snaps = await db.getAll(...unique.map((u) => db.collection('users').doc(u)));
   const privSnaps = await db.getAll(...unique.map((u) => privateRef(u)));
   const messages = [];
+  const fcm = []; // { uid, message } — sent straight to Firebase Cloud Messaging
+  const payload = Object.fromEntries(Object.entries(data || {}).map(([k, v]) => [k, String(v)]));
   for (let i = 0; i < snaps.length; i++) {
     const snap = snaps[i];
     if (!snap.exists) continue;
     const d = snap.data() || {};
     if (d.notificationsEnabled === false && !urgent) continue; // absent = enabled
     const p = (privSnaps[i].exists && privSnaps[i].data()) || {};
+    // Android device token first: delivered by FCM with the Admin SDK, so it
+    // doesn't depend on Expo-side credentials.
+    if (p.fcmToken) {
+      fcm.push({
+        uid: snap.id,
+        message: {
+          token: p.fcmToken,
+          notification: { title, body },
+          data: payload,
+          android: {
+            priority: 'high',
+            ...(urgent ? { ttl: 3600 * 1000 } : {}),
+            ...(collapseId ? { collapseKey: collapseId } : {}),
+            notification: {
+              channelId: urgent ? 'sos' : 'default',
+              sound: 'default',
+              ...(collapseId ? { tag: collapseId } : {}),
+              ...(urgent
+                ? { priority: 'max', visibility: 'public', defaultVibrateTimings: false,
+                    vibrateTimingsMillis: [0, 1000, 500, 1000, 500, 1000, 500, 1000] }
+                : {}),
+            },
+          },
+        },
+      });
+      continue;
+    }
     const token = p.pushToken || d.pushToken;
     if (!token || !Expo.isExpoPushToken(token)) continue;
     messages.push({
@@ -68,6 +97,22 @@ async function pushToUids(uids, { title, body, data, collapseId, urgent = false 
       ...(collapseId ? { collapseId } : {}),
     });
   }
+  if (fcm.length) {
+    try {
+      const res = await admin.messaging().sendEach(fcm.map((f) => f.message));
+      // Forget tokens FCM says are gone (app uninstalled / data cleared).
+      await Promise.all(res.responses.map((r, i) => {
+        const code = r.error && r.error.code;
+        if (code === 'messaging/registration-token-not-registered' || code === 'messaging/invalid-registration-token') {
+          return privateRef(fcm[i].uid).update({ fcmToken: admin.firestore.FieldValue.delete() }).catch(() => {});
+        }
+        if (r.error) logger.warn('FCM send failed', fcm[i].uid, code);
+        return null;
+      }));
+    } catch (err) {
+      logger.error('FCM send failed', err && err.message ? err.message : err);
+    }
+  }
   if (messages.length === 0) return;
   for (const chunk of expo.chunkPushNotifications(messages)) {
     try {
@@ -80,7 +125,7 @@ async function pushToUids(uids, { title, body, data, collapseId, urgent = false 
 
 // Fields only the owner may see. Every signed-in user can read users/{uid}, so
 // these live in users/{uid}/private/info (owner-only in the rules).
-const PRIVATE_USER_FIELDS = ['email', 'phone', 'pushToken', 'emergencyContact'];
+const PRIVATE_USER_FIELDS = ['email', 'phone', 'pushToken', 'fcmToken', 'emergencyContact'];
 
 function privateRef(uid) {
   return db.collection('users').doc(uid).collection('private').doc('info');

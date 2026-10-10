@@ -19,7 +19,7 @@ const db = getFirestore();
 const apply = process.argv.includes('--apply');
 
 // Keep in sync with PRIVATE_USER_FIELDS in functions/index.js.
-const FIELDS = ['email', 'phone', 'pushToken', 'emergencyContact'];
+const FIELDS = ['email', 'phone', 'pushToken', 'fcmToken', 'emergencyContact'];
 
 const users = await db.collection('users').get();
 let moved = 0;

@@ -87,11 +87,32 @@ export async function registerPushToken(uid: string): Promise<PushDiagnostics> {
       return { supported: true, permission: finalStatus as PushPermission, tokenRegistered: false };
     }
 
-    const projectId = easProjectId();
-    const token = (
-      await Notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined)
-    ).data;
-    await setPrivateProfile(uid, { pushToken: token });
+    // Two tokens, both owner-only in users/{uid}/private/info:
+    //  - fcmToken (Android): the device's own Firebase Cloud Messaging token.
+    //    The Cloud Functions send to it directly with the Admin SDK — no Expo
+    //    credentials involved. Needs google-services.json in the build.
+    //  - pushToken: the Expo push token, kept as a fallback.
+    // Either one is enough; a failure of one doesn't block the other.
+    const fields: { pushToken?: string; fcmToken?: string } = {};
+    let lastError = '';
+    if (Platform.OS === 'android') {
+      try {
+        const device = await Notifications.getDevicePushTokenAsync();
+        if (typeof device?.data === 'string' && device.data) fields.fcmToken = device.data;
+      } catch (e: any) {
+        lastError = e?.message || String(e);
+      }
+    }
+    try {
+      const projectId = easProjectId();
+      fields.pushToken = (
+        await Notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined)
+      ).data;
+    } catch (e: any) {
+      lastError = e?.message || String(e);
+    }
+    if (!fields.fcmToken && !fields.pushToken) throw new Error(lastError || 'No push token');
+    await setPrivateProfile(uid, fields);
     return { supported: true, permission: 'granted', tokenRegistered: true };
   } catch (e: any) {
     const error = e?.message || String(e);
