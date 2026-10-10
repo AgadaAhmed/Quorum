@@ -31,7 +31,8 @@ import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth, db, storage } from '../lib/firebase';
 import { getPrivateProfile } from '../lib/privateProfile';
-import { inviteShareMessage } from '../lib/invite';
+import { inviteShareMessage, inviteWebLink } from '../lib/invite';
+import * as Clipboard from 'expo-clipboard';
 import ScreenWrapper from '../components/ScreenWrapper';
 import QuorumBurst, { type QuorumBurstRef } from '../components/motion/QuorumBurst';
 import SkeletonCard from '../components/SkeletonLoader';
@@ -552,6 +553,16 @@ export default function PlanDetailScreen() {
     }).catch(() => {});
   };
 
+  const copyText = (text: string, done: string) => {
+    Clipboard.setStringAsync(text).then(
+      () => {
+        Haptics.selectionAsync().catch(() => {});
+        showToast(done);
+      },
+      () => showToast('Couldn’t copy', 'error'),
+    );
+  };
+
   const handleShareCode = () => {
     if (!plan?.inviteCode) return;
     Share.share({
@@ -1028,12 +1039,23 @@ export default function PlanDetailScreen() {
               <Text style={styles.inviteCodeLabel}>Invite Code</Text>
               <TouchableOpacity
                 onPress={handleShareCode}
+                onLongPress={() => copyText(plan.inviteCode!, 'Code copied')}
                 style={styles.inviteCodeBadge}
                 accessibilityRole="button"
                 accessibilityLabel={`Share invite code ${plan.inviteCode}`}
+                accessibilityHint="Press and hold to copy the code"
               >
                 <Text style={styles.inviteCodeText}>{plan.inviteCode}</Text>
                 <Ionicons name="share-outline" size={12} color={Colors.primary} style={styles.iconMl6} />
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => copyText(inviteWebLink(plan.inviteCode!), 'Invite link copied')}
+                style={styles.inviteCodeBadge}
+                accessibilityRole="button"
+                accessibilityLabel="Copy the invite link"
+              >
+                <Ionicons name="link-outline" size={12} color={Colors.primary} />
+                <Text style={[styles.inviteCodeText, styles.iconMl6]}>Copy link</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -1966,7 +1988,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   inviteBtnText: { color: Colors.primary, fontWeight: '700', fontSize: FontSize.sm },
   noFriendsText: { color: Colors.textSecondary, fontSize: FontSize.sm, marginTop: 8, textAlign: 'center' },
   inviteCodeSection: { marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: Colors.border },
-  inviteCodeRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  inviteCodeRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   inviteCodeLabel: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '600', flex: 1 },
   inviteCodeBadge: {
     flexDirection: 'row', alignItems: 'center',

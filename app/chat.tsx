@@ -14,6 +14,8 @@ import {
   KeyboardAvoidingView,
   ListRenderItemInfo,
   Modal,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   Platform,
   StyleSheet,
   Text,
@@ -200,8 +202,12 @@ type ChatBubbleProps = {
   index: number;
   myUid: string;
   onLongPress: (msg: Message) => void;
+  /** Double-tap the bubble → heart it (again to un-heart). */
+  onDoubleTap: (msg: Message) => void;
   /** Tap a reaction pill → who reacted (that reaction's tab). */
   onShowReactions: (msg: Message, key: string) => void;
+  /** Small line under the bubble, e.g. "Seen" on your last DM. */
+  footnote?: string;
   onPressAuthor: (userId: string) => void;
   onPressPlace: (place: SharedPlace) => void;
   onPressLocation: (loc: SharedLocation) => void;
@@ -214,11 +220,13 @@ const ChatBubble = memo(function ChatBubble({
   index,
   myUid,
   onLongPress,
+  onDoubleTap,
   onShowReactions,
   onPressAuthor,
   onPressPlace,
   onPressLocation,
   avatar,
+  footnote,
 }: ChatBubbleProps) {
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
@@ -236,6 +244,23 @@ const ChatBubble = memo(function ChatBubble({
   }, []);
 
   const handleLongPress = useCallback(() => onLongPress(message), [message, onLongPress]);
+
+  // Two taps within 280 ms = heart it, with a little pop on the bubble.
+  const lastTap = useRef(0);
+  const pop = useRef(new Animated.Value(1)).current;
+  const handlePress = useCallback(() => {
+    const now = Date.now();
+    if (now - lastTap.current < 280) {
+      lastTap.current = 0;
+      onDoubleTap(message);
+      Animated.sequence([
+        Animated.timing(pop, { toValue: 1.06, duration: 90, useNativeDriver: true }),
+        Animated.spring(pop, { toValue: 1, friction: 4, useNativeDriver: true }),
+      ]).start();
+    } else {
+      lastTap.current = now;
+    }
+  }, [message, onDoubleTap, pop]);
 
   const activeReactions = useMemo(
     () =>
@@ -275,7 +300,14 @@ const ChatBubble = memo(function ChatBubble({
         </TouchableOpacity>
       )}
       <View style={styles.bubbleColumn}>
-        <TouchableOpacity activeOpacity={0.85} onLongPress={handleLongPress} delayLongPress={350}>
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={handlePress}
+          onLongPress={handleLongPress}
+          delayLongPress={350}
+          accessibilityHint="Double-tap to heart, press and hold for more"
+        >
+          <Animated.View style={{ transform: [{ scale: pop }] }}>
           {message.type === 'sticker' && message.sticker ? (
             // Stickers stand on their own — no bubble chrome.
             <View style={[styles.stickerWrap, isOwn && styles.stickerWrapOwn]}>
@@ -321,6 +353,7 @@ const ChatBubble = memo(function ChatBubble({
             )}
           </View>
           )}
+          </Animated.View>
         </TouchableOpacity>
 
         {activeReactions.length > 0 && (
@@ -350,6 +383,7 @@ const ChatBubble = memo(function ChatBubble({
             })}
           </View>
         )}
+        {footnote ? <Text style={[styles.footnote, isOwn && styles.footnoteOwn]}>{footnote}</Text> : null}
       </View>
     </Animated.View>
   );
@@ -977,6 +1011,58 @@ export default function ChatScreen({
     [reactionsFor, uid, ROOM_ID, showToast]
   );
 
+  // ── Jump to latest ─────────────────────────────────────────────────────────
+  // The list is inverted, so offset 0 is the newest message. Scrolled up more
+  // than a screenful → show the button; count what arrives meanwhile.
+  const [awayFromLatest, setAwayFromLatest] = useState(false);
+  const [unseenBelow, setUnseenBelow] = useState(0);
+  const onListScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const away = e.nativeEvent.contentOffset.y > 400;
+    setAwayFromLatest(away);
+    if (!away) setUnseenBelow(0);
+  }, []);
+  const lastCount = useRef(messages.length);
+  useEffect(() => {
+    const added = messages.length - lastCount.current;
+    lastCount.current = messages.length;
+    if (added > 0 && awayFromLatest) setUnseenBelow((n) => n + added);
+  }, [messages.length, awayFromLatest]);
+
+  // ── Double-tap a message to heart it ──────────────────────────────────────
+  const quickLove = useCallback(
+    (msg: Message) => {
+      if (!uid) return;
+      const on = msg.reactions?.love?.includes(uid);
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      updateDoc(doc(db, 'chats', ROOM_ID, 'messages', msg.id), {
+        'reactions.love': on ? arrayRemove(uid) : arrayUnion(uid),
+      }).catch(() => {});
+    },
+    [uid, ROOM_ID]
+  );
+
+  // ── "Seen" in DMs ─────────────────────────────────────────────────────────
+  // The other person stamps users/{them}.dmReads[room] when they open the DM;
+  // my newest message gets "Seen" once that's after it was sent.
+  const dmPeer = chatKind === 'dm' ? dmPeers.find((p) => p !== uid) : undefined;
+  const [peerReadMs, setPeerReadMs] = useState(0);
+  useEffect(() => {
+    if (!dmPeer) return;
+    return onSnapshot(doc(db, 'users', dmPeer), (s) => {
+      const t = s.data()?.dmReads?.[ROOM_ID];
+      setPeerReadMs(t?.toMillis?.() ?? 0);
+    }, () => {});
+  }, [dmPeer, ROOM_ID]);
+  const myLastId = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) if (messages[i].senderId === uid) return messages[i].id;
+    return null;
+  }, [messages, uid]);
+  const myLastSeen = useMemo(() => {
+    const m = messages.find((x) => x.id === myLastId);
+    const sent = m?.timestamp?.toMillis?.();
+    return !!(dmPeer && sent && peerReadMs >= sent);
+  }, [messages, myLastId, peerReadMs, dmPeer]);
+
   // ── List data + renderer ───────────────────────────────────────────────────
   // Inverted list expects newest-first; messages arrive oldest-first.
   const reversedMessages = useMemo(() => [...messages].reverse(), [messages]);
@@ -991,14 +1077,16 @@ export default function ChatScreen({
         index={index}
         myUid={uid}
         onLongPress={handleLongPress}
+        onDoubleTap={quickLove}
         onShowReactions={showReactions}
         onPressAuthor={goToUser}
         onPressPlace={onPressPlaceMessage}
         onPressLocation={onPressLocationMessage}
         avatar={senderAvatars[item.senderId]}
+        footnote={item.id === myLastId && myLastSeen ? 'Seen' : undefined}
       />
     ),
-    [handleLongPress, showReactions, uid, goToUser, onPressPlaceMessage, onPressLocationMessage, senderAvatars]
+    [handleLongPress, quickLove, showReactions, uid, goToUser, onPressPlaceMessage, onPressLocationMessage, senderAvatars, myLastId, myLastSeen]
   );
 
   const isOwnPickerMsg = !!reactionPickerMsg && reactionPickerMsg.senderId === uid;
@@ -1102,6 +1190,8 @@ export default function ChatScreen({
             maxToRenderPerBatch={12}
             windowSize={11}
             removeClippedSubviews={Platform.OS === 'android'}
+            onScroll={onListScroll}
+            scrollEventThrottle={100}
             ListEmptyComponent={
               <View style={styles.emptyChat}>
                 <View style={styles.emptyChatIcon}>
@@ -1113,6 +1203,19 @@ export default function ChatScreen({
             }
           />
         )}
+
+        {/* Scrolled up reading history → a way back down, with how many arrived. */}
+        {awayFromLatest ? (
+          <TouchableOpacity
+            style={styles.jumpLatest}
+            onPress={() => flatListRef.current?.scrollToOffset({ offset: 0, animated: true })}
+            accessibilityRole="button"
+            accessibilityLabel={unseenBelow ? `${unseenBelow} new messages. Jump to latest` : 'Jump to latest'}
+          >
+            <Ionicons name="arrow-down" size={16} color={Colors.background} />
+            {unseenBelow ? <Text style={styles.jumpLatestText}>{unseenBelow > 99 ? '99+' : unseenBelow} new</Text> : null}
+          </TouchableOpacity>
+        ) : null}
 
         {/* @mention autocomplete popup */}
         {filteredMentions.length > 0 && (
@@ -1529,6 +1632,15 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     marginHorizontal: Spacing.xs,
   },
   reactionsRowOwn: { justifyContent: 'flex-end' },
+  footnote: { fontFamily: Fonts.body, fontSize: FontSize.xs, color: Colors.textMuted, marginTop: 2 },
+  footnoteOwn: { alignSelf: 'flex-end' },
+  jumpLatest: {
+    position: 'absolute', right: Spacing.md, bottom: 84, zIndex: 20,
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    paddingHorizontal: 12, height: 36, minWidth: 36, justifyContent: 'center',
+    backgroundColor: Colors.primary, borderRadius: Radius.round,
+  },
+  jumpLatestText: { color: Colors.background, fontSize: FontSize.xs, fontWeight: FontWeight.heavy },
   reactionPill: {
     flexDirection: 'row',
     alignItems: 'center',

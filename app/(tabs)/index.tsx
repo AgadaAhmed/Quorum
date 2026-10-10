@@ -280,7 +280,13 @@ export default function HomeScreen() {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
       try {
         await updateDoc(doc(db, 'plans', planId), { archivedBy: arrayUnion(uid) });
-        showToast('Plan archived');
+        showToast('Plan archived', 'success', {
+          label: 'Undo',
+          onPress: () => {
+            updateDoc(doc(db, 'plans', planId), { archivedBy: arrayRemove(uid) })
+              .catch(() => showToast('Couldn’t undo', 'error'));
+          },
+        });
       } catch {
         showToast('Failed to archive plan', 'error');
       }
