@@ -26,6 +26,8 @@ initErrorReporting();
 // Push notifications were removed from Expo Go in SDK 53.
 // Only load expo-notifications in standalone/production builds.
 const isExpoGo = Constants.appOwnership === 'expo';
+// RevenueCat is native-only (on web it throws without a Web Billing key).
+const noPurchases = isExpoGo || Platform.OS === 'web';
 
 if (!isExpoGo) {
   // Dynamic require avoids the module-level side-effect that crashes Expo Go
@@ -87,7 +89,7 @@ function RootNavigator() {
   const inviteChecked = useRef(false);
 
   useEffect(() => {
-    if (isExpoGo) return;
+    if (noPurchases) return;
     // Lazy require: react-native-purchases is a native module absent from Expo
     // Go; a top-level import would crash the app on launch there.
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -104,11 +106,11 @@ function RootNavigator() {
         // Identify the user to RevenueCat so its app_user_id == Firebase uid.
         // The revenuecatWebhook keys on app_user_id to write the correct user's
         // subscriptionTier; without this it would use an anonymous id.
-        if (!isExpoGo) {
+        if (!noPurchases) {
           // eslint-disable-next-line @typescript-eslint/no-require-imports
           require('react-native-purchases').default.logIn(u.uid).catch(() => {});
         }
-      } else if (!isExpoGo) {
+      } else if (!noPurchases) {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         require('react-native-purchases').default.logOut().catch(() => {});
       }
