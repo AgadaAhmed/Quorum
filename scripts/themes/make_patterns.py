@@ -88,6 +88,19 @@ def halftone(scale):
     return im
 
 
+def benday(scale):
+    # Comic-print Ben-Day dots: red on the yellow page reads as orange dots.
+    W = H = 12
+    im = canvas(W, H, scale)
+    d = ImageDraw.Draw(im)
+    k = u(scale)
+    r = 2.7 * k
+    dot = (227, 18, 27, 64)
+    for cx, cy in ((0, 0), (W, 0), (0, H), (W, H), (W / 2, H / 2)):
+        d.ellipse([cx * k - r, cy * k - r, cx * k + r, cy * k + r], fill=dot)
+    return im
+
+
 def sparkles(scale):
     W = H = 80
     im = canvas(W, H, scale)
@@ -129,7 +142,7 @@ def deco(scale):
 
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
-    for key, fn in (('pixels', pixels), ('hearts', hearts), ('halftone', halftone),
+    for key, fn in (('pixels', pixels), ('hearts', hearts), ('halftone', halftone), ('benday', benday),
                     ('sparkles', sparkles), ('ruled', ruled), ('deco', deco)):
         for scale in (1, 2, 3):  # 1x is the base file Metro and Jest resolve
             save(fn(scale), key, scale)

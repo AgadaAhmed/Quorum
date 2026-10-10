@@ -72,8 +72,20 @@ describe('fonts', () => {
 
   it('gives headings the display face, scaled, tracked and upper-cased', () => {
     const h = designStyle({ fontSize: 24, lineHeight: 30, fontWeight: '900', letterSpacing: -0.5 }, d, true);
-    expect(h).toMatchObject({ fontFamily: 'Bangers_400Regular', fontSize: 30, lineHeight: 38, textTransform: 'uppercase' });
-    expect(h.letterSpacing).toBeCloseTo(0.5);
+    expect(h).toMatchObject({ fontFamily: 'Bangers_400Regular', fontSize: 31, lineHeight: 39, textTransform: 'uppercase' });
+    expect(h.letterSpacing).toBeCloseTo(0.7);
+  });
+
+  it('prints comic headings with an offset shadow and a tilt — body text stays straight', () => {
+    const h = designStyle({ fontSize: 24, fontWeight: '900' }, d, true);
+    expect(h).toMatchObject({ textShadowOffset: { width: 2, height: 2 }, textShadowColor: '#e3121b' });
+    expect(h.transform).toEqual([{ rotate: '-2deg' }]);
+    const body = designStyle({ fontSize: 16 }, d, true);
+    expect(body.textShadowColor).toBeUndefined();
+    expect(body.transform).toBeUndefined();
+    // A heading that already animates its own transform keeps it.
+    const animated = designStyle({ fontWeight: '900', transform: [{ scale: 1 }] }, d, true);
+    expect(animated.transform).toEqual([{ scale: 1 }]);
   });
 
   it('falls back: 600 → bold role, 500 → body role', () => {
@@ -95,7 +107,7 @@ describe('fonts', () => {
 describe('shadows', () => {
   it('puts the theme shadow under filled, bordered, square blocks', () => {
     const out = designStyle({ borderRadius: 0, borderWidth: 2, backgroundColor: '#fff' }, DESIGNS.comicPop, true);
-    expect(out.boxShadow).toBe('4px 4px 0px 0px #111111');
+    expect(out.boxShadow).toBe('5px 5px 0px 0px #0a0a0a');
   });
 
   it('replaces an existing hard ink shadow', () => {

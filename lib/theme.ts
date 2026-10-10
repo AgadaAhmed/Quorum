@@ -283,12 +283,13 @@ const pinkDreamColors = tintedLight({
   text: '#45052a', textSecondary: '#6f1745', textMuted: '#842a59', textDisabled: '#e9a9c8',
 });
 
-/** Comic Pop: newsprint cream, ink black, primary red, pow-yellow. */
+/** Comic Pop: pow-yellow page, white panels, ink black, fire-engine red,
+ *  hero blue. Primary buttons are red with the page's yellow as lettering. */
 const comicPopColors = tintedLight({
-  background: '#fff8e1', backgroundAlt: '#fff8e1', surface: '#ffffff',
-  surfaceRaised: '#ffffff', surfaceOverlay: '#fff2b8', surfaceBright: '#ffe066',
-  primary: '#c81d25', primaryLight: '#e5383b', gold: '#1d4ed8',
-  text: '#111111', textSecondary: '#2b2b2b', textMuted: '#474747', textDisabled: '#bdb39a',
+  background: '#ffe14d', backgroundAlt: '#ffe14d', surface: '#ffffff',
+  surfaceRaised: '#ffffff', surfaceOverlay: '#fff6c2', surfaceBright: '#ffd21f',
+  primary: '#b80f17', primaryLight: '#e3121b', gold: '#1d4ed8',
+  text: '#0a0a0a', textSecondary: '#1f1f1f', textMuted: '#3a3a3a', textDisabled: '#b39a2e',
 });
 
 /** Y2K Chrome: pearl and silver with electric blue. */

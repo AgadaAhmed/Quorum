@@ -26,13 +26,17 @@ export type ThemeFonts = {
   bold: FontRole;       // 700
   display: FontRole;    // 800/900 — headings, big numbers
   uppercaseDisplay?: boolean;
+  /** Hard offset shadow behind headings (comic print look). */
+  displayShadow?: { x: number; y: number; color: string };
+  /** Tilt headings by this many degrees (comic captions). */
+  displayTilt?: number;
 };
 
 export type ThemeShadow =
   | { kind: 'hard'; x: number; y: number; color: string }
   | { kind: 'soft'; y: number; blur: number; color: string };
 
-export type PatternKey = 'pixels' | 'hearts' | 'halftone' | 'sparkles' | 'ruled' | 'deco';
+export type PatternKey = 'pixels' | 'hearts' | 'halftone' | 'benday' | 'sparkles' | 'ruled' | 'deco';
 
 export type ThemeDesign = {
   /** Corner radius for blocks drawn with the square Radius tokens (cards,
@@ -84,17 +88,22 @@ const pinkDream: ThemeDesign = {
   pattern: { key: 'hearts', opacity: 0.7 },
 };
 
+// Comic book: pow-yellow page with red Ben-Day dots, white panels in thick ink
+// with big hard shadows, BANGERS headings with a red print-offset, tilted like
+// a caption. Buttons are red with yellow lettering (the palette does that).
 const comicPop: ThemeDesign = {
-  radius: 6,
-  borderScale: 1.5,
+  radius: 4,
+  borderScale: 2,
   fonts: {
     body: { family: 'ComicNeue_400Regular', scale: 1.05 },
     bold: { family: 'ComicNeue_700Bold', scale: 1.05 },
-    display: { family: 'Bangers_400Regular', scale: 1.25, tracking: 1 },
+    display: { family: 'Bangers_400Regular', scale: 1.3, tracking: 1.2 },
     uppercaseDisplay: true,
+    displayShadow: { x: 2, y: 2, color: '#e3121b' },
+    displayTilt: -2,
   },
-  shadow: { kind: 'hard', x: 4, y: 4, color: '#111111' },
-  pattern: { key: 'halftone', opacity: 0.45 },
+  shadow: { kind: 'hard', x: 5, y: 5, color: '#0a0a0a' },
+  pattern: { key: 'benday', opacity: 1 },
 };
 
 const y2kChrome: ThemeDesign = {
@@ -186,6 +195,7 @@ export const PATTERNS: Record<PatternKey, number> = {
   pixels: require('../assets/patterns/pixels.png'),
   hearts: require('../assets/patterns/hearts.png'),
   halftone: require('../assets/patterns/halftone.png'),
+  benday: require('../assets/patterns/benday.png'),
   sparkles: require('../assets/patterns/sparkles.png'),
   ruled: require('../assets/patterns/ruled.png'),
   deco: require('../assets/patterns/deco.png'),
@@ -284,6 +294,15 @@ export function designStyle(s: Style, d: ThemeDesign, fontsReady: boolean): Styl
       out.letterSpacing = (typeof s.letterSpacing === 'number' ? s.letterSpacing : 0) + role.tracking;
     }
     if (display && d.fonts.uppercaseDisplay) out.textTransform = 'uppercase';
+    if (display && d.fonts.displayShadow) {
+      const { x, y, color } = d.fonts.displayShadow;
+      out.textShadowOffset = { width: x, height: y };
+      out.textShadowColor = color;
+      out.textShadowRadius = 0.01; // 0 disables the shadow on Android
+    }
+    if (display && d.fonts.displayTilt && s.transform === undefined) {
+      out.transform = [{ rotate: `${d.fonts.displayTilt}deg` }];
+    }
   }
   return out;
 }
