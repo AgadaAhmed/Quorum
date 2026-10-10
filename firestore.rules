@@ -342,5 +342,68 @@ service cloud.firestore {
       allow create, update: if isAuth() && request.auth.uid == uid && validLocation();
       allow delete: if isAuth() && request.auth.uid == uid;
     }
+
+    // ── SOS contacts ──────────────────────────────────────────────────────────
+    // sosLinks/{ownerId}__{contactId}: the owner asks, the contact accepts or
+    // declines, either can end it. Only the two of them can see it.
+    match /sosLinks/{linkId} {
+      function link() { return resource.data; }
+      function next() { return request.resource.data; }
+      allow read: if isAuth()
+        && (request.auth.uid == link().ownerId || request.auth.uid == link().contactId);
+      allow create: if isAuth()
+        && next().ownerId == request.auth.uid
+        && next().contactId is string
+        && next().contactId != request.auth.uid
+        && linkId == next().ownerId + '__' + next().contactId
+        && next().status == 'pending'
+        && next().keys().hasOnly(['ownerId', 'contactId', 'ownerName', 'contactName', 'status', 'createdAt'])
+        // Someone who blocked you can't be asked.
+        && !(request.auth.uid in get(/databases/$(database)/documents/users/$(next().contactId)).data.get('blockedUsers', []));
+      // Only the contact answers, and only the answer changes.
+      allow update: if isAuth()
+        && request.auth.uid == link().contactId
+        && next().diff(link()).affectedKeys().hasOnly(['status', 'respondedAt'])
+        && next().status in ['accepted', 'declined'];
+      allow delete: if isAuth()
+        && (request.auth.uid == link().ownerId || request.auth.uid == link().contactId);
+    }
+
+    // ── SOS alerts ────────────────────────────────────────────────────────────
+    // Raised by holding the SOS button. Every listed contact must have an
+    // accepted link with the owner. The owner keeps the live location fresh and
+    // ends it; each contact may only mark their own ack (seen / coming).
+    match /sosAlerts/{alertId} {
+      function alert() { return resource.data; }
+      function next() { return request.resource.data; }
+      function acceptedContact(c) {
+        return get(/databases/$(database)/documents/sosLinks/$(request.auth.uid + '__' + c)).data.status == 'accepted';
+      }
+      function validContacts(cs) {
+        return cs is list && cs.size() >= 1 && cs.size() <= 3
+          && acceptedContact(cs[0])
+          && (cs.size() < 2 || acceptedContact(cs[1]))
+          && (cs.size() < 3 || acceptedContact(cs[2]));
+      }
+      allow read: if isAuth()
+        && (request.auth.uid == alert().ownerId || request.auth.uid in alert().contacts);
+      allow create: if isAuth()
+        && next().ownerId == request.auth.uid
+        && next().status == 'active'
+        && validContacts(next().contacts);
+      allow update: if isAuth() && (
+        // The owner: location, status, never the contact list or ownership.
+        (request.auth.uid == alert().ownerId
+          && !next().diff(alert()).affectedKeys().hasAny(['ownerId', 'contacts', 'acks', 'startedAt'])
+          && next().status in ['active', 'resolved'])
+        ||
+        // A contact: only their own ack.
+        (request.auth.uid in alert().contacts
+          && next().diff(alert()).affectedKeys().hasOnly(['acks'])
+          && next().acks.diff(alert().get('acks', {})).affectedKeys().hasOnly([request.auth.uid])
+          && next().acks[request.auth.uid] in ['seen', 'coming'])
+      );
+      allow delete: if false;
+    }
   }
 }

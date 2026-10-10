@@ -499,6 +499,62 @@ async function check(name, promise) {
   await check('sender CAN delete their own message',
     assertSucceeds(deleteDoc(doc(alice, 'chats/global/messages/g1'))));
 
+  // ─────────────────────────────── SOS ───────────────────────────────
+  console.log('\nSOS contacts & alerts:');
+  await seedReview();
+  const sosLink = (owner, contact, extra = {}) => ({
+    ownerId: owner, contactId: contact, ownerName: owner, contactName: contact, status: 'pending', createdAt: serverTimestamp(), ...extra,
+  });
+  await check('owner CAN ask a friend to be their SOS contact',
+    assertSucceeds(setDoc(doc(bob, 'sosLinks/bob__carol'), sosLink('bob', 'carol'))));
+  await check('CANNOT create a link in someone else\'s name',
+    assertFails(setDoc(doc(bob, 'sosLinks/carol__dave'), sosLink('carol', 'dave'))));
+  await check('CANNOT create a link under a mismatched id',
+    assertFails(setDoc(doc(bob, 'sosLinks/bob__x'), sosLink('bob', 'dave'))));
+  await check('CANNOT create a link already accepted',
+    assertFails(setDoc(doc(bob, 'sosLinks/bob__dave'), sosLink('bob', 'dave', { status: 'accepted' }))));
+  await check('someone you blocked CANNOT ask you',
+    assertFails(setDoc(doc(mallory, 'sosLinks/mallory__alice'), sosLink('mallory', 'alice'))));
+  await check('the owner CANNOT accept on the contact\'s behalf',
+    assertFails(updateDoc(doc(bob, 'sosLinks/bob__carol'), { status: 'accepted' })));
+  await check('the contact CAN accept',
+    assertSucceeds(updateDoc(doc(carol, 'sosLinks/bob__carol'), { status: 'accepted', respondedAt: serverTimestamp() })));
+  await check('an outsider CANNOT read the link',
+    assertFails(getDoc(doc(dave, 'sosLinks/bob__carol'))));
+  await check('both sides CAN read it',
+    Promise.all([getDoc(doc(bob, 'sosLinks/bob__carol')), getDoc(doc(carol, 'sosLinks/bob__carol'))]));
+
+  const alertDoc = (contacts, extra = {}) => ({
+    ownerId: 'bob', ownerName: 'Bob', contacts, status: 'active', startedAt: serverTimestamp(),
+    lat: -26.1, lng: 28.0, accuracy: 10, updatedAt: serverTimestamp(), acks: {}, ...extra,
+  });
+  await check('owner CAN raise an alert to accepted contacts',
+    assertSucceeds(setDoc(doc(bob, 'sosAlerts/a1'), alertDoc(['carol']))));
+  await check('CANNOT alert someone who never accepted (stalking guard)',
+    assertFails(setDoc(doc(bob, 'sosAlerts/a2'), alertDoc(['carol', 'dave']))));
+  await check('CANNOT raise an alert for someone else',
+    assertFails(setDoc(doc(carol, 'sosAlerts/a3'), { ...alertDoc(['bob']), ownerId: 'bob' })));
+  await check('a contact CAN watch the alert',
+    assertSucceeds(getDoc(doc(carol, 'sosAlerts/a1'))));
+  await check('a contact CAN list their alerts',
+    assertSucceeds(getDocs(query(collection(carol, 'sosAlerts'), where('contacts', 'array-contains', 'carol')))));
+  await check('an outsider CANNOT see the alert',
+    assertFails(getDoc(doc(dave, 'sosAlerts/a1'))));
+  await check('owner CAN update their live location',
+    assertSucceeds(updateDoc(doc(bob, 'sosAlerts/a1'), { lat: -26.2, lng: 28.1, accuracy: 8, updatedAt: serverTimestamp() })));
+  await check('owner CANNOT add contacts mid-alert',
+    assertFails(updateDoc(doc(bob, 'sosAlerts/a1'), { contacts: ['carol', 'dave'] })));
+  await check('a contact CAN say they are coming',
+    assertSucceeds(updateDoc(doc(carol, 'sosAlerts/a1'), { 'acks.carol': 'coming' })));
+  await check('a contact CANNOT ack for someone else',
+    assertFails(updateDoc(doc(carol, 'sosAlerts/a1'), { 'acks.dave': 'coming' })));
+  await check('a contact CANNOT move the pin',
+    assertFails(updateDoc(doc(carol, 'sosAlerts/a1'), { lat: 0 })));
+  await check('owner CAN end it',
+    assertSucceeds(updateDoc(doc(bob, 'sosAlerts/a1'), { status: 'resolved', resolvedAt: serverTimestamp() })));
+  await check('nobody CAN delete an alert',
+    assertFails(deleteDoc(doc(bob, 'sosAlerts/a1'))));
+
   await testEnv.cleanup();
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed === 0 ? 0 : 1);

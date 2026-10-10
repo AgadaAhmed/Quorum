@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import { setPrivateProfile } from './privateProfile';
+import { SOS_VIBRATION } from './sosCore';
 
 // Push notifications were removed from Expo Go in SDK 53 — they only work in a
 // standalone/dev build. Guard every native access on this.
@@ -60,6 +61,19 @@ export async function registerPushToken(uid: string): Promise<PushDiagnostics> {
         name: 'default',
         importance: Notifications.AndroidImportance.MAX,
         vibrationPattern: [0, 250, 250, 250],
+      });
+      // SOS alerts from your contacts: loudest channel we have — long buzz,
+      // sound, full content on the lock screen.
+      await Notifications.setNotificationChannelAsync('sos', {
+        name: 'SOS alerts',
+        description: 'When someone who made you their SOS contact needs help.',
+        importance: Notifications.AndroidImportance.MAX,
+        vibrationPattern: SOS_VIBRATION,
+        enableVibrate: true,
+        sound: 'default',
+        lightColor: '#E11D48',
+        lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+        bypassDnd: true,
       });
     }
 

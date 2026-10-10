@@ -1,21 +1,50 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Linking, Modal, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
 import { useToast } from '../Toast';
+import { SOS_RED } from '../sos/HoldButton';
 import { FontSize, Radius, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 
 export default function SOSModal({
-  visible, onClose, plan, emergencyContact,
+  visible, onClose, plan, emergencyContact, onOpenSos,
 }: {
   visible: boolean;
   onClose: () => void;
   plan: any;
   emergencyContact: { name: string; phone: string } | null;
+  /** Open the hold-to-SOS sheet (alerts your SOS contacts with your live location). */
+  onOpenSos: () => void;
 }) {
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
   const { showToast } = useToast();
+  const [locating, setLocating] = useState(false);
+
+  // Share where you ACTUALLY are (GPS), with the plan as context. It used to
+  // share the plan's typed venue, which isn't where you are in an emergency.
+  const shareLocation = async () => {
+    setLocating(true);
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        showToast('Allow location for Quorum to share where you are', 'error');
+        return;
+      }
+      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+      const { latitude, longitude, accuracy } = pos.coords;
+      const link = `https://maps.google.com/?q=${latitude.toFixed(6)},${longitude.toFixed(6)}`;
+      const msg = `I need help. I'm here: ${link}${accuracy ? ` (±${Math.round(accuracy)} m)` : ''}`
+        + `${plan?.title ? `\nPlan: ${plan.title}${plan.location ? ` (${plan.location})` : ''}` : ''}\nSent via Quorum SOS.`;
+      await Share.share({ message: msg });
+    } catch {
+      showToast('Couldn’t get your location', 'error');
+    } finally {
+      setLocating(false);
+    }
+  };
+
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.overlay}>
@@ -25,6 +54,15 @@ export default function SOSModal({
             <Ionicons name="shield-outline" size={28} color={Colors.error} />
             <Text style={styles.title}>Emergency SOS</Text>
           </View>
+          <TouchableOpacity
+            style={styles.sosBtn}
+            onPress={onOpenSos}
+            accessibilityRole="button"
+            accessibilityLabel="Alert my SOS contacts"
+          >
+            <Ionicons name="shield" size={18} color="#fff" style={styles.iconMr8} />
+            <Text style={styles.sosBtnText}>Alert my SOS contacts</Text>
+          </TouchableOpacity>
           <View style={styles.infoCard}>
             <Text style={styles.infoLabel}>CURRENT PLAN</Text>
             <Text style={styles.infoValue}>{plan?.title}</Text>
@@ -49,17 +87,14 @@ export default function SOSModal({
             <Text style={styles.noContact}>No emergency contact set. Add one in your Profile.</Text>
           )}
           <TouchableOpacity
-            style={[styles.copyBtn, !plan?.location && styles.dim]}
-            disabled={!plan?.location}
-            onPress={() => {
-              const msg = `I'm at "${plan?.title}"${plan?.location ? ` (${plan.location})` : ''}. Sent via Quorum SOS.`;
-              Share.share({ message: msg }).catch(() => {});
-            }}
+            style={[styles.copyBtn, locating && styles.dim]}
+            disabled={locating}
+            onPress={shareLocation}
             accessibilityRole="button"
-            accessibilityLabel="Share location"
+            accessibilityLabel="Share my current location"
           >
-            <Ionicons name="copy-outline" size={18} color={Colors.text} style={styles.iconMr8} />
-            <Text style={styles.copyBtnText}>Share Location</Text>
+            <Ionicons name="navigate-outline" size={18} color={Colors.text} style={styles.iconMr8} />
+            <Text style={styles.copyBtnText}>{locating ? 'Finding you…' : 'Share my location'}</Text>
           </TouchableOpacity>
           {emergencyContact?.phone ? (
             <TouchableOpacity
@@ -84,6 +119,11 @@ export default function SOSModal({
 const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   dim: { opacity: 0.4 },
   iconMr8: { marginRight: 8 },
+  sosBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    backgroundColor: SOS_RED, borderRadius: Radius.md, paddingVertical: 16, marginBottom: 12,
+  },
+  sosBtnText: { color: '#fff', fontSize: FontSize.md, fontWeight: '900' },
   overlay: {
     flex: 1,
     backgroundColor: Colors.overlay,

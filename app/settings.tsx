@@ -318,6 +318,18 @@ export default function SettingsScreen() {
           />
         </View>
 
+        {/* Safety */}
+        <Text style={styles.sectionLabel}>Safety</Text>
+        <View style={styles.section}>
+          <ActionRow
+            icon="shield-outline"
+            label="SOS contacts"
+            description="Up to 3 friends who see your live location if you hold SOS"
+            onPress={() => router.push('/sos-contacts' as any)}
+            emphasize
+          />
+        </View>
+
         {/* Help & About */}
         <Text style={styles.sectionLabel}>Help & About</Text>
         <View style={styles.section}>

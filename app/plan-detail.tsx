@@ -50,6 +50,7 @@ import { Ionicons } from '@expo/vector-icons';
 import ReactionButton from '../components/plan-detail/ReactionButton';
 import ReactionBar from '../components/plan-detail/ReactionBar';
 import ReactionsSheet from '../components/chat/ReactionsSheet';
+import SosSheet from '../components/sos/SosSheet';
 
 const ALL_REACTIONS = '__all__';
 import StickerPicker from '../components/StickerPicker';
@@ -132,6 +133,7 @@ export default function PlanDetailScreen() {
   const [timerCountdown, setTimerCountdown] = useState('');
   const [showSafetyTimer, setShowSafetyTimer] = useState(false);
   const [showSOS, setShowSOS] = useState(false);
+  const [showSosSheet, setShowSosSheet] = useState(false);
   const [emergencyContact, setEmergencyContact] = useState<{ name: string; phone: string } | null>(null);
 
   const burstRef = useRef<QuorumBurstRef>(null);
@@ -1695,7 +1697,13 @@ export default function PlanDetailScreen() {
         onClose={() => setShowSOS(false)}
         plan={plan}
         emergencyContact={emergencyContact}
+        onOpenSos={() => {
+          // One modal at a time: close this sheet, then open the hold-to-SOS one.
+          setShowSOS(false);
+          setTimeout(() => setShowSosSheet(true), 250);
+        }}
       />
+      <SosSheet visible={showSosSheet} onClose={() => setShowSosSheet(false)} />
     </ScreenWrapper>
   );
 }

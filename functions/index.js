@@ -38,8 +38,12 @@ const expo = new Expo();
  * Send an Expo push to a set of user UIDs. Looks up each recipient's stored
  * `pushToken`, skips anyone who has notifications disabled or no valid token,
  * de-dupes, and chunks the send. Never throws into the trigger.
+ *
+ * `urgent` (SOS only): high priority on the loud `sos` Android channel, and it
+ * still reaches people who muted Quorum's notifications — they agreed to be
+ * someone's SOS contact.
  */
-async function pushToUids(uids, { title, body, data, collapseId }) {
+async function pushToUids(uids, { title, body, data, collapseId, urgent = false }) {
   const unique = [...new Set(uids)].filter(Boolean);
   if (unique.length === 0) return;
   const snaps = await db.getAll(...unique.map((u) => db.collection('users').doc(u)));
@@ -49,7 +53,7 @@ async function pushToUids(uids, { title, body, data, collapseId }) {
     const snap = snaps[i];
     if (!snap.exists) continue;
     const d = snap.data() || {};
-    if (d.notificationsEnabled === false) continue; // absent = enabled
+    if (d.notificationsEnabled === false && !urgent) continue; // absent = enabled
     const p = (privSnaps[i].exists && privSnaps[i].data()) || {};
     const token = p.pushToken || d.pushToken;
     if (!token || !Expo.isExpoPushToken(token)) continue;
@@ -59,7 +63,8 @@ async function pushToUids(uids, { title, body, data, collapseId }) {
       title,
       body,
       data: data || {},
-      channelId: 'default',
+      channelId: urgent ? 'sos' : 'default',
+      ...(urgent ? { priority: 'high', ttl: 3600 } : {}),
       ...(collapseId ? { collapseId } : {}),
     });
   }
@@ -844,6 +849,71 @@ exports.onPlanCreate = onDocumentCreated('plans/{planId}', async (event) => {
     data: { type: 'plan_invite', planId },
     collapseId: `plan-invite-${planId}`,
   });
+});
+
+// ── SOS ─────────────────────────────────────────────────────────────────────
+// Design: docs/superpowers/specs/2026-10-11-sos-contacts-design.md
+
+// Someone asked you to be their SOS contact / you accepted theirs.
+exports.onSosLinkWritten = onDocumentWritten('sosLinks/{linkId}', async (event) => {
+  const before = event.data.before && event.data.before.exists ? event.data.before.data() : null;
+  const after = event.data.after && event.data.after.exists ? event.data.after.data() : null;
+  if (!after) return;
+  if (!before && after.status === 'pending') {
+    await pushToUids([after.contactId], {
+      title: 'SOS contact request',
+      body: `${after.ownerName || 'A friend'} asked you to be one of their SOS contacts. If they're ever in trouble, you'll see where they are.`,
+      data: { type: 'sos_request' },
+    });
+  } else if (before && before.status !== 'accepted' && after.status === 'accepted') {
+    await pushToUids([after.ownerId], {
+      title: 'SOS contact added',
+      body: `${after.contactName || 'Your friend'} is now one of your SOS contacts.`,
+      data: { type: 'sos_contacts' },
+    });
+  }
+});
+
+// An SOS was raised → the loudest push we can send, to every listed contact.
+exports.onSosAlertCreated = onDocumentCreated('sosAlerts/{alertId}', async (event) => {
+  const a = (event.data && event.data.data()) || {};
+  const alertId = event.params.alertId;
+  logger.warn(`SOS raised ${alertId} by ${a.ownerId} to ${(a.contacts || []).length} contact(s)`);
+  await pushToUids(a.contacts || [], {
+    title: `SOS from ${a.ownerName || 'your friend'}`,
+    body: `${a.ownerName || 'They'} needs help. Tap to see their live location.`,
+    data: { type: 'sos', alertId },
+    collapseId: `sos-${alertId}`,
+    urgent: true,
+  });
+});
+
+// Someone's coming → tell the person in trouble. Ended → tell the contacts.
+exports.onSosAlertUpdated = onDocumentUpdated('sosAlerts/{alertId}', async (event) => {
+  const before = (event.data.before && event.data.before.data()) || {};
+  const after = (event.data.after && event.data.after.data()) || {};
+  const alertId = event.params.alertId;
+  if (before.status === 'active' && after.status === 'resolved') {
+    await pushToUids(after.contacts || [], {
+      title: `${after.ownerName || 'Your friend'} is safe`,
+      body: 'They ended their SOS.',
+      data: { type: 'sos_resolved', alertId },
+      collapseId: `sos-${alertId}`,
+    });
+    return;
+  }
+  const was = before.acks || {};
+  const now = after.acks || {};
+  const coming = Object.keys(now).filter((u) => now[u] === 'coming' && was[u] !== 'coming');
+  for (const uid of coming) {
+    const name = await displayNameOf(uid);
+    await pushToUids([after.ownerId], {
+      title: `${name} is on the way`,
+      body: 'Stay where you are if it’s safe.',
+      data: { type: 'sos_ack', alertId },
+      urgent: true,
+    });
+  }
 });
 
 // chats/{roomId}/messages/{id} created → notify plan participants except sender.

@@ -19,6 +19,10 @@ import { initErrorReporting } from '../lib/sentry';
 import { RC_API_KEY_IOS, RC_API_KEY_ANDROID } from '../lib/subscription';
 import { registerPushToken } from '../lib/push';
 import { takePendingInvite } from '../lib/pendingInvite';
+// Imported for its side effect too: defines the SOS background-location task
+// at startup, which the OS needs before it can deliver locations to it.
+import '../lib/sos';
+import SosWatcher from '../components/sos/SosWatcher';
 
 // Initialize crash reporting as early as possible (inert without a DSN).
 initErrorReporting();
@@ -142,7 +146,10 @@ function RootNavigator() {
     const inTabs = segments[0] === '(tabs)';
     const onCompleteProfile = inAuth && (segments[1] as string) === 'complete-profile';
     // These are valid authenticated routes — don't redirect away from them
-    const inModal = ['plan-detail', 'create-plan', 'chat', 'social', 'settings', 'user-profile', 'join', 'customize-profile', 'inbox'].includes(segments[0] as string);
+    const inModal = [
+      'plan-detail', 'create-plan', 'chat', 'social', 'settings', 'user-profile', 'join', 'customize-profile', 'inbox',
+      'sos', 'sos-watch', 'sos-contacts',
+    ].includes(segments[0] as string);
 
     if (!user) {
       if (!inAuth) router.replace('/(auth)/login');
@@ -185,7 +192,13 @@ function RootNavigator() {
       const data = response.notification.request.content.data || {};
       const planId = data.planId as string | undefined;
       const type = data.type as string | undefined;
-      if (type === 'dm' && data.roomId) {
+      if (type === 'sos' && data.alertId) {
+        router.push({ pathname: '/sos-watch', params: { alert: data.alertId } } as any);
+      } else if (type === 'sos_ack' && data.alertId) {
+        router.push({ pathname: '/sos', params: { alert: data.alertId } } as any);
+      } else if (type === 'sos_request' || type === 'sos_contacts') {
+        router.push('/sos-contacts' as any);
+      } else if (type === 'dm' && data.roomId) {
         router.push({ pathname: '/chat', params: { roomId: data.roomId, kind: 'dm' } } as any);
       } else if (planId) {
         router.push({ pathname: '/plan-detail', params: { id: planId } });
@@ -213,8 +226,12 @@ function RootNavigator() {
         <Stack.Screen name="customize-profile" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="inbox" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="join/[code]" options={{ animation: 'slide_from_bottom', presentation: 'modal' }} />
+        <Stack.Screen name="sos" options={{ animation: 'fade', gestureEnabled: false }} />
+        <Stack.Screen name="sos-watch" options={{ animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="sos-contacts" options={{ animation: 'slide_from_right' }} />
       </Stack>
       <OfflineBanner />
+      {user && profileComplete ? <SosWatcher uid={user.uid} /> : null}
     </>
   );
 }
