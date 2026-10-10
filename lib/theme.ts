@@ -239,9 +239,88 @@ const paperColors: ThemePalette = {
   card: '#eceae3', cardElevated: '#e3e0d6',
 };
 
+// ── Design themes ────────────────────────────────────────────────────────────
+// These six also change fonts, corners, borders, shadows and the background
+// (lib/themeDesign.ts). Light ones are built like tintedDark, from a light base.
+
+type LightTint = Tint & { surface: string; gold?: string };
+
+function tintedLight(t: LightTint): ThemePalette {
+  const p = t.primary;
+  return {
+    ...lightColors,
+    background: t.background, backgroundAlt: t.backgroundAlt, surface: t.surface,
+    surfaceRaised: t.surfaceRaised, surfaceOverlay: t.surfaceOverlay, surfaceBright: t.surfaceBright,
+    glass: rgba(t.background, 0.85), glassMid: rgba(t.text, 0.04), glassStrong: rgba(t.text, 0.08),
+    glassBorder: rgba(t.text, 0.16), glassBorderStrong: rgba(t.text, 0.28), glassHighlight: 'rgba(255,255,255,0.6)',
+    primary: p, primaryLight: t.primaryLight, primaryContainer: p,
+    primaryDim: rgba(p, 0.1), primaryGlow: rgba(p, 0.2), primaryBorder: rgba(p, 0.55),
+    secondary: t.primaryLight, secondaryLight: t.textSecondary, secondaryDim: rgba(p, 0.08), secondaryBorder: rgba(p, 0.3),
+    tertiary: t.text, tertiaryLight: t.textSecondary, tertiaryDim: rgba(t.text, 0.06), tertiaryBorder: rgba(t.text, 0.22),
+    gold: t.gold ?? t.primaryLight, goldLight: t.textSecondary, goldDim: rgba(p, 0.08), goldGlow: rgba(p, 0.16), goldBorder: rgba(p, 0.3),
+    text: t.text, textSecondary: t.textSecondary, textMuted: t.textMuted, textDisabled: t.textDisabled,
+    success: t.primaryLight, successDim: rgba(p, 0.1), successGlow: rgba(p, 0.18),
+    error: t.text, errorDim: rgba(t.text, 0.06),
+    border: rgba(t.text, 0.12), borderStrong: rgba(t.text, 0.34),
+    card: t.surfaceRaised, cardElevated: t.surfaceOverlay,
+    primaryLegacyRose: t.primaryLight,
+  };
+}
+
+/** 8-Bit: midnight arcade cabinet — indigo, white pixel text, coin-yellow. */
+const arcadeColors = tintedDark({
+  background: '#0d0b26', backgroundAlt: '#110e30',
+  surfaceRaised: '#1a1645', surfaceOverlay: '#231e58', surfaceBright: '#2d276c',
+  primary: '#ffd23f', primaryLight: '#ffe27a',
+  text: '#f5f3ff', textSecondary: '#d2ccf5', textMuted: '#aaa3db', textDisabled: '#4d4680',
+});
+
+/** Pink Dream: bubblegum and hot pink, soft and rounded. */
+const pinkDreamColors = tintedLight({
+  background: '#ffe8f3', backgroundAlt: '#fff0f7', surface: '#fff5fa',
+  surfaceRaised: '#fff7fb', surfaceOverlay: '#ffd6ea', surfaceBright: '#ffc2df',
+  primary: '#c4106f', primaryLight: '#e0479a',
+  text: '#45052a', textSecondary: '#6f1745', textMuted: '#842a59', textDisabled: '#e9a9c8',
+});
+
+/** Comic Pop: newsprint cream, ink black, primary red, pow-yellow. */
+const comicPopColors = tintedLight({
+  background: '#fff8e1', backgroundAlt: '#fff8e1', surface: '#ffffff',
+  surfaceRaised: '#ffffff', surfaceOverlay: '#fff2b8', surfaceBright: '#ffe066',
+  primary: '#c81d25', primaryLight: '#e5383b', gold: '#1d4ed8',
+  text: '#111111', textSecondary: '#2b2b2b', textMuted: '#474747', textDisabled: '#bdb39a',
+});
+
+/** Y2K Chrome: pearl and silver with electric blue. */
+const y2kChromeColors = tintedLight({
+  background: '#e8edf7', backgroundAlt: '#eef2fa', surface: '#f7f9fd',
+  surfaceRaised: '#f9fbff', surfaceOverlay: '#dfe6f3', surfaceBright: '#d2dcee',
+  primary: '#1650e6', primaryLight: '#4f7dff', gold: '#8a2be2',
+  text: '#0b1530', textSecondary: '#24345a', textMuted: '#3d4e76', textDisabled: '#b4c0d8',
+});
+
+/** Notebook: ruled paper, graphite pencil, ink-blue pen, highlighter yellow. */
+const notebookColors = tintedLight({
+  background: '#fbf8ef', backgroundAlt: '#fbf8ef', surface: '#fffdf7',
+  surfaceRaised: '#fffdf5', surfaceOverlay: '#fff3b0', surfaceBright: '#ffe873',
+  primary: '#1f3a93', primaryLight: '#3d5bc0', gold: '#c98a00',
+  text: '#22252b', textSecondary: '#3a3f4a', textMuted: '#525865', textDisabled: '#c9c3b2',
+});
+
+/** Art Deco: black lacquer and gold leaf. */
+const artDecoColors = tintedDark({
+  background: '#0e0c09', backgroundAlt: '#12100c',
+  surfaceRaised: '#1b1813', surfaceOverlay: '#25211a', surfaceBright: '#302a20',
+  primary: '#d4af37', primaryLight: '#e8cb6a',
+  text: '#f6edd6', textSecondary: '#ddd0ad', textMuted: '#b8aa84', textDisabled: '#5c5340',
+});
+
 // Borders are solid ink like the website — each theme's own text colour, so the
 // dark themes get light lines (the site's dark mode does the same).
 const withInkBorders = (c: ThemePalette): ThemePalette => ({ ...c, border: c.text, borderStrong: c.text });
+// Some design themes draw their lines in the accent instead of ink.
+const withBorders = (c: ThemePalette, border: string, borderStrong: string): ThemePalette =>
+  ({ ...c, border, borderStrong });
 
 export const palettes = {
   light: withInkBorders(lightColors),
@@ -254,11 +333,18 @@ export const palettes = {
   crimson: withInkBorders(crimsonColors),
   forest: withInkBorders(forestColors),
   neon: withInkBorders(neonColors),
+  // Design themes (fonts, corners, shadows, backgrounds — lib/themeDesign.ts).
+  arcade: withInkBorders(arcadeColors),
+  pinkDream: withBorders(pinkDreamColors, '#ef7fb7', '#c4106f'),
+  comicPop: withInkBorders(comicPopColors),
+  y2kChrome: withBorders(y2kChromeColors, '#9fadc9', '#5f6f92'),
+  notebook: withInkBorders(notebookColors),
+  artDeco: withBorders(artDecoColors, '#b8962e', '#d4af37'),
 } as const;
 
 export type ThemeName = keyof typeof palettes;
 
-export const THEME_META: Record<ThemeName, { label: string; pro: boolean; dark: boolean }> = {
+export const THEME_META: Record<ThemeName, { label: string; pro: boolean; dark: boolean; design?: boolean }> = {
   light: { label: 'Light', pro: false, dark: false },
   paper: { label: 'Paper', pro: false, dark: false },
   midnight: { label: 'Midnight', pro: false, dark: true },
@@ -269,6 +355,12 @@ export const THEME_META: Record<ThemeName, { label: string; pro: boolean; dark: 
   crimson: { label: 'Crimson', pro: false, dark: true },
   forest: { label: 'Forest', pro: false, dark: true },
   neon: { label: 'Neon', pro: false, dark: true },
+  arcade: { label: '8-Bit', pro: false, dark: true, design: true },
+  pinkDream: { label: 'Pink Dream', pro: false, dark: false, design: true },
+  comicPop: { label: 'Comic Pop', pro: false, dark: false, design: true },
+  y2kChrome: { label: 'Y2K Chrome', pro: false, dark: false, design: true },
+  notebook: { label: 'Notebook', pro: false, dark: false, design: true },
+  artDeco: { label: 'Art Deco', pro: false, dark: true, design: true },
 };
 
 // Default export stays the Light palette so any file that still imports the

@@ -1,0 +1,121 @@
+jest.mock('expo-font', () => ({ loadAsync: jest.fn(() => Promise.resolve()) }));
+
+import { applyDesign, DEFAULT_DESIGN, DESIGNS, designFor, designStyle, type ThemeDesign } from '../lib/themeDesign';
+import { palettes, THEME_META } from '../lib/theme';
+
+const rounded: ThemeDesign = { radius: 18, borderScale: 1 };
+
+describe('applyDesign', () => {
+  it('returns classic-theme styles untouched (same object)', () => {
+    const s = { card: { borderRadius: 0, borderWidth: 2 } };
+    expect(applyDesign(s, DEFAULT_DESIGN, true)).toBe(s);
+    expect(designFor('light')).toBe(DEFAULT_DESIGN);
+  });
+
+  it('never mutates the input (StyleSheet.create freezes entries in dev)', () => {
+    const card = Object.freeze({ borderRadius: 0, borderWidth: 2, backgroundColor: '#fff' });
+    const out = applyDesign({ card }, DESIGNS.comicPop, true);
+    expect(card.borderRadius).toBe(0);
+    expect(out.card).not.toBe(card);
+  });
+
+  it('passes non-style values through', () => {
+    const out = applyDesign({ n: 4, list: [1, 2] } as any, rounded, true);
+    expect(out).toEqual({ n: 4, list: [1, 2] });
+  });
+});
+
+describe('corners', () => {
+  it('rounds square blocks only', () => {
+    expect(designStyle({ borderRadius: 0 }, rounded, true).borderRadius).toBe(18);
+    expect(designStyle({ borderRadius: 9999 }, rounded, true).borderRadius).toBe(9999); // avatars
+    expect(designStyle({ borderRadius: 2 }, rounded, true).borderRadius).toBe(2); // bars
+    expect(designStyle({ padding: 4 }, rounded, true).borderRadius).toBeUndefined();
+  });
+
+  it('keeps an explicit square corner (chat-bubble tail)', () => {
+    const out = designStyle({ borderRadius: 0, borderBottomRightRadius: 0 }, rounded, true);
+    expect(out).toMatchObject({ borderRadius: 18, borderBottomRightRadius: 0 });
+  });
+
+  it('draws hand-drawn corners for wobble, leaving explicit ones alone', () => {
+    const out = designStyle({ borderRadius: 0, borderBottomLeftRadius: 0 }, DESIGNS.notebook, true);
+    const corners = [out.borderTopLeftRadius, out.borderTopRightRadius, out.borderBottomRightRadius];
+    expect(new Set(corners).size).toBe(3); // all different
+    expect(out.borderBottomLeftRadius).toBe(0);
+  });
+});
+
+describe('borders', () => {
+  it('scales real borders and leaves hairlines', () => {
+    const d: ThemeDesign = { radius: 0, borderScale: 1.5 };
+    expect(designStyle({ borderWidth: 2, borderBottomWidth: 1 }, d, true)).toMatchObject({ borderWidth: 3, borderBottomWidth: 2 });
+    expect(designStyle({ borderWidth: 0.5 }, d, true).borderWidth).toBe(0.5);
+  });
+
+  it('thins borders without dropping below 1', () => {
+    expect(designStyle({ borderWidth: 2 }, DESIGNS.artDeco, true).borderWidth).toBe(1);
+    expect(designStyle({ borderWidth: 1 }, DESIGNS.artDeco, true).borderWidth).toBe(1);
+  });
+});
+
+describe('fonts', () => {
+  const d = DESIGNS.comicPop;
+
+  it('maps weight to the theme family and drops fontWeight', () => {
+    expect(designStyle({ fontSize: 16 }, d, true)).toMatchObject({ fontFamily: 'ComicNeue_400Regular' });
+    const bold = designStyle({ fontSize: 16, fontWeight: '700' }, d, true);
+    expect(bold.fontFamily).toBe('ComicNeue_700Bold');
+    expect(bold.fontWeight).toBeUndefined();
+    expect(designStyle({ fontWeight: 'bold' }, d, true).fontFamily).toBe('ComicNeue_700Bold');
+  });
+
+  it('gives headings the display face, scaled, tracked and upper-cased', () => {
+    const h = designStyle({ fontSize: 24, lineHeight: 30, fontWeight: '900', letterSpacing: -0.5 }, d, true);
+    expect(h).toMatchObject({ fontFamily: 'Bangers_400Regular', fontSize: 30, lineHeight: 38, textTransform: 'uppercase' });
+    expect(h.letterSpacing).toBeCloseTo(0.5);
+  });
+
+  it('falls back: 600 → bold role, 500 → body role', () => {
+    expect(designStyle({ fontWeight: '600' }, d, true).fontFamily).toBe('ComicNeue_700Bold');
+    expect(designStyle({ fontWeight: '500' }, d, true).fontFamily).toBe('ComicNeue_400Regular');
+  });
+
+  it('keeps the system font until the theme fonts have loaded', () => {
+    const s = designStyle({ fontSize: 16, fontWeight: '700' }, d, false);
+    expect(s.fontFamily).toBeUndefined();
+    expect(s.fontWeight).toBe('700');
+  });
+
+  it('does not touch views', () => {
+    expect(designStyle({ padding: 8 }, d, true).fontFamily).toBeUndefined();
+  });
+});
+
+describe('shadows', () => {
+  it('puts the theme shadow under filled, bordered, square blocks', () => {
+    const out = designStyle({ borderRadius: 0, borderWidth: 2, backgroundColor: '#fff' }, DESIGNS.comicPop, true);
+    expect(out.boxShadow).toBe('4px 4px 0px 0px #111111');
+  });
+
+  it('replaces an existing hard ink shadow', () => {
+    const out = designStyle({ boxShadow: '4px 4px 0px 0px #000' }, DESIGNS.pinkDream, true);
+    expect(out.boxShadow).toBe('0px 6px 16px 0px rgba(209,18,122,0.22)');
+  });
+
+  it('leaves unfilled or borderless boxes flat', () => {
+    expect(designStyle({ borderRadius: 0, borderWidth: 2 }, DESIGNS.comicPop, true).boxShadow).toBeUndefined();
+    expect(designStyle({ borderRadius: 0, backgroundColor: '#fff' }, DESIGNS.comicPop, true).boxShadow).toBeUndefined();
+    expect(designStyle({ borderRadius: 0, borderWidth: 2, backgroundColor: 'transparent' }, DESIGNS.comicPop, true).boxShadow).toBeUndefined();
+  });
+});
+
+describe('the six design themes', () => {
+  it('each has a palette, a label, and a design with fonts', () => {
+    for (const name of Object.keys(DESIGNS)) {
+      expect(palettes).toHaveProperty(name);
+      expect(THEME_META[name as keyof typeof THEME_META].design).toBe(true);
+      expect(DESIGNS[name as keyof typeof DESIGNS].fonts).toBeDefined();
+    }
+  });
+});

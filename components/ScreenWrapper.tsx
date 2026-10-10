@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { Animated, StyleSheet, ViewStyle } from 'react-native';
+import { Animated, Image, StyleSheet, View, ViewStyle } from 'react-native';
 import { Edge, SafeAreaView } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import { type ThemePalette } from '../lib/theme';
-import { useThemedStyles } from '../lib/ThemeContext';
+import { PATTERNS } from '../lib/themeDesign';
+import { useThemeDesign, useThemedStyles } from '../lib/ThemeContext';
 
 const DEFAULT_EDGES: readonly Edge[] = ['top', 'left', 'right'];
 
@@ -14,6 +16,7 @@ interface Props {
 
 function ScreenWrapper({ children, style, edges = DEFAULT_EDGES }: Props) {
   const styles = useThemedStyles(makeStyles);
+  const design = useThemeDesign();
   const opacity = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -30,6 +33,27 @@ function ScreenWrapper({ children, style, edges = DEFAULT_EDGES }: Props) {
 
   return (
     <SafeAreaView style={[styles.safe, style]} edges={edges}>
+      {/* Design themes paint a backdrop behind every screen: an optional
+          gradient wash, then a tiled pattern (lib/themeDesign.ts). */}
+      {design.backdrop || design.pattern ? (
+        <View style={StyleSheet.absoluteFill} pointerEvents="none" testID="theme-backdrop">
+          {design.backdrop ? (
+            <LinearGradient
+              colors={design.backdrop}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
+          ) : null}
+          {design.pattern ? (
+            <Image
+              source={PATTERNS[design.pattern.key]}
+              resizeMode="repeat"
+              style={[StyleSheet.absoluteFill, { opacity: design.pattern.opacity }]}
+            />
+          ) : null}
+        </View>
+      ) : null}
       <Animated.View style={fillStyle}>{children}</Animated.View>
     </SafeAreaView>
   );
