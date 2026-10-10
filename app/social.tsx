@@ -125,13 +125,14 @@ const Avatar = React.memo(function Avatar({
         </View>
       )}
       {decoration ? (
-        // Lists show the still frame (no per-row animation cost).
+        // Animated like everywhere else (components/Avatar.tsx).
         <ExpoImage
-          source={{ uri: decoration.stillUrl }}
+          source={{ uri: decoration.url }}
           style={styles.avatarDecoration}
           contentFit="contain"
           cachePolicy="memory-disk"
           recyclingKey={decoration.id}
+          autoplay
           pointerEvents="none"
         />
       ) : null}

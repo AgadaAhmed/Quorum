@@ -90,6 +90,7 @@ export default function HomeScreen() {
   // GIF/animated avatar fields — Home showed only uploaded avatars before.
   const [avatarGifUrl, setAvatarGifUrl] = useState<string | undefined>();
   const [avatarStillUrl, setAvatarStillUrl] = useState<string | undefined>();
+  const [decorationId, setDecorationId] = useState<string | null>(null);
 
   // ---- Auth (single listener feeds uid + display name + avatar) ----
   useEffect(() => {
@@ -112,6 +113,7 @@ export default function HomeScreen() {
       if (data?.avatarUrl) setPhotoURL(data.avatarUrl);
       setAvatarGifUrl(data?.avatarGifUrl || undefined);
       setAvatarStillUrl(data?.avatarStillUrl || undefined);
+      setDecorationId(data?.decorationId ?? null);
     });
     return unsub;
   }, [uid]);
@@ -551,7 +553,7 @@ export default function HomeScreen() {
               uploadUrl={photoURL || undefined}
               gifUrl={avatarGifUrl}
               stillUrl={avatarStillUrl}
-              animated
+              decorationId={decorationId}
               imageStyle={styles.avatarImage}
               fallbackStyle={styles.avatarFallback}
               initialStyle={styles.avatarLetter}
@@ -744,17 +746,20 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     letterSpacing: -0.8,
     marginTop: 2,
   },
+  // No overflow:'hidden' — a decoration frame extends past the circle; the
+  // photo and fallback are round on their own.
   avatarCircle: {
     width: 50,
     height: 50,
     borderRadius: Radius.round,
-    overflow: 'hidden',
     borderWidth: 2,
     borderColor: Colors.primaryBorder,
   },
-  avatarImage: { width: '100%', height: '100%' },
+  avatarImage: { width: '100%', height: '100%', borderRadius: Radius.round },
   avatarFallback: {
-    flex: 1,
+    width: '100%',
+    height: '100%',
+    borderRadius: Radius.round,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: Colors.primary,

@@ -47,18 +47,34 @@ describe('packItems', () => {
 });
 
 describe('loadCatalog', () => {
-  it('loads both collections once and caches the result', async () => {
+  it('loads all three collections once and caches the result', async () => {
     mockGetDocs.mockImplementation((ref: { name: string }) =>
       Promise.resolve(
-        ref.name === 'decorations' ? snap([item('toy-kitty-ears', 'toy', 1)]) : snap([item('s1', 'pixel', 1)]),
+        ref.name === 'decorations'
+          ? snap([item('toy-kitty-ears', 'toy', 1)])
+          : ref.name === 'banners'
+            ? snap([item('banner-neon-rain', 'scenic', 1)])
+            : snap([item('s1', 'pixel', 1)]),
       ),
     );
     const a = await loadCatalog();
     const b = await loadCatalog();
     expect(a).toBe(b);
-    expect(mockGetDocs).toHaveBeenCalledTimes(2);
+    expect(mockGetDocs).toHaveBeenCalledTimes(3);
     expect(a.decorations.get('toy-kitty-ears')?.pack).toBe('toy');
     expect(a.stickers.map((s) => s.id)).toEqual(['s1']);
+    expect(a.banners.map((s) => s.id)).toEqual(['banner-neon-rain']);
+  });
+
+  it('keeps decorations working when banners cannot be read', async () => {
+    mockGetDocs.mockImplementation((ref: { name: string }) =>
+      ref.name === 'banners'
+        ? Promise.reject(new Error('permission-denied'))
+        : Promise.resolve(snap(ref.name === 'decorations' ? [item('toy-kitty-ears', 'toy', 1)] : [])),
+    );
+    const c = await loadCatalog();
+    expect(c.decorations.has('toy-kitty-ears')).toBe(true);
+    expect(c.banners).toEqual([]);
   });
 
   it('drops a failed load from the cache so the next call retries', async () => {

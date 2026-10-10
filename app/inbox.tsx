@@ -26,7 +26,14 @@ type Thread = {
   lastTimestamp?: Timestamp | null;
 };
 
-type PeerInfo = { displayName?: string; username?: string; avatarUrl?: string; avatarStillUrl?: string };
+type PeerInfo = {
+  displayName?: string;
+  username?: string;
+  avatarUrl?: string;
+  avatarGifUrl?: string;
+  avatarStillUrl?: string;
+  decorationId?: string | null;
+};
 
 function timeLabel(ts?: Timestamp | null): string {
   const d = ts?.toDate?.();
@@ -121,7 +128,9 @@ export default function InboxScreen() {
             <Avatar
               name={name}
               uploadUrl={peer?.avatarUrl}
+              gifUrl={peer?.avatarGifUrl}
               stillUrl={peer?.avatarStillUrl}
+              decorationId={peer?.decorationId ?? null}
               imageStyle={styles.avatarImg}
               fallbackStyle={styles.avatarFallback}
               initialStyle={styles.avatarInitial}
@@ -213,11 +222,12 @@ const makeStyles = (Colors: ThemePalette) =>
       borderBottomColor: Colors.border,
       paddingBottom: Spacing.md,
     },
+    // No overflow:'hidden' — a decoration frame extends past the circle; the
+    // photo is round on its own (avatarImg's radius).
     avatar: {
       width: AV,
       height: AV,
       borderRadius: AV / 2,
-      overflow: 'hidden',
       backgroundColor: Colors.surfaceRaised,
     },
     globalIcon: { alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primary },

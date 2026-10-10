@@ -4,14 +4,16 @@ import type { Catalog, CatalogItem } from './catalogCore';
 
 export {
   PACKS,
+  BANNER_GROUPS,
   resolveDecoration,
   packItems,
   type PackKey,
+  type BannerGroupKey,
   type CatalogItem,
   type Catalog,
 } from './catalogCore';
 
-async function fetchCollection(name: 'decorations' | 'stickers'): Promise<CatalogItem[]> {
+async function fetchCollection(name: 'decorations' | 'stickers' | 'banners'): Promise<CatalogItem[]> {
   const snap = await getDocs(collection(db, name));
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CatalogItem, 'id'>) }));
 }
@@ -23,9 +25,15 @@ let resolved: Catalog | null = null;
 
 export function loadCatalog(): Promise<Catalog> {
   if (!cached) {
-    cached = Promise.all([fetchCollection('decorations'), fetchCollection('stickers')])
-      .then(([decorations, stickers]) => {
-        resolved = { decorations: new Map(decorations.map((d) => [d.id, d])), stickers };
+    cached = Promise.all([
+      fetchCollection('decorations'),
+      fetchCollection('stickers'),
+      // Banners are newer: a denied/missing collection (rules not yet deployed,
+      // older backend) must not take decorations down with it.
+      fetchCollection('banners').catch(() => [] as CatalogItem[]),
+    ])
+      .then(([decorations, stickers, banners]) => {
+        resolved = { decorations: new Map(decorations.map((d) => [d.id, d])), stickers, banners };
         return resolved;
       })
       .catch((e) => {

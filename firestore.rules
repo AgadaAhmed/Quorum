@@ -306,13 +306,18 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Decoration & sticker catalog. Written only by the Admin SDK publishing
-    // script (scripts/decorations/upload.mjs); every signed-in user may read.
+    // Decoration, sticker & banner catalog. Written only by the Admin SDK
+    // publishing script (scripts/decorations/upload.mjs); every signed-in user may read.
     match /decorations/{id} {
       allow read: if isAuth();
       allow write: if false;
     }
     match /stickers/{id} {
+      allow read: if isAuth();
+      allow write: if false;
+    }
+    // Profile banner catalog — same deal as decorations.
+    match /banners/{id} {
       allow read: if isAuth();
       allow write: if false;
     }

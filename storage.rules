@@ -37,6 +37,10 @@ service firebase.storage {
       allow read: if isAuth();
       allow write: if false;
     }
+    match /banners/{file} {
+      allow read: if isAuth();
+      allow write: if false;
+    }
 
     // Plan covers — an optional custom title card uploaded at create time. The
     // upload happens BEFORE the plan doc exists (keyed by the new plan id), so it

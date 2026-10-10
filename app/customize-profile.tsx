@@ -9,6 +9,7 @@ import ScreenWrapper from '../components/ScreenWrapper';
 import { useToast } from '../components/Toast';
 import ProfilePreviewCard, { ProfileDraft } from '../components/ProfilePreviewCard';
 import DecorationPicker from '../components/profile/DecorationPicker';
+import BannerPicker from '../components/profile/BannerPicker';
 import GifPicker from '../components/GifPicker';
 import ColorSwatchRow from '../components/ColorSwatchRow';
 import OrbitLoader from '../components/motion/OrbitLoader';
@@ -33,6 +34,7 @@ export default function CustomizeProfileScreen() {
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [showDecorations, setShowDecorations] = useState(false);
+  const [showBanners, setShowBanners] = useState(false);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
@@ -136,13 +138,15 @@ export default function CustomizeProfileScreen() {
         </Section>
 
         <Section title="Banner" styles={styles}>
-          <Row icon="images-outline" label={hasBanner ? 'Change banner' : 'Choose a banner'} onPress={() => setGifTarget('banner')}
+          <Row icon="sparkles-outline" label="Quorum banners" onPress={() => setShowBanners(true)}
+            styles={styles} color={Colors.text} testID="pick-banner-catalog" />
+          <Row icon="images-outline" label="Search GIFs" onPress={() => setGifTarget('banner')}
             styles={styles} color={Colors.text} testID="pick-banner-gif" />
           {hasBanner ? (
             <Row icon="trash-outline" label="Remove banner" onPress={() => setDraft((p) => ({ ...p, bannerGifUrl: '', bannerStillUrl: '' }))}
               styles={styles} color={Colors.textMuted} />
           ) : null}
-          <Text style={styles.hint}>Your banner GIF fills the whole profile.</Text>
+          <Text style={styles.hint}>Your banner fills the whole profile.</Text>
         </Section>
 
         <Section title="Decoration" styles={styles}>
@@ -177,6 +181,20 @@ export default function CustomizeProfileScreen() {
           setShowDecorations(false);
         }}
         onClose={() => setShowDecorations(false)}
+      />
+      <BannerPicker
+        visible={showBanners}
+        current={draft.bannerGifUrl ? { gifUrl: draft.bannerGifUrl, stillUrl: draft.bannerStillUrl ?? '' } : null}
+        draft={draft}
+        onPick={(choice) => {
+          setDraft((p) => ({ ...p, bannerGifUrl: choice?.gifUrl ?? '', bannerStillUrl: choice?.stillUrl ?? '' }));
+          setShowBanners(false);
+        }}
+        onSearchGifs={() => {
+          setShowBanners(false);
+          setGifTarget('banner');
+        }}
+        onClose={() => setShowBanners(false)}
       />
     </ScreenWrapper>
   );

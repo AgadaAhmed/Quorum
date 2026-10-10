@@ -27,6 +27,7 @@ import PlanBanner from '../../components/PlanBanner';
 import Avatar from '../../components/Avatar';
 import GifPicker from '../../components/GifPicker';
 import ProfileBanner from '../../components/ProfileBanner';
+import BannerPicker, { type BannerChoice } from '../../components/profile/BannerPicker';
 import { useSubscription } from '../../hooks/useSubscription';
 import { GifResult } from '../../lib/gifProvider';
 import { bioMaxFor, resolveColor, TAGLINE_MAX } from '../../lib/profileCustomization';
@@ -193,6 +194,7 @@ export default function ProfileScreen() {
   const { showToast } = useToast();
   const { isPro } = useSubscription();
   const [gifTarget, setGifTarget] = useState<null | 'avatar' | 'banner'>(null);
+  const [showBanners, setShowBanners] = useState(false);
   const avatarScale = useRef(new Animated.Value(0)).current;
   const [uid, setUid] = useState(auth.currentUser?.uid || '');
 
@@ -390,8 +392,26 @@ export default function ProfileScreen() {
   }, [uploadingAvatar, handleAvatarPick]);
 
   const onEditBanner = useCallback(() => {
-    setGifTarget('banner');
+    setShowBanners(true);
   }, []);
+
+  // Catalog banner picked from the hero's banner button: saves straight away,
+  // like a GIF banner does.
+  const onBannerPicked = useCallback(
+    async (choice: BannerChoice) => {
+      setShowBanners(false);
+      if (!uid) return;
+      const fields = { bannerGifUrl: choice?.gifUrl ?? '', bannerStillUrl: choice?.stillUrl ?? '' };
+      try {
+        await updateDoc(doc(db, 'users', uid), fields);
+        setProfile((p) => (p ? { ...p, ...fields } : p));
+        showToast(choice ? 'Banner updated!' : 'Banner removed');
+      } catch {
+        showToast('Failed to update', 'error');
+      }
+    },
+    [uid, showToast]
+  );
 
   const onGifSelected = useCallback(
     async (result: GifResult) => {
@@ -905,6 +925,26 @@ export default function ProfileScreen() {
         visible={gifTarget !== null}
         onSelect={onGifSelected}
         onClose={() => setGifTarget(null)}
+      />
+      <BannerPicker
+        visible={showBanners}
+        current={profile?.bannerGifUrl ? { gifUrl: profile.bannerGifUrl, stillUrl: profile.bannerStillUrl ?? '' } : null}
+        draft={{
+          displayName: profile?.displayName,
+          avatarUrl: profile?.avatarUrl,
+          avatarGifUrl: profile?.avatarGifUrl,
+          avatarStillUrl: profile?.avatarStillUrl,
+          decorationId: profile?.decorationId ?? null,
+          tagline: profile?.tagline,
+          bio: profile?.bio,
+          nameColor: profile?.nameColor,
+        }}
+        onPick={onBannerPicked}
+        onSearchGifs={() => {
+          setShowBanners(false);
+          setGifTarget('banner');
+        }}
+        onClose={() => setShowBanners(false)}
       />
     </ScreenWrapper>
   );

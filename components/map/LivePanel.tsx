@@ -60,7 +60,8 @@ export default function LivePanel({ friends, users, myFriendIds, onFriend }: Pro
               return (
                 <TouchableOpacity key={f.uid} style={styles.chip} onPress={() => onFriend(f)} accessibilityRole="button"
                   accessibilityLabel={`Show ${u?.displayName || 'friend'} on the map`}>
-                  <Avatar name={u?.displayName} uploadUrl={u?.avatarUrl} stillUrl={u?.avatarStillUrl}
+                  <Avatar name={u?.displayName} uploadUrl={u?.avatarUrl} gifUrl={u?.avatarGifUrl}
+                    stillUrl={u?.avatarStillUrl} decorationId={u?.decorationId ?? null}
                     imageStyle={styles.chipAvatar} fallbackStyle={styles.chipAvatarFallback} initialStyle={styles.chipInitial} />
                   <View>
                     <Text style={styles.chipName} numberOfLines={1}>{u?.displayName?.split(' ')[0] || 'Friend'}</Text>

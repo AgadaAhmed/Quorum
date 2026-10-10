@@ -27,6 +27,7 @@ const wanted = new Set(process.argv.slice(2));
 const all = [
   ...manifest.decorations.map((d) => ({ ...d, kind: 'decorations' })),
   ...manifest.stickers.map((s) => ({ ...s, kind: 'stickers' })),
+  ...(manifest.banners ?? []).map((b) => ({ ...b, kind: 'banners' })),
 ];
 
 async function put(localPath, remotePath) {
@@ -46,8 +47,11 @@ for (const it of all) {
     if (wanted.size) console.log(`skip ${it.id} (not processed)`);
     continue;
   }
-  const url = await put(anim, `${it.kind}/${it.id}.webp`);
-  const stillUrl = await put(still, `${it.kind}/${it.id}-still.webp`);
+  // Files are cached for a year by URL, so re-rendered art (manifest `rev`)
+  // goes to a new path — otherwise phones keep showing the old version.
+  const base = `${it.kind}/${it.id}${it.rev ? `-v${it.rev}` : ''}`;
+  const url = await put(anim, `${base}.webp`);
+  const stillUrl = await put(still, `${base}-still.webp`);
   await db.collection(it.kind).doc(it.id).set(
     { name: it.name, pack: it.pack, order: it.order, active: true, url, stillUrl },
     { merge: true },

@@ -313,6 +313,13 @@ async function check(name, promise) {
     assertFails(setDoc(doc(bob, 'decorations/evil'), { name: 'x' })));
   await check('client CANNOT write stickers',
     assertFails(setDoc(doc(bob, 'stickers/evil'), { name: 'x' })));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'banners/banner-neon-rain'), { name: 'Neon Rain', pack: 'scenic', active: true });
+  });
+  await check('signed-in user CAN read banners',
+    assertSucceeds(getDoc(doc(bob, 'banners/banner-neon-rain'))));
+  await check('client CANNOT write banners',
+    assertFails(setDoc(doc(bob, 'banners/evil'), { name: 'x' })));
   await check('owner CAN set own decorationId',
     assertSucceeds(updateDoc(doc(alice, 'users/alice'), { decorationId: 'toy-kitty-ears' })));
   await check("user CANNOT set someone else's decorationId",

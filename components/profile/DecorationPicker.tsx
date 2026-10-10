@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import Avatar from '../Avatar';
@@ -63,7 +63,12 @@ export default function DecorationPicker({
           </View>
         </View>
 
-        <View style={styles.tabs}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.tabsScroll}
+          contentContainerStyle={styles.tabs}
+        >
           {PACKS.map((p) => (
             <Pressable
               key={p.key}
@@ -75,7 +80,7 @@ export default function DecorationPicker({
               <Text style={[styles.tabText, pack === p.key && styles.tabTextActive]}>{p.label}</Text>
             </Pressable>
           ))}
-        </View>
+        </ScrollView>
 
         {status === 'loading' ? (
           <View style={styles.center}><OrbitLoader size="large" /></View>
@@ -144,7 +149,8 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
   },
   previewInitial: { fontSize: FontSize.xxl, fontWeight: FontWeight.black, color: Colors.text },
-  tabs: { flexDirection: 'row', gap: Spacing.xs, paddingHorizontal: Spacing.lg, marginBottom: Spacing.sm },
+  tabsScroll: { flexGrow: 0, marginBottom: Spacing.sm },
+  tabs: { flexDirection: 'row', gap: Spacing.xs, paddingHorizontal: Spacing.lg },
   tab: {
     paddingHorizontal: Spacing.sm + 2, paddingVertical: 6, borderRadius: Radius.full,
     borderWidth: 2, borderColor: Colors.border,

@@ -7,6 +7,7 @@ export type MiniUser = {
   displayName?: string;
   username?: string;
   avatarUrl?: string;
+  avatarGifUrl?: string;
   avatarStillUrl?: string;
   decorationId?: string | null;
 };
@@ -26,6 +27,7 @@ function fetchUser(id: string): Promise<MiniUser | null> {
         displayName: d.displayName,
         username: d.username,
         avatarUrl: d.avatarUrl,
+        avatarGifUrl: d.avatarGifUrl,
         avatarStillUrl: d.avatarStillUrl,
         decorationId: d.decorationId ?? null,
       } as MiniUser;

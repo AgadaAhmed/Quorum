@@ -11,7 +11,8 @@ type AvatarProps = {
   gifUrl?: string;
   stillUrl?: string;
   decorationId?: DecorationId | null;
-  /** True only on the full profile screens, where animated pfps play. */
+  /** Animated pfps and decorations play everywhere (chats, lists, cards) by
+   *  default; pass false for a still where motion would distract. */
   animated?: boolean;
   imageStyle?: StyleProp<ImageStyle>;
   fallbackStyle?: StyleProp<ViewStyle>;
@@ -25,7 +26,7 @@ export default function Avatar({
   gifUrl,
   stillUrl,
   decorationId,
-  animated = false,
+  animated = true,
   imageStyle,
   fallbackStyle,
   initialStyle,

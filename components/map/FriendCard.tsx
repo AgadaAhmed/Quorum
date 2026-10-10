@@ -42,7 +42,9 @@ export default function FriendCard({ f, user, me, meAccuracy, onClose, onMessage
         <Avatar
           name={user?.displayName}
           uploadUrl={user?.avatarUrl}
+          gifUrl={user?.avatarGifUrl}
           stillUrl={user?.avatarStillUrl}
+          decorationId={user?.decorationId ?? null}
           imageStyle={styles.avatar}
           fallbackStyle={styles.avatarFallback}
           initialStyle={styles.avatarInitial}

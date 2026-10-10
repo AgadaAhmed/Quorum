@@ -40,6 +40,7 @@ export function useCatalog() {
     status: state.status,
     decorations: state.catalog?.decorations ?? EMPTY_MAP,
     stickers: state.catalog?.stickers ?? [],
+    banners: state.catalog?.banners ?? [],
     retry,
   };
 }

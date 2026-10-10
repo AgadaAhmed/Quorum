@@ -20,7 +20,8 @@ export type AvatarSource =
 
 /**
  * Decide which source an avatar renders.
- * Precedence: animated gif (profile screens only) -> still frame -> uploaded avatar -> initials.
+ * Precedence: animated gif (unless the caller asked for a still) -> still frame
+ * -> uploaded avatar -> initials.
  */
 export function resolveAvatarSource(opts: {
   animated?: boolean;
