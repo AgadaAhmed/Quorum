@@ -280,6 +280,143 @@
         "zoom": 1.207
       },
       "despill": true
+    },
+    {
+      "id": "toy-rainbow-clouds",
+      "name": "Rainbow Clouds",
+      "pack": "toy",
+      "order": 6,
+      "bg": "green",
+      "fit": {
+        "cx": 0.499,
+        "cy": 0.5,
+        "zoom": 1.35
+      }
+    },
+    {
+      "id": "toy-frog-friend",
+      "name": "Frog Friend",
+      "pack": "toy",
+      "order": 7,
+      "bg": "green",
+      "fit": {
+        "cx": 0.499,
+        "cy": 0.5,
+        "zoom": 1.181
+      },
+      "stabilize": true
+    },
+    {
+      "id": "anime-angel-wings",
+      "name": "Angel Wings",
+      "pack": "anime",
+      "order": 6,
+      "bg": "green",
+      "fit": {
+        "cx": 0.499,
+        "cy": 0.499,
+        "zoom": 1.203
+      }
+    },
+    {
+      "id": "anime-moon-stars",
+      "name": "Moon & Stars",
+      "pack": "anime",
+      "order": 7,
+      "bg": "black",
+      "fit": {
+        "cx": 0.504,
+        "cy": 0.492,
+        "zoom": 0.991
+      },
+      "fps": 10
+    },
+    {
+      "id": "pixel-cat",
+      "name": "Pixel Cat",
+      "pack": "pixel",
+      "order": 6,
+      "bg": "green",
+      "fit": {
+        "cx": 0.499,
+        "cy": 0.509,
+        "zoom": 1.06
+      }
+    },
+    {
+      "id": "pixel-stars",
+      "name": "Star Ring",
+      "pack": "pixel",
+      "order": 7,
+      "bg": "green",
+      "fit": {
+        "cx": 0.498,
+        "cy": 0.499,
+        "zoom": 1.042
+      }
+    },
+    {
+      "id": "mixed-neon-ring",
+      "name": "Neon Ring",
+      "pack": "mixed",
+      "order": 6,
+      "bg": "black",
+      "fit": {
+        "cx": 0.499,
+        "cy": 0.507,
+        "zoom": 1.158
+      },
+      "fps": 10
+    },
+    {
+      "id": "mixed-ocean-wave",
+      "name": "Ocean Wave",
+      "pack": "mixed",
+      "order": 7,
+      "bg": "green",
+      "fit": {
+        "cx": 0.498,
+        "cy": 0.502,
+        "zoom": 1.203
+      }
+    },
+    {
+      "id": "party-confetti",
+      "name": "Confetti",
+      "pack": "party",
+      "order": 2,
+      "bg": "green",
+      "fit": {
+        "cx": 0.499,
+        "cy": 0.499,
+        "zoom": 1.312
+      },
+      "fps": 10
+    },
+    {
+      "id": "party-balloons",
+      "name": "Balloons",
+      "pack": "party",
+      "order": 3,
+      "bg": "green",
+      "fit": {
+        "cx": 0.499,
+        "cy": 0.499,
+        "zoom": 1.002
+      },
+      "despill": true
+    },
+    {
+      "id": "party-im-in",
+      "name": "I'm In",
+      "pack": "party",
+      "order": 4,
+      "bg": "black",
+      "fit": {
+        "cx": 0.499,
+        "cy": 0.498,
+        "zoom": 1.009
+      }
     }
   ],
   "stickers": [
@@ -678,6 +815,60 @@
       "id": "banner-neon-rain",
       "name": "Neon Rain",
       "pack": "scenic",
+      "order": 1
+    },
+    {
+      "id": "banner-aurora",
+      "name": "Aurora",
+      "pack": "scenic",
+      "order": 2
+    },
+    {
+      "id": "banner-ocean-golden",
+      "name": "Golden Hour",
+      "pack": "scenic",
+      "order": 3
+    },
+    {
+      "id": "banner-lava",
+      "name": "Lava",
+      "pack": "scenic",
+      "order": 4
+    },
+    {
+      "id": "banner-forest-fireflies",
+      "name": "Fireflies",
+      "pack": "scenic",
+      "order": 5
+    },
+    {
+      "id": "banner-toy-candyland",
+      "name": "Candyland",
+      "pack": "toy",
+      "order": 1
+    },
+    {
+      "id": "banner-anime-sky",
+      "name": "Anime Sky",
+      "pack": "anime",
+      "order": 1
+    },
+    {
+      "id": "banner-pixel-city",
+      "name": "Pixel City",
+      "pack": "pixel",
+      "order": 1
+    },
+    {
+      "id": "banner-mixed-galaxy",
+      "name": "Galaxy",
+      "pack": "mixed",
+      "order": 1
+    },
+    {
+      "id": "banner-party-lights",
+      "name": "Party Lights",
+      "pack": "party",
       "order": 1
     }
   ]

@@ -23,10 +23,11 @@ const db = getFirestore();
 const bucket = getStorage().bucket();
 
 const manifest = JSON.parse(readFileSync(join(here, 'manifest.json'), 'utf8'));
-const wanted = new Set(process.argv.slice(2));
+const wanted = new Set(process.argv.slice(2).filter((a) => !a.startsWith('--')));
 const all = [
   ...manifest.decorations.map((d) => ({ ...d, kind: 'decorations' })),
-  ...manifest.stickers.map((s) => ({ ...s, kind: 'stickers' })),
+  // Stickers are retired (user decision 2026-10-10); only with --stickers.
+  ...(process.argv.includes('--stickers') ? manifest.stickers.map((s) => ({ ...s, kind: 'stickers' })) : []),
   ...(manifest.banners ?? []).map((b) => ({ ...b, kind: 'banners' })),
 ];
 

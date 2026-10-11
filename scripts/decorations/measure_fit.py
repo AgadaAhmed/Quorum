@@ -45,8 +45,11 @@ def measure(path):
                 seen.add((nx, ny))
                 q.append((nx, ny))
     n = len(seen)
-    if n > 0.6 * w * h:
-        raise SystemExit(f'{path}: the hole leaks into the outer background — the ring is not closed')
+    # An open ring (separate stars, beads…) lets the hole leak to the outside.
+    # Then measure straight from the centre: rays stop at the first art pixel,
+    # and the ones that escape through a gap are dropped.
+    open_ring = n > 0.6 * w * h
+    inside = (lambda x, y: is_bg(px[x, y])) if open_ring else (lambda x, y: (x, y) in seen)
 
     def rays(cx, cy):
         """Edge point of the hole along 360 rays from (cx, cy)."""
@@ -57,10 +60,16 @@ def measure(path):
             while True:
                 x = int(round(cx + r * math.cos(a)))
                 y = int(round(cy + r * math.sin(a)))
-                if not (0 <= x < w and 0 <= y < h) or (x, y) not in seen:
+                if not (0 <= x < w and 0 <= y < h):
+                    r = -1  # escaped through a gap
+                    break
+                if not inside(x, y):
                     break
                 r += 0.5
-            pts.append((cx + r * math.cos(a), cy + r * math.sin(a), r))
+            if r >= 0:
+                pts.append((cx + r * math.cos(a), cy + r * math.sin(a), r))
+        if len(pts) < 24:
+            raise SystemExit(f'{path}: too few rays hit the ring — nothing frames the centre')
         return pts
 
     def fit_circle(pts):
@@ -93,7 +102,7 @@ def measure(path):
     # The ring's inner edge is the hole's boundary — except where something
     # (a disco ball, a tail) pokes in and cuts rays short. Keep only the longer
     # half of the rays (the ring itself) and fit a circle to those, twice.
-    cx, cy = xs / n, ys / n
+    cx, cy = (w / 2, h / 2) if open_ring else (xs / n, ys / n)
     for _ in range(2):
         pts = rays(cx, cy)
         cut = sorted(p[2] for p in pts)[len(pts) // 2]

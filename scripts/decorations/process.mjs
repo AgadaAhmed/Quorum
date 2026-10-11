@@ -13,15 +13,16 @@ const here = dirname(fileURLToPath(import.meta.url));
 const manifest = JSON.parse(readFileSync(join(here, 'manifest.json'), 'utf8'));
 const items = [
   ...manifest.decorations.map((d) => ({ ...d, kind: 'decorations', size: 384 })),
-  ...manifest.stickers.map((s) => ({ ...s, kind: 'stickers', size: 320 })),
+  // Stickers are retired (user decision 2026-10-10); only with --stickers.
+  ...(process.argv.includes('--stickers') ? manifest.stickers.map((s) => ({ ...s, kind: 'stickers', size: 320 })) : []),
 ];
 const banners = manifest.banners ?? [];
-const wanted = new Set(process.argv.slice(2));
+const wanted = new Set(process.argv.slice(2).filter((a) => !a.startsWith('--')));
 
 const FPS = 15;
 const MOTION_FPS = 12; // local motions are gentle; fewer frames keeps detailed art near budget
 const LOOP_S = 3;
-const MAX_KB = 600;
+const MAX_KB = 900; // detailed AI loops (confetti, neon) need more than the old local motions
 
 // Green: chroma key (no despill — it shifted gold to orange and mint to grey). Black: key the black (emissive art glows on black).
 // Models rarely hit pure #00FF00 (seen: #5ED466), so key on the colour actually
@@ -111,13 +112,15 @@ for (const it of items) {
     "lutrgb=a='if(lt(val,8),0,val)'",
     ...frame(it),
   ];
-  const tail = [`fps=${hasClip ? FPS : MOTION_FPS}`, 'format=yuva420p'];
+  // Per-item `fps` (manifest) for art that's heavy at full rate: soft glows and
+  // lots of moving particles compress badly.
+  const tail = [`fps=${it.fps ?? (hasClip ? FPS : MOTION_FPS)}`, 'format=yuva420p'];
   const animVf = [...base, ...(hasClip ? [] : motion(mv, it.size)), ...tail].join(',');
   // Detailed art that moves every pixel (sway/pulse) can't reuse frames, so step the
   // quality down until it fits the budget.
   let kb = 0;
   let q = 0;
-  for (q of [65, 50]) {
+  for (q of [65, 50, 40]) {
     execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...input, '-t', String(LOOP_S), '-vf', animVf,
       '-c:v', 'libwebp_anim', '-lossless', '0', '-q:v', String(q), '-compression_level', '4',
       '-loop', '0', '-an', anim]);
@@ -127,6 +130,12 @@ for (const it of items) {
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', src, '-vf', [...base, 'format=yuva420p'].join(','),
     '-frames:v', '1', '-c:v', 'libwebp', '-q:v', '80', still]);
   if (statSync(still).size === 0) throw new Error(`${it.id}: empty still`);
+  // Manifest `stabilize`: the AI clip zoomed/drifted mid-loop — lock every
+  // frame's ring back onto frame 0's (stabilize.py), then re-check the size.
+  if (it.stabilize && hasClip) {
+    execFileSync('python', [join(here, 'stabilize.py'), anim], { stdio: 'inherit' });
+    kb = Math.round(statSync(anim).size / 1024);
+  }
   const how = hasClip ? 'clip' : `png+${mv}`;
   console.log(`${it.kind}/${it.id} (${how}): ${kb} KB q${q}${kb > MAX_KB ? `  (over ${MAX_KB} KB)` : ''}`);
 }
