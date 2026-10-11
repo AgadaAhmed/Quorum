@@ -84,7 +84,7 @@ describe('fonts', () => {
     expect(body.textShadowColor).toBeUndefined();
     expect(body.transform).toBeUndefined();
     // A heading that already animates its own transform keeps it.
-    const animated = designStyle({ fontWeight: '900', transform: [{ scale: 1 }] }, d, true);
+    const animated = designStyle({ fontSize: 24, fontWeight: '900', transform: [{ scale: 1 }] }, d, true);
     expect(animated.transform).toEqual([{ scale: 1 }]);
   });
 
@@ -104,6 +104,41 @@ describe('fonts', () => {
   });
 });
 
+describe('heading treatments', () => {
+  const INK = '#0b1530';
+
+  it('recolours plain headings only — never text on a fill', () => {
+    const heading = designStyle({ fontSize: 24, fontWeight: '900', color: INK }, DESIGNS.y2kChrome, true, INK);
+    expect(heading.color).toBe('#1650e6');
+    const onButton = designStyle({ fontSize: 16, fontWeight: '900', color: '#ffffff' }, DESIGNS.y2kChrome, true, INK);
+    expect(onButton.color).toBe('#ffffff');
+    const body = designStyle({ fontSize: 16, color: INK }, DESIGNS.y2kChrome, true, INK);
+    expect(body.color).toBe(INK);
+  });
+
+  it('glows instead of a hard print shadow when both are set', () => {
+    const h = designStyle({ fontSize: 24, fontWeight: '900', color: INK }, DESIGNS.y2kChrome, true, INK);
+    expect(h).toMatchObject({ textShadowColor: 'rgba(79,125,255,0.6)', textShadowRadius: 10, textShadowOffset: { width: 0, height: 0 } });
+  });
+
+  it('keeps small heavy labels plain — font only, no effects', () => {
+    const label = designStyle({ fontSize: 10, fontWeight: '800', color: '#22252b' }, DESIGNS.notebook, true, '#22252b');
+    expect(label.fontFamily).toBe('PermanentMarker_400Regular');
+    expect(label.backgroundColor).toBeUndefined();
+    expect(label.transform).toBeUndefined();
+    const comic = designStyle({ fontSize: 12, fontWeight: '900' }, DESIGNS.comicPop, true);
+    expect(comic.textShadowColor).toBeUndefined();
+  });
+
+  it('runs a highlighter behind notebook headings', () => {
+    const h = designStyle({ fontSize: 24, fontWeight: '900', color: '#22252b' }, DESIGNS.notebook, true, '#22252b');
+    expect(h).toMatchObject({ backgroundColor: '#ffe873', paddingHorizontal: 4, alignSelf: 'flex-start' });
+    // A heading that already sits on its own fill keeps it.
+    const filled = designStyle({ fontSize: 24, fontWeight: '900', color: '#22252b', backgroundColor: '#000' }, DESIGNS.notebook, true, '#22252b');
+    expect(filled.backgroundColor).toBe('#000');
+  });
+});
+
 describe('shadows', () => {
   it('puts the theme shadow under filled, bordered, square blocks', () => {
     const out = designStyle({ borderRadius: 0, borderWidth: 2, backgroundColor: '#fff' }, DESIGNS.comicPop, true);
@@ -112,7 +147,7 @@ describe('shadows', () => {
 
   it('replaces an existing hard ink shadow', () => {
     const out = designStyle({ boxShadow: '4px 4px 0px 0px #000' }, DESIGNS.pinkDream, true);
-    expect(out.boxShadow).toBe('0px 6px 16px 0px rgba(209,18,122,0.22)');
+    expect(out.boxShadow).toBe('0px 8px 20px 0px rgba(209,18,122,0.28)');
   });
 
   it('leaves unfilled or borderless boxes flat', () => {

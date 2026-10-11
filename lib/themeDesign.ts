@@ -28,8 +28,15 @@ export type ThemeFonts = {
   uppercaseDisplay?: boolean;
   /** Hard offset shadow behind headings (comic print look). */
   displayShadow?: { x: number; y: number; color: string };
+  /** Soft glow around headings (neon / chrome / sparkle). Wins over displayShadow. */
+  displayGlow?: { color: string; radius: number };
   /** Tilt headings by this many degrees (comic captions). */
   displayTilt?: number;
+  /** Recolour headings that were in the normal text colour (never text on a
+   *  button or badge, which uses another colour). */
+  displayColor?: string;
+  /** Highlighter-pen block behind headings in the normal text colour. */
+  displayHighlight?: string;
 };
 
 export type ThemeShadow =
@@ -54,6 +61,8 @@ export type ThemeDesign = {
   pattern?: { key: PatternKey; opacity: number };
   /** Gradient wash under the pattern. */
   backdrop?: readonly [string, string, ...string[]];
+  /** A vertical margin rule down the left of every screen (exercise book). */
+  marginLine?: string;
 };
 
 export const DEFAULT_DESIGN: ThemeDesign = { radius: 0, borderScale: 1 };
@@ -61,31 +70,43 @@ export const DEFAULT_DESIGN: ThemeDesign = { radius: 0, borderScale: 1 };
 // ── The six design themes ────────────────────────────────────────────────────
 // Font families are the names registered in THEME_FONT_ASSETS below.
 
+// 8-Bit: an arcade cabinet at midnight. Coin-yellow PRESS START headings with
+// a magenta pixel drop, terminal-style body text, chunky square borders with
+// hard magenta shadows, CRT scanlines and twinkling pixel stars.
 const arcade: ThemeDesign = {
   radius: 0,
-  borderScale: 1.5,
+  borderScale: 2,
   fonts: {
-    body: { family: 'VT323_400Regular', scale: 1.3 },
-    bold: { family: 'VT323_400Regular', scale: 1.3, tracking: 0.5 },
-    display: { family: 'PressStart2P_400Regular', scale: 0.62 },
+    body: { family: 'VT323_400Regular', scale: 1.35 },
+    bold: { family: 'VT323_400Regular', scale: 1.35, tracking: 0.5 },
+    display: { family: 'PressStart2P_400Regular', scale: 0.62, tracking: 0.5 },
     uppercaseDisplay: true,
+    displayColor: '#ffd23f',
+    displayShadow: { x: 3, y: 3, color: '#ff4f9a' },
   },
-  shadow: { kind: 'hard', x: 3, y: 3, color: '#ff4f9a' },
-  pattern: { key: 'pixels', opacity: 0.55 },
+  shadow: { kind: 'hard', x: 4, y: 4, color: '#ff4f9a' },
+  pattern: { key: 'pixels', opacity: 0.9 },
+  backdrop: ['#0d0b26', '#160f3a', '#241046'],
 };
 
+// Pink Dream: bubblegum everything. Hot-pink rounded headings with a soft white
+// sparkle glow, bubbly corners, big soft pink shadows, a pink-to-lilac wash
+// with hearts and sparkles.
 const pinkDream: ThemeDesign = {
-  radius: 18,
-  borderScale: 1,
+  radius: 22,
+  borderScale: 1.5,
   fonts: {
     body: { family: 'Fredoka_400Regular' },
     medium: { family: 'Fredoka_500Medium' },
     semibold: { family: 'Fredoka_600SemiBold' },
     bold: { family: 'Fredoka_700Bold' },
-    display: { family: 'Fredoka_700Bold', scale: 1.05 },
+    display: { family: 'Fredoka_700Bold', scale: 1.1, tracking: 0.3 },
+    displayColor: '#c4106f',
+    displayGlow: { color: 'rgba(255,255,255,0.95)', radius: 8 },
   },
-  shadow: { kind: 'soft', y: 6, blur: 16, color: 'rgba(209,18,122,0.22)' },
-  pattern: { key: 'hearts', opacity: 0.7 },
+  shadow: { kind: 'soft', y: 8, blur: 20, color: 'rgba(209,18,122,0.28)' },
+  pattern: { key: 'hearts', opacity: 0.9 },
+  backdrop: ['#ffe8f3', '#ffd3ea', '#f6dcff'],
 };
 
 // Comic book: pow-yellow page with red Ben-Day dots, white panels in thick ink
@@ -106,47 +127,64 @@ const comicPop: ThemeDesign = {
   pattern: { key: 'benday', opacity: 1 },
 };
 
+// Y2K Chrome: a 2001 music-player skin. Electric-blue ORBITRON headings with a
+// neon glow, iridescent pearl wash with sparkles, bubble corners, chrome
+// borders and glossy blue glows under every panel.
 const y2kChrome: ThemeDesign = {
-  radius: 22,
-  borderScale: 1,
+  radius: 24,
+  borderScale: 1.5,
   fonts: {
     body: { family: 'Exo2_400Regular' },
     medium: { family: 'Exo2_500Medium' },
     semibold: { family: 'Exo2_600SemiBold' },
     bold: { family: 'Exo2_700Bold' },
-    display: { family: 'Orbitron_900Black', scale: 0.9, tracking: 0.5 },
+    display: { family: 'Orbitron_900Black', scale: 0.9, tracking: 1 },
     uppercaseDisplay: true,
+    displayColor: '#1650e6',
+    displayGlow: { color: 'rgba(79,125,255,0.6)', radius: 10 },
   },
-  shadow: { kind: 'soft', y: 4, blur: 14, color: 'rgba(22,80,230,0.26)' },
-  pattern: { key: 'sparkles', opacity: 0.75 },
-  backdrop: ['#dbe4f6', '#f1e6ff', '#dff3ff'],
+  shadow: { kind: 'soft', y: 6, blur: 18, color: 'rgba(22,80,230,0.32)' },
+  pattern: { key: 'sparkles', opacity: 0.95 },
+  backdrop: ['#d4e0fb', '#efe0ff', '#d6f4ff', '#fbeaff'],
 };
 
+// Notebook: an exercise book. Headings in marker, run through with a yellow
+// highlighter and slightly crooked; handwritten body; blue ruling with a red
+// margin; wobbly hand-drawn boxes with pencil shadows.
 const notebook: ThemeDesign = {
   radius: 10,
   wobble: true,
-  borderScale: 1,
+  borderScale: 1.5,
   fonts: {
     body: { family: 'Kalam_400Regular', scale: 1.05 },
     bold: { family: 'Kalam_700Bold', scale: 1.05 },
     display: { family: 'PermanentMarker_400Regular' },
+    displayHighlight: '#ffe873',
+    displayTilt: -1.5,
   },
   shadow: { kind: 'hard', x: 2, y: 3, color: 'rgba(34,37,43,0.85)' },
   pattern: { key: 'ruled', opacity: 1 },
+  marginLine: 'rgba(225,70,70,0.55)',
 };
 
+// Art Deco: black lacquer and gold leaf. Gold CINZEL capitals with a gold
+// glow and wide tracking, hairline gold rules with an offset gold echo (a
+// double line), bronze-to-black wash and fan pattern.
 const artDeco: ThemeDesign = {
   radius: 0,
   borderScale: 0.5,
   fonts: {
     body: { family: 'JosefinSans_400Regular', scale: 1.05 },
     semibold: { family: 'JosefinSans_600SemiBold', scale: 1.05, tracking: 0.3 },
-    bold: { family: 'JosefinSans_700Bold', scale: 1.05, tracking: 0.5 },
-    display: { family: 'Cinzel_700Bold', tracking: 2 },
+    bold: { family: 'JosefinSans_700Bold', scale: 1.05, tracking: 0.6 },
+    display: { family: 'Cinzel_700Bold', tracking: 3 },
     uppercaseDisplay: true,
+    displayColor: '#e8cb6a',
+    displayGlow: { color: 'rgba(212,175,55,0.45)', radius: 10 },
   },
-  shadow: { kind: 'hard', x: 3, y: 3, color: 'rgba(212,175,55,0.35)' },
-  pattern: { key: 'deco', opacity: 0.5 },
+  shadow: { kind: 'hard', x: 4, y: 4, color: 'rgba(212,175,55,0.45)' },
+  pattern: { key: 'deco', opacity: 0.75 },
+  backdrop: ['#0e0c09', '#171108', '#0e0c09'],
 };
 
 export const DESIGNS = { arcade, pinkDream, comicPop, y2kChrome, notebook, artDeco } as const;
@@ -218,6 +256,8 @@ const CORNER_KEYS = [
 ] as const;
 // Hand-drawn corners: a fixed, slightly uneven set (as fractions of `radius`).
 const WOBBLE = [1.3, 0.45, 1.1, 0.6] as const;
+/** Below this (original) fontSize a heavy weight is a label, not a heading. */
+const HEADING_MIN_SIZE = 17;
 
 function weightOf(w: unknown): number {
   if (w === 'bold') return 700;
@@ -251,8 +291,9 @@ function isBlock(s: Style): boolean {
 const isTextStyle = (s: Style) => 'fontSize' in s || 'fontWeight' in s || 'fontFamily' in s;
 
 /** One style object through a design. Pure: returns a new object, never mutates
- *  (StyleSheet.create freezes its entries in dev). */
-export function designStyle(s: Style, d: ThemeDesign, fontsReady: boolean): Style {
+ *  (StyleSheet.create freezes its entries in dev). `textColor` is the palette's
+ *  normal text colour — only headings in it get recoloured / highlighted. */
+export function designStyle(s: Style, d: ThemeDesign, fontsReady: boolean, textColor?: string): Style {
   const out: Style = { ...s };
 
   // Shadows first — they key off the ORIGINAL square-ness and border.
@@ -294,14 +335,30 @@ export function designStyle(s: Style, d: ThemeDesign, fontsReady: boolean): Styl
       out.letterSpacing = (typeof s.letterSpacing === 'number' ? s.letterSpacing : 0) + role.tracking;
     }
     if (display && d.fonts.uppercaseDisplay) out.textTransform = 'uppercase';
-    if (display && d.fonts.displayShadow) {
+    // Shadows, glows, tilts, colour and highlighter are for real headings. On
+    // small heavy labels ("FOOD · ACTIVE", "50%") they turn to mush.
+    const heading = display && typeof s.fontSize === 'number' && s.fontSize >= HEADING_MIN_SIZE;
+    if (heading && d.fonts.displayGlow) {
+      out.textShadowOffset = { width: 0, height: 0 };
+      out.textShadowColor = d.fonts.displayGlow.color;
+      out.textShadowRadius = d.fonts.displayGlow.radius;
+    } else if (heading && d.fonts.displayShadow) {
       const { x, y, color } = d.fonts.displayShadow;
       out.textShadowOffset = { width: x, height: y };
       out.textShadowColor = color;
       out.textShadowRadius = 0.01; // 0 disables the shadow on Android
     }
-    if (display && d.fonts.displayTilt && s.transform === undefined) {
+    if (heading && d.fonts.displayTilt && s.transform === undefined) {
       out.transform = [{ rotate: `${d.fonts.displayTilt}deg` }];
+    }
+    // Plain headings only: text in another colour sits on a fill (button,
+    // badge, banner) where a recolour or highlight would fight it.
+    const plainHeading = heading && textColor !== undefined && s.color === textColor;
+    if (plainHeading && d.fonts.displayColor) out.color = d.fonts.displayColor;
+    if (plainHeading && d.fonts.displayHighlight && s.backgroundColor === undefined) {
+      out.backgroundColor = d.fonts.displayHighlight;
+      out.paddingHorizontal = (typeof s.paddingHorizontal === 'number' ? s.paddingHorizontal : 0) + 4;
+      out.alignSelf = s.alignSelf ?? 'flex-start';
     }
   }
   return out;
@@ -312,12 +369,12 @@ const isDefault = (d: ThemeDesign) =>
 
 /** Run a makeStyles() result through a design. Returns the input as-is for
  *  themes without one, so classic themes pay nothing. */
-export function applyDesign<T>(styles: T, d: ThemeDesign, fontsReady: boolean): T {
+export function applyDesign<T>(styles: T, d: ThemeDesign, fontsReady: boolean, textColor?: string): T {
   if (isDefault(d) || !styles || typeof styles !== 'object') return styles;
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(styles as Record<string, unknown>)) {
     out[key] = value && typeof value === 'object' && !Array.isArray(value)
-      ? designStyle(value as Style, d, fontsReady)
+      ? designStyle(value as Style, d, fontsReady, textColor)
       : value;
   }
   return out as T;

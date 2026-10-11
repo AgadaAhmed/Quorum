@@ -130,7 +130,10 @@ export function useThemeDesign(): ThemeDesign {
  */
 export function useThemedStyles<T>(make: (colors: ThemePalette) => T): T {
   const { colors, design, fontsReady } = useContext(ThemeContext);
-  return useMemo(() => applyDesign(make(colors), design, fontsReady), [colors, design, fontsReady, make]);
+  return useMemo(
+    () => applyDesign(make(colors), design, fontsReady, colors.text),
+    [colors, design, fontsReady, make]
+  );
 }
 
 /** Themes the user may select given their tier (Pro unlocks the locked ones). */

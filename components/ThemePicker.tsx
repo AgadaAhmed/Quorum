@@ -142,7 +142,7 @@ function DesignTile({ n, fontsLoaded }: { n: ThemeName; fontsLoaded: boolean }) 
           <Image
             source={PATTERNS[d.pattern.key]}
             resizeMode="repeat"
-            style={[StyleSheet.absoluteFill, { opacity: d.pattern.opacity }]}
+            style={[styles.patternFill, { opacity: d.pattern.opacity }]}
           />
         ) : null}
         <Text
@@ -208,6 +208,8 @@ const makeStyles = (Colors: ThemePalette) =>
       overflow: 'hidden',
     },
     sample: { fontSize: 13 },
+    // Explicit size, or the bundled tile keeps its own pixel size (one tile).
+    patternFill: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' },
     upper: { textTransform: 'uppercase' },
     card: { borderRadius: 0, borderWidth: StyleSheet.hairlineWidth, padding: 6, gap: 4 },
     designCard: { padding: 6, gap: 4 },
