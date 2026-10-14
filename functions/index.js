@@ -32,9 +32,10 @@ const { Expo } = require('expo-server-sdk');
 // Find a time, waitlist, nudges, "1 more yes", reminders: the decisions.
 const co = require('./coordination');
 
+const { FieldValue, Timestamp } = require('firebase-admin/firestore');
+
 admin.initializeApp();
 const db = admin.firestore();
-const { FieldValue, Timestamp } = admin.firestore;
 
 const expo = new Expo();
 
@@ -142,8 +143,8 @@ async function pushToUids(uids, { title, body, data, collapseId, urgent = false,
         const code = r.error && r.error.code;
         if (code === 'messaging/registration-token-not-registered' || code === 'messaging/invalid-registration-token') {
           const update = fcm[i].web
-            ? { webPushTokens: admin.firestore.FieldValue.arrayRemove(fcm[i].token) }
-            : { fcmToken: admin.firestore.FieldValue.delete() };
+            ? { webPushTokens: FieldValue.arrayRemove(fcm[i].token) }
+            : { fcmToken: FieldValue.delete() };
           return privateRef(fcm[i].uid).update(update).catch(() => {});
         }
         if (r.error) logger.warn('FCM send failed', fcm[i].uid, code);
@@ -306,10 +307,10 @@ function applyJoin(tx, planRef, plan, uid, allowWaitlist) {
     case 'already-waitlisted':
       return { planId, waitlisted: true, position: d.position };
     case 'join':
-      tx.update(planRef, { participants: admin.firestore.FieldValue.arrayUnion(uid) });
+      tx.update(planRef, { participants: FieldValue.arrayUnion(uid) });
       return { planId, joined: true };
     case 'waitlist':
-      tx.update(planRef, { waitlist: admin.firestore.FieldValue.arrayUnion(uid) });
+      tx.update(planRef, { waitlist: FieldValue.arrayUnion(uid) });
       return { planId, waitlisted: true, position: d.position };
     default:
       throw new HttpsError('resource-exhausted', 'This plan is full.');
