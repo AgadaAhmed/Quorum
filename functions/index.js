@@ -34,34 +34,66 @@ const db = admin.firestore();
 
 const expo = new Expo();
 
+// Browsers that turned on notifications on the website (newest last).
+const WEB_TOKEN_LIMIT = 5;
+const webTokensOf = (p) =>
+  (Array.isArray(p.webPushTokens) ? p.webPushTokens.filter((t) => typeof t === 'string' && t) : []).slice(-WEB_TOKEN_LIMIT);
+
+/** Where a tapped browser notification opens on the website. */
+function webLinkFor(payload) {
+  if (payload.planId) return `/app/event/${payload.planId}`;
+  if (payload.type === 'dm' && payload.roomId) return `/app/chat/${payload.roomId}`;
+  if (payload.type === 'friend_request' || payload.type === 'friend_accepted') return '/app/friends';
+  return '/app';
+}
+
+function webPushMessage(token, { title, body, payload, collapseId, urgent }) {
+  return {
+    token,
+    // Data only: the site's service worker (quorum-web public/firebase-messaging-sw.js) shows it.
+    data: { ...payload, title: String(title || 'Quorum'), body: String(body || ''), link: webLinkFor(payload), tag: collapseId || '' },
+    webpush: { headers: { Urgency: urgent ? 'high' : 'normal', TTL: String(urgent ? 3600 : 86400) } },
+  };
+}
+
 /**
- * Send an Expo push to a set of user UIDs. Looks up each recipient's stored
- * `pushToken`, skips anyone who has notifications disabled or no valid token,
- * de-dupes, and chunks the send. Never throws into the trigger.
+ * Send a push to a set of user UIDs: their phone (FCM token, else Expo token)
+ * and every browser they turned notifications on in (website). Skips anyone
+ * who muted notifications, or this `category` of them (users/{uid}
+ * .notificationPrefs, absent = on); de-dupes, chunks, never throws into the
+ * trigger. Website guests (signed in anonymously) have no profile doc, only
+ * their browser tokens in private/info.
  *
  * `urgent` (SOS only): high priority on the loud `sos` Android channel, and it
  * still reaches people who muted Quorum's notifications — they agreed to be
  * someone's SOS contact.
  */
-async function pushToUids(uids, { title, body, data, collapseId, urgent = false }) {
+async function pushToUids(uids, { title, body, data, collapseId, urgent = false, category = null }) {
   const unique = [...new Set(uids)].filter(Boolean);
   if (unique.length === 0) return;
   const snaps = await db.getAll(...unique.map((u) => db.collection('users').doc(u)));
   const privSnaps = await db.getAll(...unique.map((u) => privateRef(u)));
   const messages = [];
-  const fcm = []; // { uid, message } — sent straight to Firebase Cloud Messaging
+  const fcm = []; // { uid, token, web, message } — sent straight to Firebase Cloud Messaging
   const payload = Object.fromEntries(Object.entries(data || {}).map(([k, v]) => [k, String(v)]));
   for (let i = 0; i < snaps.length; i++) {
     const snap = snaps[i];
-    if (!snap.exists) continue;
-    const d = snap.data() || {};
+    const uid = unique[i];
+    const d = (snap.exists && snap.data()) || {};
     if (d.notificationsEnabled === false && !urgent) continue; // absent = enabled
+    if (category && !urgent && d.notificationPrefs && d.notificationPrefs[category] === false) continue;
     const p = (privSnaps[i].exists && privSnaps[i].data()) || {};
+    for (const token of webTokensOf(p)) {
+      fcm.push({ uid, token, web: true, message: webPushMessage(token, { title, body, payload, collapseId, urgent }) });
+    }
+    if (!snap.exists) continue;
     // Android device token first: delivered by FCM with the Admin SDK, so it
     // doesn't depend on Expo-side credentials.
     if (p.fcmToken) {
       fcm.push({
-        uid: snap.id,
+        uid,
+        token: p.fcmToken,
+        web: false,
         message: {
           token: p.fcmToken,
           notification: { title, body },
@@ -100,11 +132,15 @@ async function pushToUids(uids, { title, body, data, collapseId, urgent = false 
   if (fcm.length) {
     try {
       const res = await admin.messaging().sendEach(fcm.map((f) => f.message));
-      // Forget tokens FCM says are gone (app uninstalled / data cleared).
+      // Forget tokens FCM says are gone (app uninstalled / data cleared /
+      // browser notifications turned off).
       await Promise.all(res.responses.map((r, i) => {
         const code = r.error && r.error.code;
         if (code === 'messaging/registration-token-not-registered' || code === 'messaging/invalid-registration-token') {
-          return privateRef(fcm[i].uid).update({ fcmToken: admin.firestore.FieldValue.delete() }).catch(() => {});
+          const update = fcm[i].web
+            ? { webPushTokens: admin.firestore.FieldValue.arrayRemove(fcm[i].token) }
+            : { fcmToken: admin.firestore.FieldValue.delete() };
+          return privateRef(fcm[i].uid).update(update).catch(() => {});
         }
         if (r.error) logger.warn('FCM send failed', fcm[i].uid, code);
         return null;
