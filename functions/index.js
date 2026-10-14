@@ -24,13 +24,17 @@
 const { onRequest, onCall, HttpsError } = require('firebase-functions/v2/https');
 const { onDocumentCreated, onDocumentUpdated, onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { defineSecret } = require('firebase-functions/params');
+const { onSchedule } = require('firebase-functions/v2/scheduler');
 const logger = require('firebase-functions/logger');
 const admin = require('firebase-admin');
 const crypto = require('crypto');
 const { Expo } = require('expo-server-sdk');
+// Find a time, waitlist, nudges, "1 more yes", reminders: the decisions.
+const co = require('./coordination');
 
 admin.initializeApp();
 const db = admin.firestore();
+const { FieldValue, Timestamp } = admin.firestore;
 
 const expo = new Expo();
 
@@ -250,6 +254,10 @@ const INVITE_CODE_LENGTH = 8;
  * plans, and a non-participant cannot even read a PRIVATE plan to find it by
  * code. This callable runs with the Admin SDK: it validates the code, enforces
  * capacity, and adds the caller to participants server-side.
+ *
+ * Full plan: callers that pass `allowWaitlist` (current app + website) join
+ * the waitlist and get `{ waitlisted: true, position }`; older apps still get
+ * "This plan is full."
  */
 exports.joinPlanByCode = onCall(async (request) => {
   const uid = request.auth && request.auth.uid;
@@ -260,6 +268,7 @@ exports.joinPlanByCode = onCall(async (request) => {
   if (code.length !== INVITE_CODE_LENGTH) {
     throw new HttpsError('invalid-argument', 'Enter a valid invite code.');
   }
+  const allowWaitlist = !!(request.data && request.data.allowWaitlist);
 
   const snap = await db.collection('plans').where('inviteCode', '==', code).limit(1).get();
   if (snap.empty) {
@@ -274,25 +283,38 @@ exports.joinPlanByCode = onCall(async (request) => {
     if (!planSnap.exists) {
       throw new HttpsError('not-found', 'Invalid code — plan not found.');
     }
-    const plan = planSnap.data();
-    const participants = Array.isArray(plan.participants) ? plan.participants : [];
-
-    if (participants.includes(uid)) {
-      return { planId: planRef.id, alreadyJoined: true };
-    }
-    if (plan.maxParticipants && participants.length >= plan.maxParticipants) {
-      throw new HttpsError('resource-exhausted', 'This plan is full.');
-    }
-
-    tx.update(planRef, { participants: admin.firestore.FieldValue.arrayUnion(uid) });
-    return { planId: planRef.id };
+    return applyJoin(tx, planRef, planSnap.data(), uid, allowWaitlist);
   });
 
-  if (!result.alreadyJoined) {
+  if (result.joined) {
     logger.info(`joinPlanByCode: ${uid} joined ${result.planId}`);
   }
   return result;
 });
+
+/**
+ * One join decision inside a transaction: join, queue on the waitlist, or
+ * refuse when full (callers that can't show a waitlist). Shared by the
+ * invite-code join and joinWaitlist.
+ */
+function applyJoin(tx, planRef, plan, uid, allowWaitlist) {
+  const d = co.joinDecision(plan, uid, { allowWaitlist });
+  const planId = planRef.id;
+  switch (d.action) {
+    case 'already-in':
+      return { planId, alreadyJoined: true };
+    case 'already-waitlisted':
+      return { planId, waitlisted: true, position: d.position };
+    case 'join':
+      tx.update(planRef, { participants: admin.firestore.FieldValue.arrayUnion(uid) });
+      return { planId, joined: true };
+    case 'waitlist':
+      tx.update(planRef, { waitlist: admin.firestore.FieldValue.arrayUnion(uid) });
+      return { planId, waitlisted: true, position: d.position };
+    default:
+      throw new HttpsError('resource-exhausted', 'This plan is full.');
+  }
+}
 
 /**
  * Check whether a username is available (case-insensitive).
@@ -843,20 +865,88 @@ exports.onUserUpdate = onDocumentUpdated('users/{uid}', async (event) => {
   }
 });
 
-// plans/{planId} update → quorum reached (all participants) / someone joined (creator).
+// plans/{planId} update → quorum reached (all participants) / someone joined
+// (creator) / waitlist moves up / reminder bookkeeping / "1 more yes".
 exports.onPlanUpdate = onDocumentUpdated('plans/{planId}', async (event) => {
   const before = (event.data.before && event.data.before.data()) || {};
   const after = (event.data.after && event.data.after.data()) || {};
   const planId = event.params.planId;
+  const planRef = event.data.after.ref;
   const title = after.title || 'Your plan';
 
   if (before.status !== 'confirmed' && after.status === 'confirmed') {
+    const msg = co.confirmedMessage(after);
     await pushToUids(after.participants || [], {
-      title: 'Quorum reached!',
-      body: `"${title}" has enough votes — it's confirmed!`,
+      title: msg.title,
+      body: msg.body,
       data: { type: 'plan_confirmed', planId },
       collapseId: `plan-${planId}`,
     });
+  }
+
+  // Spots opened (someone left or was removed, or the cap went up) → move the
+  // waitlist up, first come first served. The promoted people join through
+  // `participants`, so the "someone joined" push below tells the host.
+  if ((after.waitlist || []).length > 0 && co.spotsLeft(after) > 0) {
+    try {
+      const promoted = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(planRef);
+        if (!snap.exists) return [];
+        const { promote, waitlist } = co.promotions(snap.data());
+        if (promote.length === 0) return [];
+        tx.update(planRef, { participants: FieldValue.arrayUnion(...promote), waitlist });
+        return promote;
+      });
+      if (promoted.length) {
+        logger.info(`waitlist: promoted ${promoted.join(',')} into ${planId}`);
+        await pushToUids(promoted, {
+          title: 'A spot opened up',
+          body: `You're in for "${title}"!`,
+          data: { type: 'waitlist_promoted', planId },
+          collapseId: `plan-${planId}`,
+          category: 'waitlist',
+        });
+      }
+    } catch (err) {
+      logger.error('waitlist promotion failed', planId, err && err.message ? err.message : err);
+    }
+  }
+
+  // Reminder bookkeeping: startAt mirrors the plan's time, a moved time resets
+  // the reminders, the confirm moment is recorded.
+  const sched = co.scheduleChanges(before, after);
+  const patch = {};
+  if ('startAtMs' in sched) {
+    patch.startAt = sched.startAtMs == null ? FieldValue.delete() : Timestamp.fromMillis(sched.startAtMs);
+  }
+  if (sched.resetReminders) patch.reminders = FieldValue.delete();
+  if (sched.confirmedNow) patch.confirmedAt = FieldValue.serverTimestamp();
+  if (Object.keys(patch).length) {
+    await planRef.update(patch).catch((err) => logger.error('schedule fields failed', planId, err && err.message));
+  }
+
+  // Find a time: only people still in the plan count, so a roster change
+  // (someone removed, or moved up from the waitlist) means a recount.
+  if (co.isTimeUnlocked(after) && JSON.stringify(before.participants || []) !== JSON.stringify(after.participants || [])) {
+    await retallyTimes(planId);
+  }
+
+  // One yes short → "1 more yes!" to the people who haven't said yes (normal
+  // plans; find-a-time plans do this in onPlanMemberWritten).
+  const votesMoved = JSON.stringify(before.votes || []) !== JSON.stringify(after.votes || []);
+  if (votesMoved && !co.isFindATime(after) && !after.oneMoreYesSent && after.status === 'pending') {
+    try {
+      const recipients = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(planRef);
+        if (!snap.exists) return [];
+        const r = co.oneMoreYesRecipients(snap.data(), [], Date.now());
+        if (r.length) tx.update(planRef, { oneMoreYesSent: true });
+        return r;
+      });
+      if (recipients.length) await sendOneMoreYes(planId, after, recipients);
+    } catch (err) {
+      logger.error('one-more-yes failed', planId, err && err.message ? err.message : err);
+    }
   }
 
   const beforeP = new Set(before.participants || []);
@@ -920,6 +1010,13 @@ exports.onPlanCreate = onDocumentCreated('plans/{planId}', async (event) => {
     await bumpVenueStats(plan.place, { plans: 1, people: peopleAtCreate });
   }
 
+  // The reminder query reads startAt (one Timestamp type for app + website plans).
+  const startMs = co.toMs(plan.dateTimestamp);
+  if (startMs != null) {
+    await event.data.ref.update({ startAt: Timestamp.fromMillis(startMs) })
+      .catch((err) => logger.error('startAt on create failed', planId, err && err.message));
+  }
+
   const invited = (plan.participants || []).filter((p) => p && p !== creator);
   if (!invited.length) return;
   const title = plan.title || 'a plan';
@@ -930,6 +1027,223 @@ exports.onPlanCreate = onDocumentCreated('plans/{planId}', async (event) => {
     data: { type: 'plan_invite', planId },
     collapseId: `plan-invite-${planId}`,
   });
+});
+
+// ── Plan coordination (Phase 1) ─────────────────────────────────────────────
+// Find a time, waitlist, nudges, "1 more yes", reminders. The decisions live in
+// coordination.js (pure, unit-tested); these do the reads, the transactional
+// writes and the pushes. Each person writes only their own
+// plans/{planId}/members/{uid}; everything shared is decided here.
+// Design: docs/superpowers/specs/2026-10-14-plan-coordination-phase1-design.md
+
+const planIsAdmin = (plan, uid) =>
+  plan.createdBy === uid || (Array.isArray(plan.admins) && plan.admins.includes(uid));
+
+async function readMembers(tx, planRef) {
+  const snap = await tx.get(planRef.collection('members'));
+  return snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
+}
+
+/** A lock's fields plus the schedule fields the reminders run on. */
+function lockWrite(fields, nowMs) {
+  return {
+    ...fields,
+    startAt: Timestamp.fromMillis(co.toMs(fields.dateTimestamp)),
+    confirmedAt: Timestamp.fromMillis(nowMs),
+  };
+}
+
+async function sendOneMoreYes(planId, plan, uids) {
+  const title = plan.title || 'Your plan';
+  await pushToUids(uids, {
+    title: `${title} needs 1 more yes!`,
+    body: 'One more and it\'s on. Are you in?',
+    data: { type: 'one_more_yes', planId },
+    collapseId: `plan-${planId}`,
+    category: 'oneMoreYes',
+  });
+}
+
+const sameList = (a, b) => JSON.stringify(a || []) === JSON.stringify(b || []);
+
+// Someone ticked or unticked times → recount, and lock the first time that
+// reaches the quorum (the plan confirms; onPlanUpdate sends "Quorum reached!").
+exports.onPlanMemberWritten = onDocumentWritten('plans/{planId}/members/{memberId}', async (event) => {
+  const before = event.data.before && event.data.before.exists ? event.data.before.data() : null;
+  const after = event.data.after && event.data.after.exists ? event.data.after.data() : null;
+  // +1s and "on my way" (every few seconds while travelling) don't move the tally.
+  if (sameList(before && before.availability, after && after.availability)) return;
+  await retallyTimes(event.params.planId);
+});
+
+/** Recount a find-a-time plan's options; lock one that reached the quorum. */
+async function retallyTimes(planId) {
+  const planRef = db.collection('plans').doc(planId);
+  try {
+    const result = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(planRef);
+      if (!snap.exists) return null;
+      const plan = snap.data();
+      if (!co.isTimeUnlocked(plan)) return null;
+      const members = await readMembers(tx, planRef);
+      const now = Date.now();
+      const out = co.timeTallyUpdate(plan, members, now);
+      if (!out) return null;
+      if (out.lock) {
+        tx.update(planRef, lockWrite(out.fields, now));
+        return { locked: out.lock.id, plan, oneMoreYes: [] };
+      }
+      const oneMoreYes = co.oneMoreYesRecipients({ ...plan, ...out.fields }, members, now);
+      tx.update(planRef, oneMoreYes.length ? { ...out.fields, oneMoreYesSent: true } : out.fields);
+      return { locked: null, plan, oneMoreYes };
+    });
+    if (!result) return;
+    if (result.locked) logger.info(`find a time: ${planId} locked ${result.locked}`);
+    if (result.oneMoreYes.length) await sendOneMoreYes(planId, result.plan, result.oneMoreYes);
+  } catch (err) {
+    logger.error('time tally failed', planId, err && err.message ? err.message : err);
+  }
+}
+
+// The host picks a time by hand, before any option reaches the quorum.
+exports.lockPlanTime = onCall(async (request) => {
+  const uid = request.auth && request.auth.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const planId = String((request.data && request.data.planId) || '');
+  const optionId = String((request.data && request.data.optionId) || '');
+  if (!planId || !optionId) throw new HttpsError('invalid-argument', 'Pick a time to lock.');
+  const planRef = db.collection('plans').doc(planId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(planRef);
+    if (!snap.exists) throw new HttpsError('not-found', 'Plan not found.');
+    const plan = snap.data();
+    if (!planIsAdmin(plan, uid)) throw new HttpsError('permission-denied', 'Only the host can lock a time.');
+    if (!co.isFindATime(plan)) throw new HttpsError('failed-precondition', 'This plan has no time options.');
+    if (plan.lockedOptionId) throw new HttpsError('failed-precondition', 'A time is already locked.');
+    const members = await readMembers(tx, planRef);
+    const now = Date.now();
+    const participants = plan.participants || [];
+    const tallied = co.tallyOptions(plan.timeOptions, members, participants);
+    const option = tallied.find((o) => o.id === optionId);
+    if (!option) throw new HttpsError('not-found', 'That time option is gone.');
+    if (co.toMs(option.start) <= now) throw new HttpsError('failed-precondition', 'That time has passed.');
+    const voters = co.whoCanMake(option.id, members, participants);
+    tx.update(planRef, lockWrite({ timeOptions: tallied, ...co.lockFields(plan, option, voters) }, now));
+  });
+  logger.info(`find a time: host ${uid} locked ${optionId} on ${planId}`);
+  return { ok: true };
+});
+
+// Join a public plan, or its waitlist when it's full (or people are already
+// waiting). Private plans go through the invite code.
+exports.joinWaitlist = onCall(async (request) => {
+  const uid = request.auth && request.auth.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Sign in to join a plan.');
+  const planId = String((request.data && request.data.planId) || '');
+  if (!planId) throw new HttpsError('invalid-argument', 'Which plan?');
+  const planRef = db.collection('plans').doc(planId);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(planRef);
+    if (!snap.exists) throw new HttpsError('not-found', 'Plan not found.');
+    const plan = snap.data();
+    if (plan.isPublic !== true && !(plan.participants || []).includes(uid)) {
+      throw new HttpsError('permission-denied', 'Use the invite link to join this plan.');
+    }
+    return applyJoin(tx, planRef, plan, uid, true);
+  });
+});
+
+exports.leaveWaitlist = onCall(async (request) => {
+  const uid = request.auth && request.auth.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const planId = String((request.data && request.data.planId) || '');
+  if (!planId) throw new HttpsError('invalid-argument', 'Which plan?');
+  await db.collection('plans').doc(planId).update({ waitlist: FieldValue.arrayRemove(uid) })
+    .catch((err) => {
+      if (err && err.code === 5) throw new HttpsError('not-found', 'Plan not found.'); // NOT_FOUND
+      throw err;
+    });
+  return { ok: true };
+});
+
+const NUDGE_REFUSALS = {
+  'not-found': ['not-found', 'Plan not found.'],
+  invalid: ['invalid-argument', 'Pick someone to nudge.'],
+  'not-member': ['permission-denied', 'You can only nudge people in this plan.'],
+  'not-pending': ['failed-precondition', 'This plan is already decided.'],
+  'already-voted': ['failed-precondition', 'They\'ve already answered.'],
+  'too-soon': ['resource-exhausted', 'You already nudged them today.'],
+};
+
+// Poke someone in the plan who hasn't answered — at most once a day each.
+exports.nudgeFriend = onCall(async (request) => {
+  const uid = request.auth && request.auth.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const planId = String((request.data && request.data.planId) || '');
+  const toUid = String((request.data && request.data.toUid) || '');
+  if (!planId || !toUid) throw new HttpsError('invalid-argument', 'Pick someone to nudge.');
+  const planRef = db.collection('plans').doc(planId);
+  const nudgeRef = db.collection('nudges').doc(`${planId}__${uid}__${toUid}`);
+  const now = Date.now();
+  const plan = await db.runTransaction(async (tx) => {
+    const [snap, last] = await Promise.all([tx.get(planRef), tx.get(nudgeRef)]);
+    const p = snap.exists ? snap.data() : null;
+    const members = p && co.isTimeUnlocked(p) ? await readMembers(tx, planRef) : [];
+    const refusal = co.nudgeRefusal({
+      plan: p, members, from: uid, to: toUid,
+      lastNudgeMs: last.exists ? co.toMs(last.data().at) : null, nowMs: now,
+    });
+    if (refusal) {
+      const [code, text] = NUDGE_REFUSALS[refusal];
+      throw new HttpsError(code, text);
+    }
+    tx.set(nudgeRef, { planId, from: uid, to: toUid, at: Timestamp.fromMillis(now) });
+    return p;
+  });
+  const name = await displayNameOf(uid);
+  await pushToUids([toUid], {
+    title: `${name} is waiting on you`,
+    body: `Are you in for "${plan.title || 'the plan'}"?`,
+    data: { type: 'nudge', planId },
+    collapseId: `nudge-${planId}`,
+    category: 'nudges',
+  });
+  return { ok: true };
+});
+
+// Every 15 minutes: "Tomorrow: …" at 18:00 the day before, and "2 hours to
+// go" — to the people who said yes, in the plan's own time zone. Each reminder
+// is claimed in a transaction first, so overlapping runs can't double-send.
+exports.sendPlanReminders = onSchedule('every 15 minutes', async () => {
+  const now = Date.now();
+  const snap = await db.collection('plans')
+    .where('status', '==', 'confirmed')
+    .where('startAt', '>', Timestamp.fromMillis(now))
+    .where('startAt', '<=', Timestamp.fromMillis(now + 31 * co.HOUR))
+    .get();
+  for (const doc of snap.docs) {
+    try {
+      for (const kind of co.dueReminders(doc.data(), now)) {
+        const plan = await db.runTransaction(async (tx) => {
+          const fresh = await tx.get(doc.ref);
+          if (!fresh.exists || !co.dueReminders(fresh.data(), Date.now()).includes(kind)) return null;
+          tx.update(doc.ref, { [`reminders.${kind}`]: true });
+          return fresh.data();
+        });
+        if (!plan) continue;
+        const msg = co.reminderMessage(kind, plan);
+        await pushToUids(co.reminderRecipients(plan), {
+          title: msg.title,
+          body: msg.body,
+          data: { type: msg.type, planId: doc.id },
+          collapseId: `remind-${doc.id}`,
+          category: 'reminders',
+        });
+      }
+    } catch (err) {
+      logger.error('reminder failed', doc.id, err && err.message ? err.message : err);
+    }
+  }
 });
 
 // ── SOS ─────────────────────────────────────────────────────────────────────
