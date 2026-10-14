@@ -26,8 +26,8 @@ import {
   Timestamp,
 } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
-import { httpsCallable } from 'firebase/functions';
-import { auth, db, functions } from '../lib/firebase';
+import { auth, db } from '../lib/firebase';
+import { joinByCode } from '../lib/coordination';
 import ScreenWrapper from '../components/ScreenWrapper';
 import AnimatedCard from '../components/AnimatedCard';
 import AnimatedButton from '../components/AnimatedButton';
@@ -432,10 +432,10 @@ export default function SocialScreen() {
       // client can't read a private plan to find it by code, and security rules
       // only allow self-join to PUBLIC plans, so the function validates the code
       // and adds the caller server-side via the Admin SDK.
-      const join = httpsCallable<{ code: string }, { planId: string }>(functions, 'joinPlanByCode');
-      const { data } = await join({ code });
+      // A full plan puts you on its waitlist instead.
+      const data = await joinByCode(code);
       setJoinCode('');
-      showToast('Joined plan!');
+      showToast(data.waitlisted ? `It's full. You're #${data.position} on the waitlist` : 'Joined plan!');
       router.push({ pathname: '/plan-detail', params: { id: data.planId } });
     } catch (e: any) {
       showToast(e?.message || 'Something went wrong', 'error');

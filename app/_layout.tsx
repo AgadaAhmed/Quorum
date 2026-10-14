@@ -19,9 +19,11 @@ import { initErrorReporting } from '../lib/sentry';
 import { RC_API_KEY_IOS, RC_API_KEY_ANDROID } from '../lib/subscription';
 import { registerPushToken } from '../lib/push';
 import { takePendingInvite } from '../lib/pendingInvite';
-// Imported for its side effect too: defines the SOS background-location task
-// at startup, which the OS needs before it can deliver locations to it.
+// Imported for their side effect too: they define the SOS and "on my way"
+// background-location tasks at startup, which the OS needs before it can
+// deliver locations to them.
 import '../lib/sos';
+import '../lib/onMyWay';
 import SosWatcher from '../components/sos/SosWatcher';
 
 // Initialize crash reporting as early as possible (inert without a DSN).
@@ -205,6 +207,9 @@ function RootNavigator() {
         router.push('/sos-contacts' as any);
       } else if (type === 'dm' && data.roomId) {
         router.push({ pathname: '/chat', params: { roomId: data.roomId, kind: 'dm' } } as any);
+      } else if (type === 'plan_reminder_2h' && planId) {
+        // "2 hours to go. Tap if you're on your way." → straight to On my way.
+        router.push({ pathname: '/plan-detail', params: { id: planId, onMyWay: '1' } });
       } else if (planId) {
         router.push({ pathname: '/plan-detail', params: { id: planId } });
       } else if (type === 'friend_request' || type === 'friend_accepted') {

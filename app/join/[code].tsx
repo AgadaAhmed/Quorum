@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { httpsCallable } from 'firebase/functions';
-import { auth, functions } from '../../lib/firebase';
+import { auth } from '../../lib/firebase';
+import { joinByCode } from '../../lib/coordination';
 import { savePendingInvite } from '../../lib/pendingInvite';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
@@ -10,7 +10,8 @@ import OrbitLoader from '../../components/motion/OrbitLoader';
 
 /**
  * Deep-link join target: `quorum://join/<code>` (see lib/invite.ts). Auto-joins
- * the plan via the joinPlanByCode Cloud Function, then routes to the plan.
+ * the plan via the joinPlanByCode Cloud Function, then routes to the plan. A
+ * full plan puts you on its waitlist (the plan shows your place in the queue).
  * Unauthenticated users are sent to login with the code parked in
  * lib/pendingInvite, and land back here once signed in.
  */
@@ -41,8 +42,7 @@ export default function JoinByLink() {
         return;
       }
       try {
-        const join = httpsCallable<{ code: string }, { planId: string }>(functions, 'joinPlanByCode');
-        const { data } = await join({ code });
+        const data = await joinByCode(code);
         router.replace({ pathname: '/plan-detail', params: { id: data.planId } });
       } catch (e: any) {
         setError(e?.message || "That invite link didn't work.");

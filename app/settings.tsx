@@ -33,11 +33,24 @@ const APP_VERSION = 'Quorum v1.0.0';
 const FLEX_1 = { flex: 1 } as const;
 const HEADER_SPACER = { width: 36 } as const;
 
+// Push categories people can turn off one by one (users/{uid}.notificationPrefs;
+// absent = on). The Cloud Functions check these before sending.
+type NotifCategory = 'nudges' | 'reminders' | 'waitlist' | 'oneMoreYes';
+const NOTIF_CATEGORIES: { key: NotifCategory; label: string; description: string; icon: IconName }[] = [
+  { key: 'reminders', label: 'Plan reminders', description: 'The day before at 18:00, and 2 hours before', icon: 'alarm-outline' },
+  { key: 'nudges', label: 'Nudges from friends', description: 'When someone in a plan is waiting on your answer', icon: 'hand-left-outline' },
+  { key: 'oneMoreYes', label: '"1 more yes" alerts', description: 'When a plan you’re in is one yes away', icon: 'flash-outline' },
+  { key: 'waitlist', label: 'Waitlist spots', description: 'When a spot opens and you move in', icon: 'hourglass-outline' },
+];
+
 export default function SettingsScreen() {
   const router = useRouter();
   const { showToast } = useToast();
 
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+  const [notifPrefs, setNotifPrefs] = useState<Record<NotifCategory, boolean>>({
+    nudges: true, reminders: true, waitlist: true, oneMoreYes: true,
+  });
   const [showInSearch, setShowInSearch] = useState(true);
   const [showLocation, setShowLocation] = useState(true);
   const [allowDMs, setAllowDMs] = useState(true);
@@ -64,6 +77,13 @@ export default function SettingsScreen() {
     const unsub = onSnapshot(doc(db, 'users', uid), (snap) => {
       const data = snap.data();
       setNotificationsEnabled(data?.notificationsEnabled !== false);
+      const prefs = data?.notificationPrefs || {};
+      setNotifPrefs({
+        nudges: prefs.nudges !== false,
+        reminders: prefs.reminders !== false,
+        waitlist: prefs.waitlist !== false,
+        oneMoreYes: prefs.oneMoreYes !== false,
+      });
       setShowInSearch(data?.showInSearch !== false);
       setShowLocation(data?.showLocation ?? true);
       setAllowDMs(data?.allowDMs !== false);
@@ -128,6 +148,21 @@ export default function SettingsScreen() {
   const onToggleNotifications = useCallback(
     (v: boolean) => updatePref('notificationsEnabled', v, setNotificationsEnabled),
     [updatePref],
+  );
+
+  const onToggleCategory = useCallback(
+    async (key: NotifCategory, value: boolean) => {
+      if (!uid) return;
+      Haptics.selectionAsync();
+      setNotifPrefs((p) => ({ ...p, [key]: value }));
+      try {
+        await updateDoc(doc(db, 'users', uid), { [`notificationPrefs.${key}`]: value });
+      } catch {
+        setNotifPrefs((p) => ({ ...p, [key]: !value }));
+        showToast('Failed to save setting', 'error');
+      }
+    },
+    [uid, showToast],
   );
 
   const onToggleDMs = useCallback(
@@ -280,6 +315,19 @@ export default function SettingsScreen() {
             onPress={handleReRegister}
             disabled={reRegistering}
           />
+          {notificationsEnabled &&
+            NOTIF_CATEGORIES.map((c) => (
+              <React.Fragment key={c.key}>
+                <View style={styles.divider} />
+                <SettingRow
+                  label={c.label}
+                  description={c.description}
+                  value={notifPrefs[c.key]}
+                  onValueChange={(v: boolean) => onToggleCategory(c.key, v)}
+                  icon={c.icon}
+                />
+              </React.Fragment>
+            ))}
         </View>
 
         {/* Privacy */}

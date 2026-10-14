@@ -44,6 +44,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 import OrbitLoader from '../../components/motion/OrbitLoader';
+import { isTimeUnlocked, joinWaitlist, joinWouldQueue, waitlistPosition } from '../../lib/coordination';
 
 function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number) {
   const R = 6371;
@@ -104,6 +105,9 @@ interface Plan {
   isPublic?: boolean;
   poll?: { question: string; options: string[]; votes: Record<string, string> };
   maxParticipants?: number;
+  waitlist?: string[];
+  timeOptions?: { id: string; start: string; count?: number }[] | null;
+  lockedOptionId?: string | null;
   inviteCode?: string;
   createdAt?: { seconds: number } | string;
   isPaid?: boolean;
@@ -134,7 +138,10 @@ interface PlanCardProps {
   item: Plan;
   index: number;
   joined: boolean;
+  /** Joining now would queue: full, or people already waiting. */
   full: boolean;
+  /** My place on its waitlist, if I'm on it. */
+  waitPosition: number | null;
   isOwn: boolean;
   distKm: number | null;
   joining: boolean;
@@ -147,6 +154,7 @@ const PlanCard = React.memo(function PlanCard({
   index,
   joined,
   full,
+  waitPosition,
   isOwn,
   distKm,
   joining,
@@ -162,22 +170,25 @@ const PlanCard = React.memo(function PlanCard({
 
   const handleCardPress = useCallback(() => onPress(item.id), [onPress, item.id]);
 
+  const waiting = waitPosition != null;
   const handleAction = useCallback(() => {
-    if (joined) onPress(item.id);
-    else if (!full) onJoin(item);
-  }, [joined, full, onPress, onJoin, item]);
+    if (joined || waiting) onPress(item.id);
+    else onJoin(item);
+  }, [joined, waiting, onPress, onJoin, item]);
 
   const actionLabel = joining
     ? 'Joining'
     : joined
     ? 'View plan'
+    : waiting
+    ? `On the waitlist · #${waitPosition}`
     : full
-    ? 'Plan full'
+    ? 'Join waitlist'
     : 'Join plan';
 
-  const disabled = joining || (full && !joined);
-  // Joined plans are a return action, not the primary CTA — render them quietly.
-  const secondary = joined;
+  const disabled = joining;
+  // Joined (or queued) plans are a return action, not the primary CTA — render them quietly.
+  const secondary = joined || waiting;
 
   return (
     <GlassCard index={index} onPress={handleCardPress} style={styles.card}>
@@ -299,7 +310,7 @@ const PlanCard = React.memo(function PlanCard({
                 {actionLabel}
               </Text>
               <Ionicons
-                name={joined ? 'arrow-forward' : full ? 'lock-closed' : 'add'}
+                name={joined || waiting ? 'arrow-forward' : full ? 'hourglass-outline' : 'add'}
                 size={16}
                 color={
                   disabled
@@ -420,11 +431,18 @@ export default function DiscoverScreen() {
       if (joiningId || !uid) return;
       setJoiningId(item.id);
       try {
-        await updateDoc(doc(db, 'plans', item.id), {
-          participants: arrayUnion(uid),
-          votes: arrayUnion(uid),
-        });
-        showToast(`Joined "${item.title}"`, 'success');
+        if (joinWouldQueue(item) || isTimeUnlocked(item)) {
+          // Full (or people waiting): queue — the server moves people in as
+          // spots open. Find-a-time plans join without a vote (you tick times).
+          const r = await joinWaitlist(item.id);
+          showToast(r.waitlisted ? `You're #${r.position} on the waitlist` : `Joined "${item.title}"`, 'success');
+        } else {
+          await updateDoc(doc(db, 'plans', item.id), {
+            participants: arrayUnion(uid),
+            votes: arrayUnion(uid),
+          });
+          showToast(`Joined "${item.title}"`, 'success');
+        }
         goToPlan(item.id);
       } catch {
         showToast('Failed to join plan', 'error');
@@ -520,10 +538,8 @@ export default function DiscoverScreen() {
           item={item}
           index={index}
           joined={!!item.participants?.includes(uid)}
-          full={
-            !!item.maxParticipants &&
-            (item.participants?.length || 0) >= item.maxParticipants
-          }
+          full={joinWouldQueue(item)}
+          waitPosition={waitlistPosition(item, uid)}
           isOwn={item.createdBy === uid}
           distKm={distKm}
           joining={joiningId === item.id}
