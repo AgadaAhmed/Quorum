@@ -38,8 +38,13 @@ export function subscribeUserStats(uid: string, cb: (s: UserStats) => void) {
   return onSnapshot(doc(db, 'userStats', uid), (s) => cb(statsFromDoc(s.data())), () => cb(statsFromDoc(null)));
 }
 
-export function subscribeSquadStats(squadId: string, cb: (s: SquadStats | null) => void) {
-  return onSnapshot(doc(db, 'squads', squadId), (s) => cb((s.data()?.stats as SquadStats) ?? null), () => cb(null));
+/** A squad's streak stats (server-kept) and its name. */
+export function subscribeSquadStats(squadId: string, cb: (s: SquadStats | null, name: string) => void) {
+  return onSnapshot(
+    doc(db, 'squads', squadId),
+    (s) => cb((s.data()?.stats as SquadStats) ?? null, String(s.data()?.name || '')),
+    () => cb(null, ''),
+  );
 }
 
 /** The squad's most recent plan that happened before this one (for "Last time…"). */

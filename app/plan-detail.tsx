@@ -84,6 +84,9 @@ import WaitlistCard from '../components/plan-detail/WaitlistCard';
 import GuestsStepper from '../components/plan-detail/GuestsStepper';
 import OnMyWayCard from '../components/plan-detail/OnMyWayCard';
 import CalendarPrompt from '../components/plan-detail/CalendarPrompt';
+import DidItHappenCard from '../components/plan-detail/DidItHappenCard';
+import ChipInCard from '../components/plan-detail/ChipInCard';
+import LastTime from '../components/plan-detail/LastTime';
 import {
   callableCode,
   canNudge,
@@ -1059,15 +1062,8 @@ export default function PlanDetailScreen() {
           <Text style={styles.reactHint}>Press and hold this card to react</Text>
         )}
 
-        {/* LAST TIME... */}
-        <View style={styles.lastTimeSection}>
-          <Text style={styles.lastTimeLabelText}>LAST TIME...</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.lastTimeScroll}>
-            {[1, 2, 3].map((i) => (
-              <View key={i} style={styles.lastTimePhoto} />
-            ))}
-          </ScrollView>
-        </View>
+        {/* Last time…: photos from the squad's last plan that happened */}
+        <LastTime uid={uid} squadId={plan.squadId} planId={plan.id} />
 
         {/* Quorum Details Box */}
         <View style={styles.detailsBox}>
@@ -1237,6 +1233,9 @@ export default function PlanDetailScreen() {
         )}
       </AnimatedCard>
 
+      {/* After the plan: "Did it happen?", then the recap */}
+      <DidItHappenCard plan={plan} uid={uid} members={members} onAddPhotos={() => setActiveTab('Moments')} />
+
       {/* Waitlist: your place in the queue, or a way in to a full public plan */}
       {showWaitlist && (
         <AnimatedCard index={1} style={{ marginBottom: Spacing.md }}>
@@ -1339,6 +1338,17 @@ export default function PlanDetailScreen() {
             highlight={onMyWayParam === '1'}
           />
         </AnimatedCard>
+      )}
+
+      {/* Chip in: shares, who's paid (the host sets it up) */}
+      {isParticipant && (
+        <ChipInCard
+          plan={plan}
+          uid={uid}
+          members={members}
+          nameOf={(u) => participantNames[u] || 'Someone'}
+          hostName={creatorName || 'the host'}
+        />
       )}
 
       {/* Participants */}
