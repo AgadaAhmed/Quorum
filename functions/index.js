@@ -48,6 +48,8 @@ const webTokensOf = (p) =>
 
 /** Where a tapped browser notification opens on the website. */
 function webLinkFor(payload) {
+  if (payload.type === 'free_match' || payload.type === 'weekly') return '/app/planner';
+  if (payload.type === 'idea_ready') return payload.ideaId ? `/app/ideas#${payload.ideaId}` : '/app/ideas';
   if (payload.planId) return `/app/event/${payload.planId}`;
   if (payload.type === 'dm' && payload.roomId) return `/app/chat/${payload.roomId}`;
   if (payload.type === 'friend_request' || payload.type === 'friend_accepted') return '/app/friends';
