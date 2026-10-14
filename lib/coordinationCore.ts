@@ -39,7 +39,7 @@ export type CoordinationPlan = {
   timeOptions?: TimeOption[] | null;
   lockedOptionId?: string | null;
   dateTimestamp?: unknown;
-  place?: { lat?: number; lng?: number; name?: string; address?: string } | null;
+  place?: { lat?: number; lng?: number; name?: string; address?: string; photoRef?: string | null } | null;
   lat?: number | null;
   lng?: number | null;
 };

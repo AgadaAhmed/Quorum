@@ -13,7 +13,6 @@ import {
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
-import * as Calendar from 'expo-calendar';
 import * as Haptics from 'expo-haptics';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import PlanCover from '../components/PlanCover';
@@ -53,7 +52,6 @@ import ReactionBar from '../components/plan-detail/ReactionBar';
 import ReactionsSheet from '../components/chat/ReactionsSheet';
 import SosSheet from '../components/sos/SosSheet';
 
-const ALL_REACTIONS = '__all__';
 import StickerPicker from '../components/StickerPicker';
 import StickerMessage, { type StickerRef } from '../components/chat/StickerMessage';
 import ChecklistRow from '../components/plan-detail/ChecklistRow';
@@ -69,7 +67,6 @@ import {
   Friend,
   ChecklistItem,
   CommentEntry,
-  ONE_HOUR_MS,
   ONE_DAY_MS,
   AVATAR_OVERLAP,
   MAX_VISIBLE_AVATARS,
@@ -82,10 +79,39 @@ import OrbitLoader from '../components/motion/OrbitLoader';
 import RollingNumber from '../components/motion/RollingNumber';
 import { openInMaps } from '../lib/openInMaps';
 import FloatUp from '../components/motion/FloatUp';
+import TimeOptionsCard, { type Person } from '../components/plan-detail/TimeOptionsCard';
+import WaitlistCard from '../components/plan-detail/WaitlistCard';
+import GuestsStepper from '../components/plan-detail/GuestsStepper';
+import OnMyWayCard from '../components/plan-detail/OnMyWayCard';
+import CalendarPrompt from '../components/plan-detail/CalendarPrompt';
+import {
+  callableCode,
+  canNudge,
+  clearMember,
+  guestCount,
+  isTimeUnlocked,
+  joinWaitlist,
+  joinWouldQueue,
+  leaveWaitlist,
+  lockedOption,
+  lockPlanTime,
+  nudgeFriend,
+  onMyWayAvailable,
+  optionLabel,
+  setAvailability,
+  setPlusOnes,
+  subscribeMembers,
+  waitlistPosition,
+  type PlanMember,
+} from '../lib/coordination';
+import { addOrUpdatePlanEvent, calendarPromptState, dismissCalendarPrompt } from '../lib/planCalendar';
+import { activeTrip, stopTrip } from '../lib/onMyWay';
+
+const ALL_REACTIONS = '__all__';
 
 export default function PlanDetailScreen() {
   const router = useRouter();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, onMyWay: onMyWayParam } = useLocalSearchParams<{ id: string; onMyWay?: string }>();
   const { showToast } = useToast();
   const [plan, setPlan] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -147,6 +173,13 @@ export default function PlanDetailScreen() {
 
   const [uid, setUid] = useState(auth.currentUser?.uid || '');
 
+  // Coordination: everyone's record in the plan (times, +1s, on my way).
+  const [members, setMembers] = useState<PlanMember[]>([]);
+  const [timeBusy, setTimeBusy] = useState(false);
+  const [waitBusy, setWaitBusy] = useState(false);
+  const [nudged, setNudged] = useState<Set<string>>(new Set());
+  const [calendarPrompt, setCalendarPrompt] = useState<'add' | 'update' | null>(null);
+
   useEffect(() => {
     return onAuthStateChanged(auth, (u) => setUid(u?.uid || ''));
   }, []);
@@ -195,6 +228,24 @@ export default function PlanDetailScreen() {
     );
     return unsub;
   }, [id, fetchParticipantNames]);
+
+  // Member records are readable by the people in the plan only.
+  const inPlan = !!plan && !!uid && (plan.participants?.includes(uid) || plan.createdBy === uid);
+  useEffect(() => {
+    if (!id || !inPlan) { setMembers([]); return; }
+    return subscribeMembers(id, setMembers);
+  }, [id, inPlan]);
+
+  // Calendar: offer it once the plan has a confirmed time, or when that time moves.
+  const confirmedStart = plan?.status === 'confirmed' ? plan?.dateTimestamp : null;
+  useEffect(() => {
+    if (!plan?.id || !inPlan || !confirmedStart) { setCalendarPrompt(null); return; }
+    let live = true;
+    calendarPromptState({ id: plan.id, dateTimestamp: confirmedStart })
+      .then((s) => { if (live) setCalendarPrompt(s); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [plan?.id, inPlan, confirmedStart]);
 
   useEffect(() => {
     if (!uid) return;
@@ -313,42 +364,10 @@ export default function PlanDetailScreen() {
       const freshRequired: number = freshSnap.data()?.requiredVotes || plan.requiredVotes;
       const freshStatus: string = freshSnap.data()?.status || plan.status;
       if (!hasVoted && freshVotes.length >= freshRequired && freshStatus !== 'confirmed') {
+        // Everyone (you too) gets "Quorum reached!" from the server, and the
+        // server sends the reminders: the day before at 18:00 and 2 hours before.
         await updateDoc(planRef, { status: 'confirmed' });
         triggerCelebration();
-        await Notifications.scheduleNotificationAsync({
-          content: {
-            title: 'Quorum Reached!',
-            body: `"${plan.title}" has enough votes — it's confirmed!`,
-            data: { planId: plan.id },
-          },
-          trigger: null,
-        });
-        if (plan.dateTimestamp) {
-          const planDate = new Date(plan.dateTimestamp);
-          const now = Date.now();
-          const oneDayBefore = planDate.getTime() - ONE_DAY_MS;
-          const oneHourBefore = planDate.getTime() - ONE_HOUR_MS;
-          if (oneDayBefore > now) {
-            await Notifications.scheduleNotificationAsync({
-              content: {
-                title: 'Plan Tomorrow!',
-                body: `"${plan.title}" is happening tomorrow. Get ready!`,
-                data: { planId: plan.id },
-              },
-              trigger: { seconds: Math.floor((oneDayBefore - now) / 1000) } as any,
-            });
-          }
-          if (oneHourBefore > now) {
-            await Notifications.scheduleNotificationAsync({
-              content: {
-                title: 'Plan in 1 hour!',
-                body: `"${plan.title}" starts in 1 hour!`,
-                data: { planId: plan.id },
-              },
-              trigger: { seconds: Math.floor((oneHourBefore - now) / 1000) } as any,
-            });
-          }
-        }
       }
     } catch {
       showToast('Failed to register vote', 'error');
@@ -436,6 +455,11 @@ export default function PlanDetailScreen() {
               participants: arrayRemove(uid),
               votes: arrayRemove(uid),
             });
+            // My times, +1s and any "on my way" go with me; a spot may open
+            // for the waitlist (the server moves the next person in).
+            const trip = await activeTrip();
+            if (trip?.planId === plan.id) await stopTrip();
+            await clearMember(plan.id, uid);
             router.replace('/(tabs)');
           } catch {
             showToast('Failed to leave plan', 'error');
@@ -456,27 +480,124 @@ export default function PlanDetailScreen() {
     }
   };
 
+  // One calendar entry per plan (with the venue and a link back); a moved
+  // time updates it instead of adding another.
   const handleAddToCalendar = async () => {
     if (!plan?.dateTimestamp) { showToast('No date set for this plan', 'error'); return; }
     try {
-      const { status } = await Calendar.requestCalendarPermissionsAsync();
-      if (status !== 'granted') { showToast('Calendar access denied', 'error'); return; }
-      const calendars = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
-      const writeable = calendars.find((c) => c.allowsModifications);
-      if (!writeable) { showToast('No writable calendar found', 'error'); return; }
-      const startDate = new Date(plan.dateTimestamp);
-      const endDate = new Date(startDate.getTime() + 2 * 60 * 60 * 1000);
-      await Calendar.createEventAsync(writeable.id, {
-        title: plan.title,
-        notes: plan.description || '',
-        location: plan.location || '',
-        startDate,
-        endDate,
-      });
+      const result = await addOrUpdatePlanEvent(plan);
+      if (result === 'denied') { showToast('Calendar access denied', 'error'); return; }
+      if (result === 'no-calendar') { showToast('No writable calendar found', 'error'); return; }
+      if (result === 'no-time') { showToast('No date set for this plan', 'error'); return; }
+      setCalendarPrompt(null);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      showToast('Added to your calendar!');
+      showToast(result === 'updated' ? 'Calendar updated' : 'Added to your calendar!');
     } catch {
       showToast('Failed to add to calendar', 'error');
+    }
+  };
+
+  const handleDismissCalendar = () => {
+    setCalendarPrompt(null);
+    if (plan?.id) dismissCalendarPrompt(plan.id);
+  };
+
+  // ── Coordination ──
+  const personOf = useCallback((pid: string): Person => ({
+    name: participantNames[pid] || 'Someone',
+    ...(participantAvatars[pid] ?? {}),
+  }), [participantNames, participantAvatars]);
+
+  const handleToggleTime = async (optionId: string) => {
+    if (!plan || !uid) return;
+    const mine = members.find((m) => m.uid === uid)?.availability ?? [];
+    const next = mine.includes(optionId) ? mine.filter((x) => x !== optionId) : [...mine, optionId];
+    Haptics.selectionAsync().catch(() => {});
+    setTimeBusy(true);
+    try {
+      await setAvailability(plan.id, uid, next);
+    } catch {
+      showToast('Couldn\'t save your times', 'error');
+    } finally {
+      setTimeBusy(false);
+    }
+  };
+
+  const handleLockTime = (optionId: string, label: string) => {
+    if (!plan) return;
+    Alert.alert(`Lock ${label}?`, 'Everyone in the plan is told it\'s on. People who can\'t make it stay in the plan.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Lock it',
+        onPress: async () => {
+          setTimeBusy(true);
+          try {
+            await lockPlanTime(plan.id, optionId);
+            triggerCelebration();
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+            showToast(`Locked: ${label}`);
+          } catch (e: any) {
+            showToast(e?.message || 'Couldn\'t lock that time', 'error');
+          } finally {
+            setTimeBusy(false);
+          }
+        },
+      },
+    ]);
+  };
+
+  const handleJoinWaitlist = async () => {
+    if (!plan) return;
+    setWaitBusy(true);
+    try {
+      const r = await joinWaitlist(plan.id);
+      if (r.waitlisted) showToast(`You're #${r.position} on the waitlist`);
+      else showToast(`Joined "${plan.title}"`);
+    } catch (e: any) {
+      showToast(e?.message || 'Couldn\'t join the waitlist', 'error');
+    } finally {
+      setWaitBusy(false);
+    }
+  };
+
+  const handleLeaveWaitlist = async () => {
+    if (!plan) return;
+    setWaitBusy(true);
+    try {
+      await leaveWaitlist(plan.id);
+      showToast('You left the waitlist');
+      router.replace('/(tabs)');
+    } catch {
+      showToast('Couldn\'t leave the waitlist', 'error');
+    } finally {
+      setWaitBusy(false);
+    }
+  };
+
+  const handleNudge = async (pid: string, name: string) => {
+    if (!plan) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    setNudged((prev) => new Set(prev).add(pid));
+    try {
+      await nudgeFriend(plan.id, pid);
+      showToast(`Nudged ${name}`);
+    } catch (e) {
+      if (callableCode(e) === 'resource-exhausted') {
+        showToast(`You already nudged ${name} today`);
+      } else {
+        setNudged((prev) => { const next = new Set(prev); next.delete(pid); return next; });
+        showToast('Couldn\'t nudge them', 'error');
+      }
+    }
+  };
+
+  const handlePlusOnes = async (n: number) => {
+    if (!plan || !uid) return;
+    Haptics.selectionAsync().catch(() => {});
+    try {
+      await setPlusOnes(plan.id, uid, n);
+    } catch {
+      showToast('Couldn\'t save that', 'error');
     }
   };
 
@@ -708,6 +829,15 @@ export default function PlanDetailScreen() {
     [friends, plan?.participants]
   );
   const isParticipant = plan?.participants?.includes(uid) === true;
+  const isHost = !!plan && (plan.createdBy === uid || (plan.admins || []).includes(uid));
+  const timeOpen = isTimeUnlocked(plan);
+  const locked = plan?.lockedOptionId ? lockedOption(plan) : null;
+  const myWaitPos = plan ? waitlistPosition(plan, uid) : null;
+  // Not in the plan but queued, or looking at a full public plan.
+  const showWaitlist = !!plan && !isParticipant && (myWaitPos != null || (plan.isPublic && joinWouldQueue(plan)));
+  const guests = guestCount(members, plan?.participants || []);
+  const myPlusOnes = members.find((m) => m.uid === uid)?.plusOnes ?? 0;
+  const showOnMyWay = !!plan && onMyWayAvailable(plan, uid);
   const friendIds = useMemo(() => friends.map((f) => f.id), [friends]);
   const scamFlagged = useMemo(
     () => hasScamKeywords((plan?.title || '') + ' ' + (plan?.description || '')),
@@ -1061,17 +1191,21 @@ export default function PlanDetailScreen() {
           </View>
         )}
 
-        {/* Calendar export (confirmed plans only) */}
+        {/* Calendar: a one-tap prompt once it's on (or when its time moves), else the button */}
         {plan.status === 'confirmed' && plan.dateTimestamp && (
-          <TouchableOpacity
-            style={[styles.calendarBtn, styles.btnRow]}
-            onPress={handleAddToCalendar}
-            accessibilityRole="button"
-            accessibilityLabel="Add to calendar"
-          >
-            <Ionicons name="calendar-outline" size={14} color={Colors.success} style={styles.iconMr4} />
-            <Text style={styles.calendarBtnText}>Add to Calendar</Text>
-          </TouchableOpacity>
+          calendarPrompt ? (
+            <CalendarPrompt mode={calendarPrompt} onAdd={handleAddToCalendar} onDismiss={handleDismissCalendar} />
+          ) : (
+            <TouchableOpacity
+              style={[styles.calendarBtn, styles.btnRow]}
+              onPress={handleAddToCalendar}
+              accessibilityRole="button"
+              accessibilityLabel="Add to calendar"
+            >
+              <Ionicons name="calendar-outline" size={14} color={Colors.success} style={styles.iconMr4} />
+              <Text style={styles.calendarBtnText}>Add to Calendar</Text>
+            </TouchableOpacity>
+          )
         )}
 
         {/* Safety Timer (confirmed plans only) */}
@@ -1103,6 +1237,35 @@ export default function PlanDetailScreen() {
         )}
       </AnimatedCard>
 
+      {/* Waitlist: your place in the queue, or a way in to a full public plan */}
+      {showWaitlist && (
+        <AnimatedCard index={1} style={{ marginBottom: Spacing.md }}>
+          <WaitlistCard
+            position={myWaitPos}
+            onJoin={handleJoinWaitlist}
+            onLeave={handleLeaveWaitlist}
+            busy={waitBusy}
+          />
+        </AnimatedCard>
+      )}
+
+      {/* Find a time: tick the times you can make (replaces the vote until one locks) */}
+      {timeOpen ? (
+        <AnimatedCard index={1} style={{ marginBottom: Spacing.md }}>
+          <TimeOptionsCard
+            plan={plan}
+            uid={uid}
+            members={members}
+            isParticipant={isParticipant}
+            isHost={isHost}
+            personOf={personOf}
+            onToggle={handleToggleTime}
+            onLock={handleLockTime}
+            busy={timeBusy}
+          />
+        </AnimatedCard>
+      ) : (
+      <>
       {/* Quorum & Vote */}
       <AnimatedCard index={1} style={{ marginBottom: Spacing.md }}>
         <View style={styles.quorumHeader}>
@@ -1118,7 +1281,9 @@ export default function PlanDetailScreen() {
         </View>
         <Text style={styles.quorumSub}>
           {plan.status === 'confirmed'
-            ? 'Quorum reached — this plan is confirmed'
+            ? locked
+              ? `Time locked: ${optionLabel(locked.start)}`
+              : 'Quorum reached — this plan is confirmed'
             : `${Math.max(0, required - voteCount)} more ${Math.max(0, required - voteCount) === 1 ? 'vote' : 'votes'} to confirm`}
         </Text>
         <View style={styles.quorumBarWrap}>
@@ -1159,15 +1324,40 @@ export default function PlanDetailScreen() {
             </View>
           )}
       </AnimatedCard>
+      </>
+      )}
+
+      {/* On my way: live ETAs around the start time */}
+      {showOnMyWay && (
+        <AnimatedCard index={2} style={{ marginBottom: Spacing.md }}>
+          <OnMyWayCard
+            plan={plan}
+            uid={uid}
+            members={members}
+            personOf={personOf}
+            highlight={onMyWayParam === '1'}
+          />
+        </AnimatedCard>
+      )}
 
       {/* Participants */}
       <AnimatedCard index={2} style={{ marginBottom: Spacing.md }}>
         <Text style={styles.liveActivityLabel}>LIVE ACTIVITY</Text>
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>
-            Participants ({plan.participants?.length || 0}{plan.maxParticipants ? `/${plan.maxParticipants}` : ''})
-            {plan.maxParticipants && plan.participants?.length >= plan.maxParticipants ? ' · Full' : ''}
-          </Text>
+          <View style={styles.flex1}>
+            <Text style={styles.sectionTitle}>
+              Participants ({plan.participants?.length || 0}{plan.maxParticipants ? `/${plan.maxParticipants}` : ''})
+              {plan.maxParticipants && plan.participants?.length >= plan.maxParticipants ? ' · Full' : ''}
+            </Text>
+            {(guests > 0 || (plan.waitlist?.length || 0) > 0) && (
+              <Text style={styles.headcount}>
+                {[
+                  guests > 0 ? `+${guests} ${guests === 1 ? 'guest' : 'guests'}` : null,
+                  (plan.waitlist?.length || 0) > 0 ? `${plan.waitlist.length} on the waitlist` : null,
+                ].filter(Boolean).join(' · ')}
+              </Text>
+            )}
+          </View>
           {isCreator && (!plan.maxParticipants || plan.participants?.length < plan.maxParticipants) && (
             <TouchableOpacity
               onPress={() => setShowInvite(!showInvite)}
@@ -1224,6 +1414,7 @@ export default function PlanDetailScreen() {
         {plan.participants?.map((pid: string) => {
           const name = participantNames[pid] || 'Loading...';
           const hasVotedP = plan.votes?.includes(pid);
+          const theirGuests = members.find((m) => m.uid === pid)?.plusOnes ?? 0;
           return (
             <View key={pid} style={styles.participantRow}>
               <TouchableOpacity
@@ -1244,11 +1435,26 @@ export default function PlanDetailScreen() {
                   fallbackStyle={styles.participantAvatar}
                   initialStyle={styles.avatarInitial}
                 />
-                <Text style={styles.participantName}>{name}{pid === uid ? ' (You)' : ''}</Text>
+                <Text style={styles.participantName}>
+                  {name}{pid === uid ? ' (You)' : ''}
+                  {theirGuests > 0 ? <Text style={styles.guestNote}>{`  +${theirGuests}`}</Text> : null}
+                </Text>
               </TouchableOpacity>
               {hasVotedP && (
                 <View style={styles.votedBadge}><Text style={styles.votedText}>Voted</Text></View>
               )}
+              {canNudge(plan, members, uid, pid, nudged) && (
+                <TouchableOpacity
+                  style={styles.nudgeBtn}
+                  onPress={() => handleNudge(pid, name)}
+                  hitSlop={HIT_SLOP}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Nudge ${name}`}
+                >
+                  <Ionicons name="notifications-outline" size={15} color={Colors.text} />
+                </TouchableOpacity>
+              )}
+              {nudged.has(pid) && <Text style={styles.requestedText}>Nudged</Text>}
               {canSendFriendRequest(pid, uid, friendIds, sentFriendReqs) && (
                 <TouchableOpacity
                   style={styles.addFriendBtn}
@@ -1293,6 +1499,10 @@ export default function PlanDetailScreen() {
         )}
         {showInvite && nonParticipantFriends.length === 0 && (
           <Text style={styles.noFriendsText}>All your friends are already in this plan!</Text>
+        )}
+
+        {isParticipant && plan.status !== 'cancelled' && (
+          <GuestsStepper value={myPlusOnes} onChange={handlePlusOnes} />
         )}
       </AnimatedCard>
 
@@ -1976,6 +2186,17 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     backgroundColor: Colors.surfaceRaised,
   },
   addFriendText: { color: Colors.text, fontSize: FontSize.xs, fontWeight: '700' },
+  headcount: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: FontWeight.semibold, marginTop: -6, marginBottom: 10 },
+  guestNote: { color: Colors.textMuted, fontSize: FontSize.sm, fontWeight: FontWeight.bold },
+  nudgeBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: Radius.md,
+    borderWidth: 2,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   requestedText: { color: Colors.textMuted, fontSize: FontSize.xs, fontWeight: '600' },
   inviteSection: { marginTop: 12, borderTopWidth: 1, borderTopColor: Colors.border, paddingTop: 12 },
   inviteSectionTitle: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '700', marginBottom: 8 },
