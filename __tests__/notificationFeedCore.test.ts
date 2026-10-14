@@ -11,7 +11,7 @@ describe('notification list', () => {
     ]);
     expect(items.map((i) => i.id)).toEqual(['dm-dm__a__b', 'chat-p1', 'weird']);
     expect(items[1]).toEqual({
-      id: 'chat-p1', type: 'chat', title: 'Braai', body: 'Ann: hi', planId: 'p1', roomId: null, read: false, count: 3, updatedAtMs: 200,
+      id: 'chat-p1', type: 'chat', title: 'Braai', body: 'Ann: hi', planId: 'p1', roomId: null, ideaId: null, read: false, count: 3, updatedAtMs: 200,
     });
     expect(items[2]).toMatchObject({ type: 'other', title: '', body: '', read: true, count: 0, updatedAtMs: 0 });
   });
@@ -38,6 +38,18 @@ describe('notification list', () => {
     expect(feedTarget(remind)).toEqual({ pathname: '/plan-detail', params: { id: 'p2', onMyWay: '1' } });
     expect(feedTarget(vote)).toEqual({ pathname: '/plan-detail', params: { id: 'p3' } });
     expect(feedTarget(orphan)).toBeNull();
+  });
+
+  it('opens the planner and the ideas board for Phase 2 rows', () => {
+    const [free, weekly, idea] = feedFromDocs([
+      row('1', { type: 'free_match', updatedAt: { toMillis: () => 3 } }),
+      row('2', { type: 'weekly', updatedAt: { toMillis: () => 2 } }),
+      row('3', { type: 'idea_ready', ideaId: 'i9', updatedAt: { toMillis: () => 1 } }),
+    ]);
+    expect(feedTarget(free)).toEqual({ pathname: '/planner', params: {} });
+    expect(feedTarget(weekly)).toEqual({ pathname: '/planner', params: {} });
+    expect(feedTarget(idea)).toEqual({ pathname: '/ideas', params: { focus: 'i9' } });
+    expect(feedIcon('idea_ready')).toBe('bulb-outline');
   });
 
   it('has an icon for every kind', () => {

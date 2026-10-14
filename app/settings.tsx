@@ -35,7 +35,7 @@ const HEADER_SPACER = { width: 36 } as const;
 
 // Push categories people can turn off one by one (users/{uid}.notificationPrefs;
 // absent = on). The Cloud Functions check these before sending.
-type NotifCategory = 'messages' | 'votes' | 'nudges' | 'reminders' | 'waitlist' | 'oneMoreYes';
+type NotifCategory = 'messages' | 'votes' | 'nudges' | 'reminders' | 'waitlist' | 'oneMoreYes' | 'free' | 'weekly' | 'ideas';
 const NOTIF_CATEGORIES: { key: NotifCategory; label: string; description: string; icon: IconName }[] = [
   { key: 'messages', label: 'Chat messages', description: 'Direct messages and plan group chats', icon: 'chatbubbles-outline' },
   { key: 'votes', label: 'Votes on your plans', description: 'When someone in a plan says they’re in', icon: 'thumbs-up-outline' },
@@ -43,6 +43,9 @@ const NOTIF_CATEGORIES: { key: NotifCategory; label: string; description: string
   { key: 'nudges', label: 'Nudges from friends', description: 'When someone in a plan is waiting on your answer', icon: 'hand-left-outline' },
   { key: 'oneMoreYes', label: '"1 more yes" alerts', description: 'When a plan you’re in is one yes away', icon: 'flash-outline' },
   { key: 'waitlist', label: 'Waitlist spots', description: 'When a spot opens and you move in', icon: 'hourglass-outline' },
+  { key: 'free', label: 'Friends free too', description: 'When friends are free the same night or weekend as you', icon: 'sunny-outline' },
+  { key: 'weekly', label: 'Thursday weekend nudge', description: '“What’s the weekend plan?” on Thursday evenings', icon: 'calendar-outline' },
+  { key: 'ideas', label: 'Ideas taking off', description: 'When enough friends would go to an idea', icon: 'bulb-outline' },
 ];
 
 export default function SettingsScreen() {
@@ -52,6 +55,7 @@ export default function SettingsScreen() {
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [notifPrefs, setNotifPrefs] = useState<Record<NotifCategory, boolean>>({
     messages: true, votes: true, nudges: true, reminders: true, waitlist: true, oneMoreYes: true,
+    free: true, weekly: true, ideas: true,
   });
   const [showInSearch, setShowInSearch] = useState(true);
   const [showLocation, setShowLocation] = useState(true);
@@ -87,6 +91,9 @@ export default function SettingsScreen() {
         reminders: prefs.reminders !== false,
         waitlist: prefs.waitlist !== false,
         oneMoreYes: prefs.oneMoreYes !== false,
+        free: prefs.free !== false,
+        weekly: prefs.weekly !== false,
+        ideas: prefs.ideas !== false,
       });
       setShowInSearch(data?.showInSearch !== false);
       setShowLocation(data?.showLocation ?? true);

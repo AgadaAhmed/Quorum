@@ -207,6 +207,10 @@ function RootNavigator() {
         router.push('/sos-contacts' as any);
       } else if (type === 'dm' && data.roomId) {
         router.push({ pathname: '/chat', params: { roomId: data.roomId, kind: 'dm' } } as any);
+      } else if (type === 'free_match' || type === 'weekly') {
+        router.push('/planner' as any);
+      } else if (type === 'idea_ready') {
+        router.push({ pathname: '/ideas', params: data.ideaId ? { focus: String(data.ideaId) } : {} } as any);
       } else if (type === 'plan_reminder_2h' && planId) {
         // "2 hours to go. Tap if you're on your way." → straight to On my way.
         router.push({ pathname: '/plan-detail', params: { id: planId, onMyWay: '1' } });

@@ -11,6 +11,7 @@ export type FeedItem = {
   body: string;
   planId: string | null;
   roomId: string | null;
+  ideaId: string | null;
   read: boolean;
   count: number;
   updatedAtMs: number;
@@ -27,6 +28,7 @@ export function feedFromDocs(docs: { id: string; data: any }[]): FeedItem[] {
       body: str(data?.body),
       planId: str(data?.planId) || null,
       roomId: str(data?.roomId) || null,
+      ideaId: str(data?.ideaId) || null,
       read: data?.read !== false,
       count: Math.max(0, Math.floor(Number(data?.count)) || 0),
       updatedAtMs: planStartMs(data?.updatedAt) ?? 0,
@@ -46,6 +48,8 @@ export function feedTarget(item: FeedItem): Target | null {
   if (item.type === 'chat' && item.planId) {
     return { pathname: '/chat', params: { planId: item.planId, planTitle: item.title } };
   }
+  if (item.type === 'free_match' || item.type === 'weekly') return { pathname: '/planner', params: {} };
+  if (item.type === 'idea_ready') return { pathname: '/ideas', params: item.ideaId ? { focus: item.ideaId } : {} };
   if (item.type === 'plan_reminder_2h' && item.planId) {
     return { pathname: '/plan-detail', params: { id: item.planId, onMyWay: '1' } };
   }
@@ -65,6 +69,9 @@ const ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
   waitlist_promoted: 'enter-outline',
   plan_reminder_day: 'alarm-outline',
   plan_reminder_2h: 'navigate-outline',
+  free_match: 'sunny-outline',
+  weekly: 'calendar-outline',
+  idea_ready: 'bulb-outline',
 };
 
 export const feedIcon = (type: string): keyof typeof Ionicons.glyphMap => ICONS[type] ?? 'notifications-outline';
