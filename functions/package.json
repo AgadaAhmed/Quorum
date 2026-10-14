@@ -8,7 +8,9 @@
   "scripts": {
     "serve": "firebase emulators:start --only functions",
     "deploy": "firebase deploy --only functions",
-    "logs": "firebase functions:log"
+    "logs": "firebase functions:log",
+    "test": "node --test \"test/*.test.js\"",
+    "test:integration": "firebase emulators:exec --project demo-quorum --only firestore,functions \"node --test integration/\""
   },
   "dependencies": {
     "expo-server-sdk": "^7.2.0",

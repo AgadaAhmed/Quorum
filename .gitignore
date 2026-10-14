@@ -72,3 +72,6 @@ graphify-out/
 # Decoration art pipeline (generated/processed media)
 scripts/decorations/raw/
 scripts/decorations/out/
+
+# Functions emulator secrets (dummy values for local tests)
+functions/.secret.local
