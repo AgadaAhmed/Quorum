@@ -33,6 +33,14 @@ import { useTheme, useThemedStyles } from '../lib/ThemeContext';
 import { Ionicons } from '@expo/vector-icons';
 import { Label, SectionHeading, PickerModal } from '../components/create-plan/FormBits';
 import TemplatesModal from '../components/create-plan/TemplatesModal';
+import TimeOptionsEditor, { startingTimes } from '../components/create-plan/TimeOptionsEditor';
+import {
+  FINDING_A_TIME,
+  buildTimeOptions,
+  deviceTimeZone,
+  setAvailability,
+  validateTimeOptions,
+} from '../lib/coordination';
 import {
   CATEGORIES,
   VOTE_OPTIONS,
@@ -76,6 +84,9 @@ export default function CreatePlanScreen() {
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [time, setTime] = useState<Date>(() => new Date());
   const [showTimePicker, setShowTimePicker] = useState(false);
+  // "Find a time": the host offers 2–5 times and friends tick the ones they can make.
+  const [findTime, setFindTime] = useState(false);
+  const [timeChoices, setTimeChoices] = useState<(Date | null)[]>([]);
   const [requiredVotes, setRequiredVotes] = useState('3');
   const [isPaid, setIsPaid] = useState(false);
   const [price, setPrice] = useState('');
@@ -271,6 +282,13 @@ export default function CreatePlanScreen() {
         return;
       }
     }
+    if (findTime) {
+      const timeError = validateTimeOptions(timeChoices);
+      if (timeError) {
+        setError(timeError);
+        return;
+      }
+    }
 
     setLoading(true);
     try {
@@ -327,19 +345,25 @@ export default function CreatePlanScreen() {
             time.getMinutes()
           ).toISOString()
         : null;
+      // Find a time: no date yet — the server locks one when an option reaches
+      // the quorum, and keeps `votes` as the people who can make the leading one.
+      const timeOptions = findTime ? buildTimeOptions(timeChoices.filter((d): d is Date => !!d)) : null;
 
       const inviteCode = makeInviteCode();
       await setDoc(planRef, {
         title: trimmedTitle.slice(0, 80),
         description: description.trim().slice(0, 500),
         location: trimmedLocation.slice(0, 150),
-        date: formatDate(date) || '',
-        dateTimestamp,
+        date: timeOptions ? FINDING_A_TIME : formatDate(date) || '',
+        dateTimestamp: timeOptions ? null : dateTimestamp,
+        ...(timeOptions ? { timeOptions } : {}),
+        // Reminders go out at 18:00 the day before in the plan's own zone.
+        timeZone: deviceTimeZone(),
         category: category.trim() || null,
         requiredVotes: parseInt(requiredVotes, 10) || 3,
         isPaid,
         price: isPaid ? parseFloat(price) || 0 : 0,
-        votes: [uid],
+        votes: timeOptions ? [] : [uid],
         // Seed the plan with the creator plus any friends they picked to invite.
         // They can read it (participants can read private plans) and leave anytime;
         // the onPlanCreate function pings them. Dedupe in case of overlap.
@@ -371,6 +395,10 @@ export default function CreatePlanScreen() {
         coverStillUrl: coverGif?.stillUrl ?? null,
         coverImageUrl,
       });
+      if (timeOptions) {
+        // The host can make every time they offered (they can untick on the plan).
+        await setAvailability(planRef.id, uid, timeOptions.map((o) => o.id)).catch(() => {});
+      }
       if (fromRoomId) {
         // Drop a plan link into the DM this quorum was started from.
         try {
@@ -424,6 +452,8 @@ export default function CreatePlanScreen() {
     seededPlace,
     fromRoomId,
     selectedFriends,
+    findTime,
+    timeChoices,
   ]);
 
   const togglePoll = useCallback(() => {
@@ -635,6 +665,50 @@ export default function CreatePlanScreen() {
 
           <SectionHeading text="When" />
 
+          <View style={[styles.toggleRow, styles.whenModeRow]}>
+            {([false, true] as const).map((mode) => {
+              const active = findTime === mode;
+              return (
+                <TouchableOpacity
+                  key={String(mode)}
+                  style={[styles.toggleBtn, active && styles.toggleBtnActive]}
+                  activeOpacity={0.7}
+                  onPress={() => {
+                    if (mode && timeChoices.length === 0) {
+                      const picked = date
+                        ? new Date(date.getFullYear(), date.getMonth(), date.getDate(), time.getHours(), time.getMinutes())
+                        : null;
+                      setTimeChoices(startingTimes(picked));
+                    }
+                    setFindTime(mode);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                >
+                  <Ionicons
+                    name={mode ? 'calendar-number-outline' : 'time-outline'}
+                    size={16}
+                    color={active ? Colors.primary : Colors.textSecondary}
+                    style={styles.mr8}
+                  />
+                  <Text style={[styles.toggleText, active && styles.toggleTextActive]}>
+                    {mode ? 'Find a time' : 'One time'}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {findTime ? (
+            <>
+              <Label text="Times to choose from" />
+              <TimeOptionsEditor value={timeChoices} onChange={setTimeChoices} />
+              <Text style={styles.helperText}>
+                Friends tick every time they can make. The first time that reaches the quorum locks in.
+              </Text>
+            </>
+          ) : (
+          <>
           <Label text="Date" />
           <TouchableOpacity
             style={[styles.input, styles.timeRow]}
@@ -718,6 +792,8 @@ export default function CreatePlanScreen() {
                 style={styles.pickerSpinner}
               />
             </PickerModal>
+          )}
+          </>
           )}
 
           <Label text="Vote Deadline (optional)" />
@@ -1245,6 +1321,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   voteChipText: { color: Colors.textSecondary, fontWeight: FontWeight.bold, fontSize: FontSize.md },
   voteChipTextActive: { color: Colors.background },
   toggleRow: { flexDirection: 'row', gap: Spacing.sm },
+  whenModeRow: { marginBottom: Spacing.sm },
   venueBanner: {
     height: 160,
     borderRadius: Radius.md,
