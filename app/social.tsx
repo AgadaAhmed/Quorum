@@ -1025,6 +1025,26 @@ export default function SocialScreen() {
             contentContainerStyle={LIST_CONTENT}
             renderItem={renderFriendItem}
             removeClippedSubviews
+            ListHeaderComponent={
+              friendFilter.trim() ? null : (
+                <TouchableOpacity
+                  style={styles.squadsRow}
+                  onPress={() => router.push('/squads' as any)}
+                  activeOpacity={0.8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Squads"
+                >
+                  <View style={styles.squadsIcon}>
+                    <Ionicons name="people-circle-outline" size={22} color={Colors.text} />
+                  </View>
+                  <View style={styles.squadsText}>
+                    <Text style={styles.squadsTitle}>Squads</Text>
+                    <Text style={styles.squadsSub}>Group the friends you always plan with</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} />
+                </TouchableOpacity>
+              )
+            }
             ListEmptyComponent={
               friendFilter.trim() ? (
                 <EmptyState
@@ -1051,6 +1071,21 @@ export default function SocialScreen() {
 }
 
 const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
+  squadsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    padding: Spacing.md,
+    marginBottom: Spacing.sm,
+    borderRadius: Radius.md,
+    borderWidth: 2,
+    borderColor: Colors.border,
+    backgroundColor: Colors.backgroundAlt,
+  },
+  squadsIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.surfaceRaised },
+  squadsText: { flex: 1 },
+  squadsTitle: { color: Colors.text, fontSize: FontSize.md, fontWeight: FontWeight.bold },
+  squadsSub: { color: Colors.textSecondary, fontSize: FontSize.xs, marginTop: 1 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

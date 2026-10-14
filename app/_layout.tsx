@@ -239,6 +239,10 @@ function RootNavigator() {
         <Stack.Screen name="sos" options={{ animation: 'fade', gestureEnabled: false }} />
         <Stack.Screen name="sos-watch" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="sos-contacts" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="planner" options={{ animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="ideas" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="squads" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="squad" options={{ animation: 'slide_from_right' }} />
       </Stack>
       <OfflineBanner />
       {user && profileComplete ? <SosWatcher uid={user.uid} /> : null}
