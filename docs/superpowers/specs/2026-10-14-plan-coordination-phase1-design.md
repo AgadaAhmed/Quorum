@@ -179,6 +179,27 @@ Categories: `nudges`, `reminders`, `waitlist`, `oneMoreYes` (existing pushes sta
   tick → lock → reminder → on my way.
 - **Website:** same loop in a browser, including a real web push.
 
+## As built (2026-10-14) — changes from the design above
+
+- **Older app versions** can't render new UI: a find-a-time plan's `date` reads "Finding a time" until a
+  time locks, and the rules refuse direct votes/confirms on it (they see a failed-vote toast).
+- **Nudge limit** lives in server-only `nudges/{planId}__{from}__{to}` docs, not on the plan.
+- **Server fields** also include `startAt` (normalised Timestamp for the reminder query; the app writes
+  ISO strings, the website Timestamps) and `confirmedAt`. One-off backfill: `scripts/backfill-plan-startAt.mjs`
+  (applied to 18 plans).
+- **Member records** are readable by participants and the host only (positions are private to the plan);
+  people on a waitlist read the plan doc, not members or chat.
+- **Joining:** `joinPlanByCode` queues only when the caller passes `allowWaitlist` (current app + site);
+  `joinWaitlist` joins a public plan outright when it has room and nobody is waiting.
+- **"1 more yes"** waits until someone besides the host has said yes.
+- **Browser push** uses Firebase's default Web Push key, so no console key step was needed (optional
+  `VITE_FIREBASE_VAPID_KEY`). Verified end to end: token → FCM → service worker showed the notification.
+- **Added at the user's request:** a vote push ("Kea is in · 3/5"; "picked the times they can make" on
+  find-a-time plans), push categories `messages` and `votes`, and an in-app notification list
+  `users/{uid}/notifications` (one row per conversation/plan event with an unread count) on the app's
+  Activity tab and the website's Activity page — DMs, plan chat, votes, invites, joins, confirmations,
+  nudges, reminders, waitlist moves, "1 more yes".
+
 ## Out of scope (Phase 1)
 - Paid traffic ETAs (Google Routes API).
 - +1s affecting capacity or quorum.
