@@ -120,6 +120,17 @@ taps. Web — Events page free bar + links, nav gets **Plan** (planner), Friends
   from idea → idea planned.
 - App + web unit tests for the client helpers (windows, sorting, pre-fill params).
 
+## As built (2026-10-14)
+
+- Built and deployed as designed (rules, 6 new functions, website); the app needs a build.
+- Weekly squad plans carry a typed location but no venue coordinates, so "On my way" isn't offered on
+  them (it needs a venue pin); the squad screen adds, pauses and removes weekly plans (full edit is
+  rules-ready but has no UI yet).
+- "This weekend" may be set any day; the rules allow a free status up to 7 days ahead for that reason.
+- Browser notifications for the new types open `/app/planner` (free, weekly) and `/app/ideas#<id>`.
+- Tests: 11 unit (functions/test/hangouts.test.js), 42 rules, 4 emulator end-to-end
+  (functions/integration/hangouts.int.test.js), 10 app + 6 website helper tests.
+
 ## Out of scope (Phase 2)
 - Squad group chat (squads plan through plan chats for now).
 - Per-user time zones for the Thursday prompt (fixed at 18:00 Johannesburg).
