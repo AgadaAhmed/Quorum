@@ -36,6 +36,7 @@ export default function TimeOptionsCard({
   personOf,
   onToggle,
   onLock,
+  onJoin,
   busy,
 }: {
   plan: CoordinationPlan & { requiredVotes?: number };
@@ -46,6 +47,8 @@ export default function TimeOptionsCard({
   personOf: (uid: string) => Person;
   onToggle: (optionId: string) => void;
   onLock: (optionId: string, label: string) => void;
+  /** Public plan with room, viewer not in it: join so they can pick times. */
+  onJoin?: () => void;
   busy: boolean;
 }) {
   const Colors = useTheme();
@@ -150,7 +153,13 @@ export default function TimeOptionsCard({
         );
       })}
 
-      {!isParticipant && <Text style={styles.footer}>Join the plan to pick times.</Text>}
+      {!isParticipant && (onJoin ? (
+        <TouchableOpacity style={styles.joinBtn} onPress={onJoin} disabled={busy} accessibilityRole="button">
+          <Text style={styles.joinText}>Join to pick times</Text>
+        </TouchableOpacity>
+      ) : (
+        <Text style={styles.footer}>Join the plan to pick times.</Text>
+      ))}
     </View>
   );
 }
@@ -214,4 +223,13 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   },
   lockText: { color: Colors.text, fontSize: FontSize.xs, fontWeight: FontWeight.bold },
   footer: { color: Colors.textMuted, fontSize: FontSize.sm, marginTop: Spacing.xs },
+  joinBtn: {
+    minHeight: 48,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: Spacing.xs,
+  },
+  joinText: { color: Colors.background, fontSize: FontSize.md, fontWeight: FontWeight.bold },
 });

@@ -231,6 +231,9 @@ function oneMoreYesRecipients(plan, members, nowMs) {
     yes = plan.votes || [];
   }
   if (yes.length !== need - 1) return [];
+  // Momentum means someone besides the host said yes — not just the host's
+  // own ticks when they made the plan.
+  if (!yes.some((u) => u !== plan.createdBy)) return [];
   return participants.filter((u) => !yes.includes(u));
 }
 

@@ -192,6 +192,13 @@ test('oneMoreYesRecipients on a find-a-time plan uses the leading option', () =>
   assert.deepEqual(co.oneMoreYesRecipients(timePlan(), members, NOW), ['a', 'c']);
 });
 
+test('no "1 more yes" while the host is the only yes (e.g. their own ticks at creation)', () => {
+  const hostOnly = [{ uid: 'h', availability: ['o1', 'o2'] }];
+  assert.deepEqual(co.oneMoreYesRecipients(timePlan({ createdBy: 'h', participants: ['h', 'b', 'c'] }), hostOnly, NOW), []);
+  const plan = { status: 'pending', createdBy: 'h', requiredVotes: 2, participants: ['h', 'b'], votes: ['h'] };
+  assert.deepEqual(co.oneMoreYesRecipients(plan, [], NOW), []);
+});
+
 test('scheduleChanges keeps startAt in step and resets reminders when the time moves', () => {
   assert.deepEqual(co.scheduleChanges(null, { dateTimestamp: iso(SAT_19) }), { startAtMs: SAT_19 });
   assert.deepEqual(co.scheduleChanges({ dateTimestamp: iso(SAT_19) }, { dateTimestamp: iso(SAT_19), startAt: { toMillis: () => SAT_19 } }), {});

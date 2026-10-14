@@ -926,7 +926,12 @@ exports.onPlanUpdate = onDocumentUpdated('plans/{planId}', async (event) => {
       try {
         const names = await Promise.all(newVoters.map(displayNameOf));
         const who = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-        await pushToUids((after.participants || []).filter((u) => !newVoters.includes(u)), {
+        // Joining and voting in one go (Discover's Join): the host already gets
+        // "Someone joined your plan", so they skip this one.
+        const joinedNow = newVoters.every((v) => !(before.participants || []).includes(v));
+        const recipients = (after.participants || [])
+          .filter((u) => !newVoters.includes(u) && !(joinedNow && u === after.createdBy));
+        await pushToUids(recipients, {
           title,
           body: after.status === 'confirmed'
             ? `${who} ${newVoters.length === 1 ? 'is' : 'are'} in too`

@@ -1261,7 +1261,8 @@ export default function PlanDetailScreen() {
             personOf={personOf}
             onToggle={handleToggleTime}
             onLock={handleLockTime}
-            busy={timeBusy}
+            onJoin={plan.isPublic && !isParticipant && !showWaitlist ? handleJoinWaitlist : undefined}
+            busy={timeBusy || waitBusy}
           />
         </AnimatedCard>
       ) : (
