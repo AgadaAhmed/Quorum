@@ -20,9 +20,9 @@ describe('did it happen?', () => {
   });
 
   it('counts who was there', () => {
-    const happened = { ...plan, happened: 'yes', votes: ['a', 'c'], participants: ['a', 'b', 'c'] };
+    const happened = { ...plan, happened: 'yes' as const, votes: ['a', 'c'], participants: ['a', 'b', 'c'] };
     expect(attendees(happened, [m('b', { happened: true }), m('c', { happened: false })]).sort()).toEqual(['a', 'b']);
-    expect(attendees({ ...happened, happened: 'no' }, [])).toEqual([]);
+    expect(attendees({ ...happened, happened: 'no' as const }, [])).toEqual([]);
   });
 });
 
