@@ -34,6 +34,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Label, SectionHeading, PickerModal } from '../components/create-plan/FormBits';
 import TemplatesModal from '../components/create-plan/TemplatesModal';
 import TimeOptionsEditor, { startingTimes } from '../components/create-plan/TimeOptionsEditor';
+import { parseInvite } from '../lib/hangoutsCore';
 import {
   FINDING_A_TIME,
   buildTimeOptions,
@@ -58,8 +59,19 @@ type Friend = { id: string; displayName: string; username?: string };
 
 export default function CreatePlanScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ title?: string; placeJson?: string; fromRoomId?: string }>();
+  const params = useLocalSearchParams<{
+    title?: string;
+    placeJson?: string;
+    fromRoomId?: string;
+    // Pre-fills from the planner, ideas board and squads (lib/hangoutsCore planPrefill).
+    when?: string;
+    invite?: string;
+    inviteLabel?: string;
+    squadId?: string;
+    fromIdeaId?: string;
+  }>();
   const fromRoomId = params.fromRoomId;
+  const prefillInvite = useMemo(() => parseInvite(params.invite), [params.invite]);
   const confettiRef = useRef<ConfettiRef>(null);
   const { celebrate, glowStyle } = useCelebration();
   const Colors = useTheme();
@@ -187,6 +199,30 @@ export default function CreatePlanScreen() {
   useEffect(() => {
     if (!auth.currentUser) router.replace('/(auth)/login');
   }, [router]);
+
+  // Pre-fills (planner / ideas / squads): title, time and who to invite, once.
+  const prefilledRef = useRef(false);
+  const [prefillOn, setPrefillOn] = useState(prefillInvite.length > 0);
+  useEffect(() => {
+    if (prefilledRef.current) return;
+    prefilledRef.current = true;
+    if (params.title && !seededPlace) {
+      titleEditedRef.current = true;
+      setTitle(String(params.title).slice(0, 80));
+    }
+    const when = params.when ? new Date(String(params.when)) : null;
+    if (when && !Number.isNaN(when.getTime()) && when.getTime() > Date.now()) {
+      setDate(when);
+      setTime(when);
+    }
+    if (prefillInvite.length) setSelectedFriends((prev) => [...new Set([...prev, ...prefillInvite])]);
+    // Seed once, from the params the screen opened with.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const dropPrefillInvite = useCallback(() => {
+    setPrefillOn(false);
+    setSelectedFriends((prev) => prev.filter((id) => !prefillInvite.includes(id)));
+  }, [prefillInvite]);
 
   const toggleFriend = useCallback((id: string) => {
     setSelectedFriends((prev) =>
@@ -359,6 +395,10 @@ export default function CreatePlanScreen() {
         ...(timeOptions ? { timeOptions } : {}),
         // Reminders go out at 18:00 the day before in the plan's own zone.
         timeZone: deviceTimeZone(),
+        // Made with a squad / from an idea on the ideas board (the server marks
+        // the idea as planned).
+        ...(params.squadId ? { squadId: String(params.squadId) } : {}),
+        ...(params.fromIdeaId ? { fromIdeaId: String(params.fromIdeaId) } : {}),
         category: category.trim() || null,
         requiredVotes: parseInt(requiredVotes, 10) || 3,
         isPaid,
@@ -454,6 +494,8 @@ export default function CreatePlanScreen() {
     selectedFriends,
     findTime,
     timeChoices,
+    params.squadId,
+    params.fromIdeaId,
   ]);
 
   const togglePoll = useCallback(() => {
@@ -1041,6 +1083,17 @@ export default function CreatePlanScreen() {
           )}
 
           <SectionHeading text="Invite friends (optional)" />
+          {prefillOn && prefillInvite.length > 0 && (
+            <View style={styles.prefillChip}>
+              <Ionicons name="people" size={16} color={Colors.primary} />
+              <Text style={styles.prefillText} numberOfLines={1}>
+                Inviting {params.inviteLabel ? `${params.inviteLabel} ` : ''}({prefillInvite.length})
+              </Text>
+              <TouchableOpacity onPress={dropPrefillInvite} hitSlop={HIT_SLOP} accessibilityRole="button" accessibilityLabel="Don't invite them">
+                <Ionicons name="close" size={16} color={Colors.textMuted} />
+              </TouchableOpacity>
+            </View>
+          )}
           {friends.length === 0 ? (
             <Text style={styles.helperText}>
               Add friends to invite them straight into a plan. You can also share the
@@ -1321,6 +1374,20 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   voteChipText: { color: Colors.textSecondary, fontWeight: FontWeight.bold, fontSize: FontSize.md },
   voteChipTextActive: { color: Colors.background },
   toggleRow: { flexDirection: 'row', gap: Spacing.sm },
+  prefillChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: Radius.full,
+    borderWidth: 2,
+    borderColor: Colors.primary,
+    backgroundColor: Colors.primaryDim,
+    marginBottom: Spacing.sm,
+  },
+  prefillText: { color: Colors.primary, fontSize: FontSize.sm, fontWeight: FontWeight.bold, flexShrink: 1 },
   whenModeRow: { marginBottom: Spacing.sm },
   venueBanner: {
     height: 160,
