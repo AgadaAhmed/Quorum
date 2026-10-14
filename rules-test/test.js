@@ -672,6 +672,25 @@ async function check(name, promise) {
   await check('public join with room and no queue still works',
     assertSucceeds(updateDoc(doc(carol, 'plans/pub1'), { participants: arrayUnion('carol'), votes: arrayUnion('carol') })));
 
+  console.log('\nNotification list:');
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'users/bob/notifications/chat-p1'), {
+      type: 'chat', title: 'Braai', body: 'Alice: see you there', planId: 'p1', roomId: null, read: false, count: 3,
+    });
+  });
+  await check('owner CAN read their notifications',
+    assertSucceeds(getDocs(collection(bob, 'users/bob/notifications'))));
+  await check('others CANNOT read your notifications',
+    assertFails(getDocs(collection(carol, 'users/bob/notifications'))));
+  await check('owner CAN mark one read',
+    assertSucceeds(updateDoc(doc(bob, 'users/bob/notifications/chat-p1'), { read: true, count: 0 })));
+  await check('owner CANNOT rewrite a notification',
+    assertFails(updateDoc(doc(bob, 'users/bob/notifications/chat-p1'), { body: 'forged' })));
+  await check('nobody CAN create notifications from the app',
+    assertFails(setDoc(doc(alice, 'users/bob/notifications/x'), { type: 'chat', title: 'x', body: 'x', read: false, count: 1 })));
+  await check('owner CAN clear a notification',
+    assertSucceeds(deleteDoc(doc(bob, 'users/bob/notifications/chat-p1'))));
+
   await testEnv.cleanup();
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed === 0 ? 0 : 1);

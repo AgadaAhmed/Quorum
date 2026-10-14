@@ -159,6 +159,46 @@ test('nudgeFriend: once a day, and never someone who already answered', async ()
   assert.equal((await call('nudgeFriend', 'x', { planId: ref.id, toUid: 'b' })).error, 'PERMISSION_DENIED');
 });
 
+const feed = (uid, key) => db.collection('users').doc(uid).collection('notifications').doc(key);
+
+test('a yes vote notifies the others in the plan (one collapsing entry each)', async () => {
+  const ref = db.collection('plans').doc(`it-vote-${Date.now()}`);
+  await ref.set({
+    title: 'Sushi', createdBy: 'a', participants: ['a', 'b', 'c'], votes: ['a'], requiredVotes: 5,
+    status: 'pending', isPublic: false,
+  });
+  await ref.update({ votes: ['a', 'b'] });
+  const forA = await waitFor(feed('a', `votes-${ref.id}`), (n) => n.count === 1);
+  assert.equal(forA.type, 'vote');
+  assert.equal(forA.title, 'Sushi');
+  assert.match(forA.body, /is in · 2\/5$/);
+  assert.equal(forA.read, false);
+  await waitFor(feed('c', `votes-${ref.id}`), (n) => n.count === 1);
+  assert.equal((await feed('b', `votes-${ref.id}`).get()).exists, false, 'the voter is not told about their own vote');
+
+  await ref.update({ votes: ['a', 'b', 'c'] });
+  await waitFor(feed('a', `votes-${ref.id}`), (n) => n.count === 2);
+});
+
+test('plan chat and DMs land in the notification list', async () => {
+  const planId = `it-chat-${Date.now()}`;
+  await db.collection('plans').doc(planId).set({
+    title: 'Hike', createdBy: 'a', participants: ['a', 'b'], votes: ['a'], requiredVotes: 2, status: 'pending', isPublic: false,
+  });
+  await db.collection('chats').doc(planId).collection('messages').add({ text: 'Bring water', senderId: 'a', senderName: 'Ann' });
+  const chat = await waitFor(feed('b', `chat-${planId}`), (n) => n.count === 1);
+  assert.equal(chat.body, 'Ann: Bring water');
+  assert.equal(chat.planId, planId);
+
+  const roomId = `dm__a__b${Date.now()}`;
+  await db.collection('chats').doc(roomId).set({ participants: ['a', `b${roomId.slice(-13)}`] });
+  await db.collection('chats').doc(roomId).collection('messages').add({ text: 'Hey!', senderId: 'a', senderName: 'Ann' });
+  const dm = await waitFor(feed(`b${roomId.slice(-13)}`, `dm-${roomId}`), (n) => n.count === 1);
+  assert.equal(dm.title, 'Ann');
+  assert.equal(dm.body, 'Hey!');
+  assert.equal(dm.roomId, roomId);
+});
+
 test('startAt follows the plan time, and a moved time resets the reminders', async () => {
   const ref = db.collection('plans').doc(`it-start-${Date.now()}`);
   const t1 = new Date(Date.now() + 2 * DAY).toISOString();

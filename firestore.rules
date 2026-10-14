@@ -47,6 +47,17 @@ service cloud.firestore {
         allow read, write: if isAuth() && request.auth.uid == uid;
       }
 
+      // In-app notification list (messages, votes, reminders…), written by
+      // Cloud Functions. The owner reads it, marks items read (count back to
+      // 0) and clears them; nobody else touches it.
+      match /notifications/{notificationId} {
+        allow read, delete: if isAuth() && request.auth.uid == uid;
+        allow update: if isAuth() && request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'count'])
+          && request.resource.data.read == true
+          && request.resource.data.count == 0;
+      }
+
       // Owner creates their own doc, but cannot self-assign a paid tier on create.
       allow create: if isAuth() && request.auth.uid == uid
         && (!('subscriptionTier' in request.resource.data)

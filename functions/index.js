@@ -73,9 +73,10 @@ function webPushMessage(token, { title, body, payload, collapseId, urgent }) {
  * still reaches people who muted Quorum's notifications — they agreed to be
  * someone's SOS contact.
  */
-async function pushToUids(uids, { title, body, data, collapseId, urgent = false, category = null }) {
+async function pushToUids(uids, { title, body, data, collapseId, urgent = false, category = null, feedKey = null }) {
   const unique = [...new Set(uids)].filter(Boolean);
   if (unique.length === 0) return;
+  if (feedKey) await addToFeed(unique, { key: feedKey, title, body, data });
   const snaps = await db.getAll(...unique.map((u) => db.collection('users').doc(u)));
   const privSnaps = await db.getAll(...unique.map((u) => privateRef(u)));
   const messages = [];
@@ -161,6 +162,33 @@ async function pushToUids(uids, { title, body, data, collapseId, urgent = false,
     } catch (err) {
       logger.error('Expo push send failed', err);
     }
+  }
+}
+
+/**
+ * The in-app notification list (users/{uid}/notifications, shown on the
+ * Activity screens of the app and website). One doc per conversation or plan
+ * event (`key`), updated in place with a running unread count, so a busy chat
+ * is one row rather than a hundred. Written for everyone named, whatever their
+ * push settings. Never throws.
+ */
+async function addToFeed(uids, { key, title, body, data }) {
+  const d = data || {};
+  for (let i = 0; i < uids.length; i += 400) {
+    const batch = db.batch();
+    for (const uid of uids.slice(i, i + 400)) {
+      batch.set(db.collection('users').doc(uid).collection('notifications').doc(key), {
+        type: d.type || 'other',
+        title: String(title || ''),
+        body: String(body || ''),
+        planId: d.planId || null,
+        roomId: d.roomId || null,
+        read: false,
+        count: FieldValue.increment(1),
+        updatedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+    }
+    await batch.commit().catch((err) => logger.error('feed write failed', key, err && err.message ? err.message : err));
   }
 }
 
@@ -882,7 +910,36 @@ exports.onPlanUpdate = onDocumentUpdated('plans/{planId}', async (event) => {
       body: msg.body,
       data: { type: 'plan_confirmed', planId },
       collapseId: `plan-${planId}`,
+      feedKey: `confirmed-${planId}`,
     });
+  }
+
+  // Someone said yes → the others in the plan hear about it (one collapsing
+  // notification per plan). Not when that vote reached the quorum ("Quorum
+  // reached!" follows), and not on an open find-a-time plan, whose votes the
+  // server sets from the ticked times.
+  const newVoters = (after.votes || []).filter((v) => !(before.votes || []).includes(v));
+  if (newVoters.length && before.status === after.status && !co.isTimeUnlocked(after)) {
+    const required = co.quorumOf(after);
+    const yes = (after.votes || []).length;
+    if (after.status === 'confirmed' || yes < required) {
+      try {
+        const names = await Promise.all(newVoters.map(displayNameOf));
+        const who = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+        await pushToUids((after.participants || []).filter((u) => !newVoters.includes(u)), {
+          title,
+          body: after.status === 'confirmed'
+            ? `${who} ${newVoters.length === 1 ? 'is' : 'are'} in too`
+            : `${who} ${newVoters.length === 1 ? 'is' : 'are'} in · ${yes}/${required}`,
+          data: { type: 'vote', planId },
+          collapseId: `votes-${planId}`,
+          category: 'votes',
+          feedKey: `votes-${planId}`,
+        });
+      } catch (err) {
+        logger.error('vote push failed', planId, err && err.message ? err.message : err);
+      }
+    }
   }
 
   // Spots opened (someone left or was removed, or the cap went up) → move the
@@ -906,6 +963,7 @@ exports.onPlanUpdate = onDocumentUpdated('plans/{planId}', async (event) => {
           data: { type: 'waitlist_promoted', planId },
           collapseId: `plan-${planId}`,
           category: 'waitlist',
+          feedKey: `waitlist-${planId}`,
         });
       }
     } catch (err) {
@@ -961,6 +1019,7 @@ exports.onPlanUpdate = onDocumentUpdated('plans/{planId}', async (event) => {
         title: 'Someone joined your plan',
         body: `${name} joined "${title}"`,
         data: { type: 'plan_join', planId },
+        feedKey: `join-${planId}`,
       });
     }
   }
@@ -1027,6 +1086,7 @@ exports.onPlanCreate = onDocumentCreated('plans/{planId}', async (event) => {
     body: `${inviterName} invited you to "${title}"`,
     data: { type: 'plan_invite', planId },
     collapseId: `plan-invite-${planId}`,
+    feedKey: `invite-${planId}`,
   });
 });
 
@@ -1062,6 +1122,7 @@ async function sendOneMoreYes(planId, plan, uids) {
     data: { type: 'one_more_yes', planId },
     collapseId: `plan-${planId}`,
     category: 'oneMoreYes',
+    feedKey: `omy-${planId}`,
   });
 }
 
@@ -1074,8 +1135,34 @@ exports.onPlanMemberWritten = onDocumentWritten('plans/{planId}/members/{memberI
   const after = event.data.after && event.data.after.exists ? event.data.after.data() : null;
   // +1s and "on my way" (every few seconds while travelling) don't move the tally.
   if (sameList(before && before.availability, after && after.availability)) return;
-  await retallyTimes(event.params.planId);
+  const planId = event.params.planId;
+  await retallyTimes(planId);
+  // Someone answered for the first time → the others hear (the "vote" of a
+  // find-a-time plan). Not the host's own ticks when they create it.
+  const answered = !(before && Array.isArray(before.availability) && before.availability.length)
+    && after && Array.isArray(after.availability) && after.availability.length > 0;
+  if (answered) await notifyTimesPicked(planId, event.params.memberId);
 });
+
+async function notifyTimesPicked(planId, uid) {
+  try {
+    const snap = await db.collection('plans').doc(planId).get();
+    if (!snap.exists) return;
+    const plan = snap.data();
+    if (plan.createdBy === uid || !co.isFindATime(plan)) return;
+    const name = await displayNameOf(uid);
+    await pushToUids((plan.participants || []).filter((u) => u !== uid), {
+      title: plan.title || 'Your plan',
+      body: `${name} picked the times they can make`,
+      data: { type: 'vote', planId },
+      collapseId: `votes-${planId}`,
+      category: 'votes',
+      feedKey: `votes-${planId}`,
+    });
+  } catch (err) {
+    logger.error('times-picked push failed', planId, err && err.message ? err.message : err);
+  }
+}
 
 /** Recount a find-a-time plan's options; lock one that reached the quorum. */
 async function retallyTimes(planId) {
@@ -1208,6 +1295,7 @@ exports.nudgeFriend = onCall(async (request) => {
     data: { type: 'nudge', planId },
     collapseId: `nudge-${planId}`,
     category: 'nudges',
+    feedKey: `nudge-${planId}`,
   });
   return { ok: true };
 });
@@ -1239,6 +1327,7 @@ exports.sendPlanReminders = onSchedule('every 15 minutes', async () => {
           data: { type: msg.type, planId: doc.id },
           collapseId: `remind-${doc.id}`,
           category: 'reminders',
+          feedKey: `remind-${doc.id}`,
         });
       }
     } catch (err) {
@@ -1338,6 +1427,8 @@ exports.onChatMessage = onDocumentCreated(
         body: preview,
         data: { type: 'dm', roomId },
         collapseId: `dm-${roomId}`,
+        category: 'messages',
+        feedKey: `dm-${roomId}`,
       });
       return;
     }
@@ -1353,6 +1444,8 @@ exports.onChatMessage = onDocumentCreated(
       body: `${msg.senderName || 'Someone'}: ${preview}`,
       data: { type: 'chat', planId: roomId },
       collapseId: `chat-${roomId}`,
+      category: 'messages',
+      feedKey: `chat-${roomId}`,
     });
   }
 );
