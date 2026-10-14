@@ -802,6 +802,37 @@ async function check(name, promise) {
   await check('the one who added it CAN delete it',
     assertSucceeds(deleteDoc(doc(bob, 'recurringPlans/r1'))));
 
+  // ─────────────── Phase 3: did it happen, chip in, stats ───────────────
+  console.log('\nAfter the plan:');
+  await seedCoordination();
+  await check('a participant CAN say it happened',
+    assertSucceeds(setDoc(doc(bob, 'plans/lockedtime/members/bob'), { happened: true, updatedAt: serverTimestamp() })));
+  await check('"happened" must be true or false',
+    assertFails(setDoc(doc(bob, 'plans/lockedtime/members/bob'), { happened: 'yes', updatedAt: serverTimestamp() })));
+  await check('a participant CAN mark themselves paid',
+    assertSucceeds(setDoc(doc(bob, 'plans/lockedtime/members/bob'), { paid: true, updatedAt: serverTimestamp() }, { merge: true })));
+  await check('nobody CAN set the outcome from the app',
+    assertFails(updateDoc(doc(alice, 'plans/lockedtime'), { happened: 'yes' })));
+  await check('the host CAN set up chip in',
+    assertSucceeds(updateDoc(doc(alice, 'plans/lockedtime'), { chipIn: { amount: 900, mode: 'split', payTo: 'PayShap 082 000 0000' } })));
+  await check('chip in needs a real amount',
+    assertFails(updateDoc(doc(alice, 'plans/lockedtime'), { chipIn: { amount: -5, mode: 'each', payTo: '' } })));
+  await check('chip in mode is each or split',
+    assertFails(updateDoc(doc(alice, 'plans/lockedtime'), { chipIn: { amount: 50, mode: 'whatever', payTo: '' } })));
+  await check('a participant CANNOT set up chip in',
+    assertFails(updateDoc(doc(bob, 'plans/lockedtime'), { chipIn: { amount: 1, mode: 'each', payTo: 'me' } })));
+  await check('the host CAN confirm someone paid',
+    assertSucceeds(updateDoc(doc(alice, 'plans/lockedtime'), { 'chipInConfirmed.bob': true })));
+  await check('a participant CANNOT confirm payments',
+    assertFails(updateDoc(doc(bob, 'plans/lockedtime'), { 'chipInConfirmed.alice': true })));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'userStats/bob'), { happened: 4, weekStreak: 2 });
+  });
+  await check('signed-in users CAN read stats',
+    assertSucceeds(getDoc(doc(carol, 'userStats/bob'))));
+  await check('nobody CAN write stats from the app',
+    assertFails(setDoc(doc(bob, 'userStats/bob'), { happened: 999 })));
+
   await testEnv.cleanup();
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed === 0 ? 0 : 1);

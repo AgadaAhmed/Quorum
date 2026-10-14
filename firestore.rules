@@ -130,7 +130,18 @@ service cloud.firestore {
       // by the creator at create; after that the server owns them.
       function serverOnlyKeys() {
         return ['waitlist', 'timeOptions', 'lockedOptionId', 'timeZone', 'reminders',
-                'oneMoreYesSent', 'startAt', 'confirmedAt'];
+                'oneMoreYesSent', 'startAt', 'confirmedAt',
+                'happened', 'happenedYes', 'happenedNo', 'happenedAt', 'happenedAskedAt'];
+      }
+      // Chip in (host only): an amount each or to split, and how to pay — Quorum
+      // never touches the money. Confirmed payments are a uid → true map.
+      function validChipIn(c) {
+        return c == null || (c is map
+          && c.keys().hasOnly(['amount', 'mode', 'payTo', 'note'])
+          && c.amount is number && c.amount > 0 && c.amount <= 100000
+          && c.mode in ['each', 'split']
+          && c.payTo is string && c.payTo.size() <= 200
+          && (!('note' in c) || (c.note is string && c.note.size() <= 200)));
       }
       // A find-a-time plan before its time locks: the server owns votes and status.
       function timeUnlocked() {
@@ -160,7 +171,8 @@ service cloud.firestore {
       allow create: if isAuth()
         && incoming().createdBy == uid()
         && uid() in incoming().participants
-        && !incoming().keys().hasAny(['waitlist', 'lockedOptionId', 'reminders', 'oneMoreYesSent', 'startAt', 'confirmedAt'])
+        && !incoming().keys().hasAny(['waitlist', 'lockedOptionId', 'reminders', 'oneMoreYesSent', 'startAt', 'confirmedAt',
+                                      'happened', 'happenedYes', 'happenedNo', 'happenedAt', 'happenedAskedAt'])
         && validTimeOptions(incoming());
 
       // Once anyone besides the creator has committed, the goal and deadline
@@ -180,6 +192,8 @@ service cloud.firestore {
           && !changedKeys().hasAny(['votes', 'status', 'participants', 'admins', 'createdBy'])
           && !changedKeys().hasAny(serverOnlyKeys())
           && !(timeUnlocked() && changedKeys().hasAny(['date', 'dateTimestamp']))
+          && (!changedKeys().hasAny(['chipIn']) || validChipIn(incoming().get('chipIn', null)))
+          && (!changedKeys().hasAny(['chipInConfirmed']) || incoming().chipInConfirmed is map)
           && !(othersCommitted() && changedKeys().hasAny(['requiredVotes', 'voteDeadline']))) ||
 
         // 2. Vote: toggle only your own vote (public plans or plans you're in).
@@ -269,7 +283,9 @@ service cloud.firestore {
             && t.lng is number && t.lng >= -180 && t.lng <= 180;
         }
         function validMember(d) {
-          return d.keys().hasOnly(['availability', 'plusOnes', 'onMyWay', 'updatedAt'])
+          return d.keys().hasOnly(['availability', 'plusOnes', 'onMyWay', 'happened', 'paid', 'updatedAt'])
+            && (!('happened' in d) || d.happened is bool)
+            && (!('paid' in d) || d.paid is bool)
             && (!('availability' in d) || (d.availability is list && d.availability.size() <= 5))
             && (!('plusOnes' in d) || (d.plusOnes is int && d.plusOnes >= 0 && d.plusOnes <= 5))
             && (!('onMyWay' in d) || d.onMyWay == null || validTrip(d.onMyWay))
@@ -421,6 +437,13 @@ service cloud.firestore {
       allow read: if isAuth() && (request.auth.uid == uid || request.auth.uid in resource.data.viewers);
       allow create, update: if isAuth() && request.auth.uid == uid && validLocation();
       allow delete: if isAuth() && request.auth.uid == uid;
+    }
+
+    // ── Stats (plans that happened, week streaks) ──────────────────────────────
+    // Written only by Cloud Functions; shown on profiles.
+    match /userStats/{uid} {
+      allow read: if isAuth();
+      allow write: if false;
     }
 
     // ── Free now ──────────────────────────────────────────────────────────────

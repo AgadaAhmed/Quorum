@@ -33,6 +33,8 @@ const { Expo } = require('expo-server-sdk');
 const co = require('./coordination');
 // Free now, the Thursday prompt, ideas, squads' weekly plans: the decisions.
 const hg = require('./hangouts');
+// Did it happen, the recap, chip in, streaks: the decisions.
+const ap = require('./afterplan');
 
 const { FieldValue, Timestamp } = require('firebase-admin/firestore');
 
@@ -50,6 +52,7 @@ const webTokensOf = (p) =>
 function webLinkFor(payload) {
   if (payload.type === 'free_match' || payload.type === 'weekly') return '/app/planner';
   if (payload.type === 'idea_ready') return payload.ideaId ? `/app/ideas#${payload.ideaId}` : '/app/ideas';
+  if (payload.type === 'streak' && payload.squadId) return `/app/squads/${payload.squadId}`;
   if (payload.planId) return `/app/event/${payload.planId}`;
   if (payload.type === 'dm' && payload.roomId) return `/app/chat/${payload.roomId}`;
   if (payload.type === 'friend_request' || payload.type === 'friend_accepted') return '/app/friends';
@@ -188,6 +191,7 @@ async function addToFeed(uids, { key, title, body, data }) {
         planId: d.planId || null,
         roomId: d.roomId || null,
         ideaId: d.ideaId || null,
+        squadId: d.squadId || null,
         read: false,
         count: FieldValue.increment(1),
         updatedAt: FieldValue.serverTimestamp(),
@@ -994,6 +998,27 @@ exports.onPlanUpdate = onDocumentUpdated('plans/{planId}', async (event) => {
     await planRef.update(patch).catch((err) => logger.error('schedule fields failed', planId, err && err.message));
   }
 
+  // The host set up (or changed) chip in → the people going hear their share.
+  const ci = after.chipIn;
+  const ciBefore = before.chipIn;
+  if (ci && ci.amount && (!ciBefore || ciBefore.amount !== ci.amount || ciBefore.mode !== ci.mode)) {
+    try {
+      const going = ap.chipInGoing(after);
+      const hostName = await displayNameOf(after.createdBy);
+      const msg = ap.chipInSetMessage(after, hostName, ap.chipInShare(ci, going.length));
+      await pushToUids(going.filter((u) => u !== after.createdBy), {
+        title: msg.title,
+        body: msg.body,
+        data: { type: 'chip_in', planId },
+        collapseId: `chipin-${planId}`,
+        category: 'chipIn',
+        feedKey: `chipin-${planId}`,
+      });
+    } catch (err) {
+      logger.error('chip-in notice failed', planId, err && err.message ? err.message : err);
+    }
+  }
+
   // Find a time: only people still in the plan count, so a roster change
   // (someone removed, or moved up from the waitlist) means a recount.
   if (co.isTimeUnlocked(after) && JSON.stringify(before.participants || []) !== JSON.stringify(after.participants || [])) {
@@ -1176,9 +1201,13 @@ const sameList = (a, b) => JSON.stringify(a || []) === JSON.stringify(b || []);
 exports.onPlanMemberWritten = onDocumentWritten('plans/{planId}/members/{memberId}', async (event) => {
   const before = event.data.before && event.data.before.exists ? event.data.before.data() : null;
   const after = event.data.after && event.data.after.exists ? event.data.after.data() : null;
+  const planId = event.params.planId;
+  // "Did it happen?" answers → the plan's outcome (and streaks).
+  const wasHappened = before ? before.happened : undefined;
+  const nowHappened = after ? after.happened : undefined;
+  if (wasHappened !== nowHappened) await retallyHappened(planId, event.params.memberId);
   // +1s and "on my way" (every few seconds while travelling) don't move the tally.
   if (sameList(before && before.availability, after && after.availability)) return;
-  const planId = event.params.planId;
   await retallyTimes(planId);
   // Someone answered for the first time → the others hear (the "vote" of a
   // find-a-time plan). Not the host's own ticks when they create it.
@@ -1567,6 +1596,232 @@ exports.cleanupFreeNow = onSchedule({ schedule: '0 4 * * *', timeZone: JHB }, as
     await batch.commit();
   }
   if (snap.size) logger.info(`free now: cleared ${snap.size} ended statuses`);
+});
+
+// ── After the plan (Phase 3) ────────────────────────────────────────────────
+// Did it happen, the recap, the album, chip in, streaks. The decisions live in
+// afterplan.js (pure, unit-tested).
+// Design: docs/superpowers/specs/2026-10-14-plan-coordination-phase3-design.md
+
+// Every hour: "Did Sunday 5-a-side happen?" to the people who said yes, 2–24
+// hours after a confirmed plan started (claimed once per plan).
+exports.askDidItHappen = onSchedule('every 60 minutes', async () => {
+  const now = Date.now();
+  const snap = await db.collection('plans')
+    .where('status', '==', 'confirmed')
+    .where('startAt', '>=', Timestamp.fromMillis(now - 24 * co.HOUR))
+    .where('startAt', '<=', Timestamp.fromMillis(now - ap.ASK_AFTER_MS))
+    .get();
+  for (const d of snap.docs) {
+    try {
+      if (!ap.recapAskDue(d.data(), now)) continue;
+      const plan = await db.runTransaction(async (tx) => {
+        const fresh = await tx.get(d.ref);
+        if (!fresh.exists || !ap.recapAskDue(fresh.data(), Date.now())) return null;
+        tx.update(d.ref, { happenedAskedAt: FieldValue.serverTimestamp() });
+        return fresh.data();
+      });
+      if (!plan) continue;
+      const msg = ap.didItHappenMessage(plan);
+      await pushToUids(co.reminderRecipients(plan), {
+        title: msg.title,
+        body: msg.body,
+        data: { type: 'did_it_happen', planId: d.id },
+        collapseId: `recap-${d.id}`,
+        category: 'recap',
+        feedKey: `recap-${d.id}`,
+      });
+    } catch (err) {
+      logger.error('did-it-happen ask failed', d.id, err && err.message ? err.message : err);
+    }
+  }
+});
+
+/**
+ * Re-count a confirmed plan's "did it happen?" answers. The first time it
+ * comes out as happened, the others hear about it (add your photos); any
+ * change in the outcome recomputes the squad's and everyone's streaks.
+ */
+async function retallyHappened(planId, answeredBy) {
+  const planRef = db.collection('plans').doc(planId);
+  try {
+    const res = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(planRef);
+      if (!snap.exists) return null;
+      const plan = snap.data();
+      if (plan.status !== 'confirmed') return null;
+      const members = await readMembers(tx, planRef);
+      const { outcome, yes, no } = ap.happenedOutcome(members, plan.participants || []);
+      const was = plan.happened || null;
+      if (outcome === was && yes === plan.happenedYes && no === plan.happenedNo) return null;
+      const firstYes = outcome === 'yes' && !plan.happenedAt;
+      tx.update(planRef, {
+        happened: outcome,
+        happenedYes: yes,
+        happenedNo: no,
+        ...(firstYes ? { happenedAt: FieldValue.serverTimestamp() } : {}),
+      });
+      const answered = members.filter((m) => m.happened === true || m.happened === false).map((m) => m.uid);
+      return { plan: { ...plan, happened: outcome }, changed: outcome !== was, firstYes, answered };
+    });
+    if (!res) return;
+    if (res.firstYes) {
+      const name = await displayNameOf(answeredBy);
+      const msg = ap.happenedMessage(res.plan, name);
+      await pushToUids((res.plan.participants || []).filter((u) => !res.answered.includes(u)), {
+        title: msg.title,
+        body: msg.body,
+        data: { type: 'happened', planId },
+        collapseId: `recap-${planId}`,
+        category: 'recap',
+        feedKey: `recap-${planId}`,
+      });
+    }
+    if (res.changed) await recomputeStats(res.plan);
+  } catch (err) {
+    logger.error('did-it-happen tally failed', planId, err && err.message ? err.message : err);
+  }
+}
+
+/** Streaks after a plan's outcome changed: its squad's, and each person's in it. */
+async function recomputeStats(plan) {
+  if (plan.squadId) await recomputeSquadStats(String(plan.squadId));
+  for (const uid of plan.participants || []) await recomputeUserStats(uid);
+}
+
+async function recomputeSquadStats(squadId) {
+  try {
+    const squadRef = db.collection('squads').doc(squadId);
+    const squadSnap = await squadRef.get();
+    if (!squadSnap.exists) return;
+    const squad = squadSnap.data();
+    const now = Date.now();
+    const snap = await db.collection('plans').where('squadId', '==', squadId).get();
+    const plans = snap.docs.map((d) => d.data())
+      .filter((p) => p.status === 'confirmed')
+      .map((p) => ({ startMs: co.toMs(p.startAt) ?? co.toMs(p.dateTimestamp), happened: p.happened || null }))
+      .filter((p) => p.startMs != null && p.startMs <= now)
+      .sort((a, b) => a.startMs - b.startMs);
+    const stats = ap.squadStreak(plans);
+    const prev = (squad.stats && squad.stats.streak) || 0;
+    await squadRef.update({
+      stats: {
+        happened: stats.happened,
+        streak: stats.streak,
+        bestStreak: stats.bestStreak,
+        lastHappenedAt: stats.lastHappenedMs ? Timestamp.fromMillis(stats.lastHappenedMs) : null,
+      },
+    });
+    const milestone = ap.streakMilestone(prev, stats.streak);
+    if (milestone) {
+      const msg = ap.streakMessage(squad.name || 'your squad', milestone);
+      await pushToUids(squad.members || [], {
+        title: msg.title,
+        body: msg.body,
+        data: { type: 'streak', squadId },
+        collapseId: `streak-${squadId}`,
+        category: 'recap',
+        feedKey: `streak-${squadId}`,
+      });
+    }
+  } catch (err) {
+    logger.error('squad stats failed', squadId, err && err.message ? err.message : err);
+  }
+}
+
+async function recomputeUserStats(uid) {
+  try {
+    const now = Date.now();
+    const snap = await db.collection('plans').where('participants', 'array-contains', uid).get();
+    const happened = snap.docs.filter((d) => d.data().happened === 'yes');
+    const memberSnaps = happened.length
+      ? await db.getAll(...happened.map((d) => d.ref.collection('members').doc(uid)))
+      : [];
+    const thisYear = co.zonedParts(now, JHB).y;
+    const weeks = [];
+    let count = 0;
+    let yearCount = 0;
+    happened.forEach((d, i) => {
+      const p = d.data();
+      const member = memberSnaps[i] && memberSnaps[i].exists ? memberSnaps[i].data() : null;
+      if (!ap.attended(p, member, uid)) return;
+      const start = co.toMs(p.startAt) ?? co.toMs(p.dateTimestamp);
+      if (start == null) return;
+      const tz = co.zoneOf(p.timeZone);
+      count++;
+      if (co.zonedParts(start, tz).y === thisYear) yearCount++;
+      weeks.push(ap.weekIndex(start, tz));
+    });
+    const streak = ap.weekStreak(weeks, now, JHB);
+    await db.collection('userStats').doc(uid).set({
+      happened: count,
+      thisYear: yearCount,
+      weekStreak: streak.streak,
+      bestWeekStreak: streak.best,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+  } catch (err) {
+    logger.error('user stats failed', uid, err && err.message ? err.message : err);
+  }
+}
+
+// Someone added a photo to a plan's album → the others hear (one row per plan).
+exports.onMomentCreated = onDocumentCreated('plans/{planId}/moments/{momentId}', async (event) => {
+  const m = (event.data && event.data.data()) || {};
+  const planId = event.params.planId;
+  try {
+    const snap = await db.collection('plans').doc(planId).get();
+    if (!snap.exists) return;
+    const plan = snap.data();
+    const name = await displayNameOf(m.uploadedBy);
+    const msg = ap.albumMessage(plan, name);
+    await pushToUids((plan.participants || []).filter((u) => u !== m.uploadedBy), {
+      title: msg.title,
+      body: msg.body,
+      data: { type: 'album', planId },
+      collapseId: `album-${planId}`,
+      category: 'recap',
+      feedKey: `album-${planId}`,
+    });
+  } catch (err) {
+    logger.error('album push failed', planId, err && err.message ? err.message : err);
+  }
+});
+
+// The host nudges whoever hasn't chipped in yet — once a day per plan.
+exports.remindChipIn = onCall(async (request) => {
+  const uid = request.auth && request.auth.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const planId = String((request.data && request.data.planId) || '');
+  if (!planId) throw new HttpsError('invalid-argument', 'Which plan?');
+  const planRef = db.collection('plans').doc(planId);
+  const remRef = db.collection('chipInReminders').doc(planId);
+  const now = Date.now();
+  const res = await db.runTransaction(async (tx) => {
+    const [snap, rem] = await Promise.all([tx.get(planRef), tx.get(remRef)]);
+    if (!snap.exists) throw new HttpsError('not-found', 'Plan not found.');
+    const plan = snap.data();
+    if (plan.createdBy !== uid) throw new HttpsError('permission-denied', 'Only the host can send reminders.');
+    if (!plan.chipIn || !plan.chipIn.amount) throw new HttpsError('failed-precondition', 'Set up chip in first.');
+    const last = rem.exists ? co.toMs(rem.data().at) : null;
+    if (last != null && now - last < 24 * co.HOUR) throw new HttpsError('resource-exhausted', 'You already reminded everyone today.');
+    const members = await readMembers(tx, planRef);
+    const unpaid = ap.chipInUnpaid(plan, members);
+    if (unpaid.length) tx.set(remRef, { at: Timestamp.fromMillis(now) });
+    return { plan, unpaid };
+  });
+  if (!res.unpaid.length) return { reminded: 0 };
+  const hostName = await displayNameOf(uid);
+  const msg = ap.chipInReminderMessage(res.plan, hostName, ap.chipInShare(res.plan.chipIn, ap.chipInGoing(res.plan).length));
+  await pushToUids(res.unpaid, {
+    title: msg.title,
+    body: msg.body,
+    data: { type: 'chip_in', planId },
+    collapseId: `chipin-${planId}`,
+    category: 'chipIn',
+    feedKey: `chipin-${planId}`,
+  });
+  return { reminded: res.unpaid.length };
 });
 
 // ── SOS ─────────────────────────────────────────────────────────────────────
