@@ -555,6 +555,123 @@ async function check(name, promise) {
   await check('nobody CAN delete an alert',
     assertFails(deleteDoc(doc(bob, 'sosAlerts/a1'))));
 
+  // ─────────────── Plan coordination: find a time, waitlist, members ───────────────
+  async function seedCoordination() {
+    await seed();
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      const options = [
+        { id: 'o1', start: '2030-01-04T17:00:00.000Z', count: 0 },
+        { id: 'o2', start: '2030-01-05T17:00:00.000Z', count: 0 },
+      ];
+      await setDoc(doc(db, 'plans/timeplan'), {
+        createdBy: 'alice', isPublic: false, participants: ['alice', 'bob'], votes: [],
+        requiredVotes: 2, status: 'pending', title: 'Find a time', date: 'Finding a time', dateTimestamp: null,
+        timeOptions: options, timeZone: 'Africa/Johannesburg',
+      });
+      await setDoc(doc(db, 'plans/lockedtime'), {
+        createdBy: 'alice', isPublic: false, participants: ['alice', 'bob'], votes: ['alice'],
+        requiredVotes: 2, status: 'confirmed', title: 'Locked', timeOptions: options, lockedOptionId: 'o1',
+        dateTimestamp: '2030-01-04T17:00:00.000Z',
+      });
+      await setDoc(doc(db, 'plans/fullpub'), {
+        createdBy: 'alice', isPublic: true, participants: ['alice', 'bob'], votes: ['alice'],
+        requiredVotes: 3, status: 'pending', title: 'Full', maxParticipants: 2,
+      });
+      await setDoc(doc(db, 'plans/queuepub'), {
+        createdBy: 'alice', isPublic: true, participants: ['alice', 'bob'], votes: ['alice'],
+        requiredVotes: 3, status: 'pending', title: 'Queue', maxParticipants: 3, waitlist: ['dave'],
+      });
+      await setDoc(doc(db, 'plans/waitpriv'), {
+        createdBy: 'alice', isPublic: false, participants: ['alice'], votes: ['alice'],
+        requiredVotes: 2, status: 'pending', title: 'Waiting', maxParticipants: 1, waitlist: ['dave'],
+      });
+      await setDoc(doc(db, 'chats/waitpriv/messages/w1'), { text: 'members only', senderId: 'alice' });
+    });
+  }
+  const member = (extra = {}) => ({ availability: ['o1'], plusOnes: 1, updatedAt: serverTimestamp(), ...extra });
+  const trip = (extra = {}) => ({
+    mode: 'drive', lat: -26.1, lng: 28.0, etaMinutes: 12, startedAt: serverTimestamp(), updatedAt: serverTimestamp(), ...extra,
+  });
+
+  console.log('\nCoordination — member records:');
+  await seedCoordination();
+  await check('participant CAN write their own member record',
+    assertSucceeds(setDoc(doc(bob, 'plans/timeplan/members/bob'), member())));
+  await check('participant CANNOT write someone else\'s member record',
+    assertFails(setDoc(doc(bob, 'plans/timeplan/members/alice'), member())));
+  await check('outsider CANNOT write a member record',
+    assertFails(setDoc(doc(carol, 'plans/timeplan/members/carol'), member())));
+  await check('member record CANNOT carry extra fields',
+    assertFails(setDoc(doc(bob, 'plans/timeplan/members/bob'), member({ votes: ['x'] }))));
+  await check('+1s are capped at 5',
+    assertFails(setDoc(doc(bob, 'plans/timeplan/members/bob'), member({ plusOnes: 9 }))));
+  await check('member updatedAt must be the server time',
+    assertFails(setDoc(doc(bob, 'plans/timeplan/members/bob'), member({ updatedAt: new Date(0) }))));
+  await check('participant CAN share "on my way"',
+    assertSucceeds(setDoc(doc(bob, 'plans/timeplan/members/bob'), member({ onMyWay: trip() }), { merge: true })));
+  await check('"on my way" needs a real travel mode',
+    assertFails(setDoc(doc(bob, 'plans/timeplan/members/bob'), member({ onMyWay: trip({ mode: 'teleport' }) }))));
+  await check('participant CAN read the plan\'s member records',
+    assertSucceeds(getDocs(collection(bob, 'plans/timeplan/members'))));
+  await check('outsider CANNOT read member records (locations)',
+    assertFails(getDocs(collection(carol, 'plans/timeplan/members'))));
+  await check('participant CAN delete their own member record',
+    assertSucceeds(deleteDoc(doc(bob, 'plans/timeplan/members/bob'))));
+
+  console.log('\nCoordination — find a time:');
+  await seedCoordination();
+  await check('CANNOT vote directly before the time locks',
+    assertFails(updateDoc(doc(bob, 'plans/timeplan'), { votes: ['bob'] })));
+  await check('CANNOT confirm a find-a-time plan by hand',
+    assertFails(updateDoc(doc(bob, 'plans/timeplan'), { status: 'confirmed' })));
+  await check('CAN vote once the time is locked',
+    assertSucceeds(updateDoc(doc(bob, 'plans/lockedtime'), { votes: ['alice', 'bob'] })));
+  await check('creator CANNOT set the locked option',
+    assertFails(updateDoc(doc(alice, 'plans/timeplan'), { lockedOptionId: 'o1' })));
+  await check('creator CANNOT rewrite the time options',
+    assertFails(updateDoc(doc(alice, 'plans/timeplan'), { timeOptions: [] })));
+  await check('creator CANNOT mark reminders sent',
+    assertFails(updateDoc(doc(alice, 'plans/timeplan'), { reminders: { dayBefore: true } })));
+  await check('creator CANNOT set a date before the time locks',
+    assertFails(updateDoc(doc(alice, 'plans/timeplan'), { dateTimestamp: '2030-01-04T17:00:00.000Z' })));
+  await check('creator CAN still rename a find-a-time plan',
+    assertSucceeds(updateDoc(doc(alice, 'plans/timeplan'), { title: 'Braai' })));
+  await check('CAN create a plan with 2 time options',
+    assertSucceeds(setDoc(doc(dave, 'plans/newtime'), {
+      createdBy: 'dave', isPublic: false, participants: ['dave'], votes: [], requiredVotes: 2, status: 'pending',
+      timeOptions: [{ id: 'a', start: '2030-01-01T10:00:00.000Z', count: 0 }, { id: 'b', start: '2030-01-02T10:00:00.000Z', count: 0 }],
+      timeZone: 'Africa/Johannesburg',
+    })));
+  await check('CANNOT create a plan with a single time option',
+    assertFails(setDoc(doc(dave, 'plans/newtime2'), {
+      createdBy: 'dave', isPublic: false, participants: ['dave'], votes: [], requiredVotes: 2, status: 'pending',
+      timeOptions: [{ id: 'a', start: '2030-01-01T10:00:00.000Z', count: 0 }],
+    })));
+  await check('CANNOT create a plan with a pre-filled waitlist',
+    assertFails(setDoc(doc(dave, 'plans/newtime3'), {
+      createdBy: 'dave', isPublic: true, participants: ['dave'], votes: [], requiredVotes: 2, status: 'pending', waitlist: ['x'],
+    })));
+
+  console.log('\nCoordination — capacity & waitlist:');
+  await seedCoordination();
+  await check('CANNOT self-join a full public plan',
+    assertFails(updateDoc(doc(carol, 'plans/fullpub'), { participants: arrayUnion('carol') })));
+  await check('CANNOT jump the waitlist on a public plan with a free spot',
+    assertFails(updateDoc(doc(carol, 'plans/queuepub'), { participants: arrayUnion('carol') })));
+  await check('CANNOT add yourself to a waitlist directly',
+    assertFails(updateDoc(doc(carol, 'plans/fullpub'), { waitlist: ['carol'] })));
+  await check('someone on the waitlist CAN read the private plan',
+    assertSucceeds(getDoc(doc(dave, 'plans/waitpriv'))));
+  await check('an outsider still CANNOT read it',
+    assertFails(getDoc(doc(carol, 'plans/waitpriv'))));
+  await check('someone on the waitlist CANNOT read the plan chat',
+    assertFails(getDoc(doc(dave, 'chats/waitpriv/messages/w1'))));
+  await check('someone on the waitlist CANNOT write a member record',
+    assertFails(setDoc(doc(dave, 'plans/waitpriv/members/dave'), member())));
+  await check('public join with room and no queue still works',
+    assertSucceeds(updateDoc(doc(carol, 'plans/pub1'), { participants: arrayUnion('carol'), votes: arrayUnion('carol') })));
+
   await testEnv.cleanup();
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed === 0 ? 0 : 1);
