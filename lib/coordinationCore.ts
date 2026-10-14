@@ -23,7 +23,16 @@ export type Trip = {
   updatedAtMs: number | null;
 };
 /** One person's record in a plan (plans/{planId}/members/{uid}). */
-export type PlanMember = { uid: string; availability: string[]; plusOnes: number; onMyWay: Trip | null };
+export type PlanMember = {
+  uid: string;
+  availability: string[];
+  plusOnes: number;
+  onMyWay: Trip | null;
+  /** "Did it happen?" — true / false once they've answered. */
+  happened?: boolean | null;
+  /** Chip in: they say they've paid. */
+  paid?: boolean;
+};
 
 /** The plan fields these helpers read (app and website plans share them). */
 export type CoordinationPlan = {
@@ -224,6 +233,8 @@ export function membersFromDocs(docs: { id: string; data: any }[]): PlanMember[]
     availability: Array.isArray(data?.availability) ? data.availability.filter((x: unknown) => typeof x === 'string') : [],
     plusOnes: clampPlusOnes(data?.plusOnes),
     onMyWay: tripFrom(data?.onMyWay),
+    happened: data?.happened === true ? true : data?.happened === false ? false : null,
+    paid: data?.paid === true,
   }));
 }
 
