@@ -31,6 +31,8 @@ const crypto = require('crypto');
 const { Expo } = require('expo-server-sdk');
 // Find a time, waitlist, nudges, "1 more yes", reminders: the decisions.
 const co = require('./coordination');
+// Free now, the Thursday prompt, ideas, squads' weekly plans: the decisions.
+const hg = require('./hangouts');
 
 const { FieldValue, Timestamp } = require('firebase-admin/firestore');
 
@@ -183,6 +185,7 @@ async function addToFeed(uids, { key, title, body, data }) {
         body: String(body || ''),
         planId: d.planId || null,
         roomId: d.roomId || null,
+        ideaId: d.ideaId || null,
         read: false,
         count: FieldValue.increment(1),
         updatedAt: FieldValue.serverTimestamp(),
@@ -1082,6 +1085,24 @@ exports.onPlanCreate = onDocumentCreated('plans/{planId}', async (event) => {
       .catch((err) => logger.error('startAt on create failed', planId, err && err.message));
   }
 
+  // Made from an idea on the ideas board → the idea is now a plan (only when
+  // the plan's creator could see the idea).
+  if (plan.fromIdeaId) await markIdeaPlanned(plan.fromIdeaId, planId, creator);
+
+  // A squad's weekly plan proposing itself → everyone in the squad hears
+  // "… is on again" (the host too — nobody made this one by hand).
+  if (plan.fromRecurringId) {
+    const msg = hg.recurringMessage(plan);
+    await pushToUids(plan.participants || [], {
+      title: msg.title,
+      body: msg.body,
+      data: { type: 'plan_invite', planId },
+      collapseId: `plan-invite-${planId}`,
+      feedKey: `invite-${planId}`,
+    });
+    return;
+  }
+
   const invited = (plan.participants || []).filter((p) => p && p !== creator);
   if (!invited.length) return;
   const title = plan.title || 'a plan';
@@ -1094,6 +1115,21 @@ exports.onPlanCreate = onDocumentCreated('plans/{planId}', async (event) => {
     feedKey: `invite-${planId}`,
   });
 });
+
+async function markIdeaPlanned(ideaId, planId, creator) {
+  const ref = db.collection('ideas').doc(String(ideaId));
+  try {
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return;
+      const idea = snap.data();
+      if (!(idea.audience || []).includes(creator) || idea.status === 'planned') return;
+      tx.update(ref, { status: 'planned', planId });
+    });
+  } catch (err) {
+    logger.error('idea → planned failed', ideaId, err && err.message ? err.message : err);
+  }
+}
 
 // ── Plan coordination (Phase 1) ─────────────────────────────────────────────
 // Find a time, waitlist, nudges, "1 more yes", reminders. The decisions live in
@@ -1339,6 +1375,196 @@ exports.sendPlanReminders = onSchedule('every 15 minutes', async () => {
       logger.error('reminder failed', doc.id, err && err.message ? err.message : err);
     }
   }
+});
+
+// ── Between plans (Phase 2) ─────────────────────────────────────────────────
+// Free now, the Thursday prompt, the ideas board, squads' weekly plans. The
+// decisions live in hangouts.js (pure, unit-tested).
+// Design: docs/superpowers/specs/2026-10-14-plan-coordination-phase2-design.md
+
+const JHB = 'Africa/Johannesburg';
+const INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const makeInviteCode = () =>
+  Array.from({ length: INVITE_CODE_LENGTH }, () => INVITE_ALPHABET[crypto.randomInt(INVITE_ALPHABET.length)]).join('');
+
+/**
+ * Tell `recipient` about friends who are free when they are — within their
+ * daily allowance (2 a day, never the same friend twice), claimed in a
+ * transaction so overlapping triggers can't double-send.
+ */
+async function notifyFreeMatch(recipient, aboutUids, word, day) {
+  const logRef = db.collection('freeMatches').doc(recipient);
+  const mention = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(logRef);
+    const log = snap.exists ? snap.data() : null;
+    const allowed = hg.freePushAllowance(log, aboutUids, day);
+    if (allowed.length) tx.set(logRef, hg.freeLogAfter(log, allowed, day));
+    return allowed;
+  });
+  if (!mention.length) return;
+  const names = await Promise.all(mention.map(displayNameOf));
+  const msg = hg.freeMatchMessage(names, word);
+  await pushToUids([recipient], {
+    title: msg.title,
+    body: msg.body,
+    data: { type: 'free_match' },
+    collapseId: 'free-match',
+    category: 'free',
+    feedKey: `free-${day}`,
+  });
+}
+
+// "I'm free tonight / this weekend" → friends free at the same time hear about
+// each other: the setter about all of them, each of them about the setter.
+exports.onFreeNowWritten = onDocumentWritten('freeNow/{uid}', async (event) => {
+  const before = event.data.before && event.data.before.exists ? event.data.before.data() : null;
+  const after = event.data.after && event.data.after.exists ? event.data.after.data() : null;
+  if (!after) return; // cleared
+  // Only a new or changed window (not a note edit or a viewers refresh).
+  if (before && before.window === after.window && co.toMs(before.until) === co.toMs(after.until)) return;
+  const uid = event.params.uid;
+  const now = Date.now();
+  try {
+    const snap = await db.collection('freeNow').where('viewers', 'array-contains', uid).get();
+    const others = snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
+    const matched = hg.freeMatches({ uid, ...after }, others, now);
+    if (!matched.length) return;
+    const myDay = hg.dateKey(now, co.zoneOf(after.timeZone));
+    await notifyFreeMatch(uid, matched, after.window === 'weekend' ? 'this weekend' : 'tonight', myDay);
+    for (const other of others.filter((o) => matched.includes(o.uid))) {
+      await notifyFreeMatch(other.uid, [uid], hg.overlapWord(after, other), hg.dateKey(now, co.zoneOf(other.timeZone)));
+    }
+  } catch (err) {
+    logger.error('free match failed', uid, err && err.message ? err.message : err);
+  }
+});
+
+// Thursdays 18:00: "What's the weekend plan?" to everyone without a plan this
+// weekend (recorded per day, so a retry doesn't double-send).
+exports.weeklyPlanPrompt = onSchedule({ schedule: '0 18 * * 4', timeZone: JHB }, async () => {
+  const now = Date.now();
+  const weekend = hg.weekendWindow(now, JHB);
+  const day = hg.dateKey(now, JHB);
+  const [plansSnap, freeSnap, usersSnap, sentSnap] = await Promise.all([
+    db.collection('plans')
+      .where('startAt', '>=', Timestamp.fromMillis(weekend.startMs))
+      .where('startAt', '<', Timestamp.fromMillis(weekend.endMs))
+      .get(),
+    db.collection('freeNow').where('until', '>', Timestamp.fromMillis(now)).get(),
+    db.collection('users').get(),
+    db.collection('weeklyPrompts').doc(day).get(),
+  ]);
+  const busy = new Set();
+  for (const d of plansSnap.docs) {
+    const p = d.data();
+    if (p.status !== 'cancelled') (p.participants || []).forEach((u) => busy.add(u));
+  }
+  const free = freeSnap.docs.map((d) => ({ uid: d.id, ...d.data() }));
+  const sent = new Set((sentSnap.exists && sentSnap.data().uids) || []);
+  const users = usersSnap.docs.map((d) => ({ uid: d.id, ...d.data() }));
+  const logRef = db.collection('weeklyPrompts').doc(day);
+  let count = 0;
+  for (const u of hg.weeklyRecipients(users, busy, sent)) {
+    try {
+      const msg = hg.weeklyMessage(hg.freeFriendCount(u, free, weekend, now));
+      await pushToUids([u.uid], {
+        title: msg.title,
+        body: msg.body,
+        data: { type: 'weekly' },
+        collapseId: 'weekly',
+        category: 'weekly',
+        feedKey: `weekly-${day}`,
+      });
+      await logRef.set({ uids: FieldValue.arrayUnion(u.uid) }, { merge: true });
+      count++;
+    } catch (err) {
+      logger.error('weekly prompt failed', u.uid, err && err.message ? err.message : err);
+    }
+  }
+  logger.info(`weekly prompt: ${count} sent, ${busy.size} already have weekend plans`);
+});
+
+// Enough people tapped "I'd go" → ask them to make it a plan (once per idea).
+exports.onIdeaWritten = onDocumentWritten('ideas/{ideaId}', async (event) => {
+  const after = event.data.after && event.data.after.exists ? event.data.after.data() : null;
+  if (!hg.ideaPromptDue(after)) return;
+  const ref = event.data.after.ref;
+  const ideaId = event.params.ideaId;
+  try {
+    const idea = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists || !hg.ideaPromptDue(snap.data())) return null;
+      tx.update(ref, { promptedAt: FieldValue.serverTimestamp() });
+      return snap.data();
+    });
+    if (!idea) return;
+    const msg = hg.ideaPromptMessage(idea);
+    await pushToUids(idea.keen, {
+      title: msg.title,
+      body: msg.body,
+      data: { type: 'idea_ready', ideaId },
+      collapseId: `idea-${ideaId}`,
+      category: 'ideas',
+      feedKey: `idea-${ideaId}`,
+    });
+  } catch (err) {
+    logger.error('idea prompt failed', ideaId, err && err.message ? err.message : err);
+  }
+});
+
+/**
+ * Make a squad's weekly plan for its next occurrence when that's within the
+ * lead time and not made yet — the plan doc and `lastCreatedFor` in one
+ * transaction, so the daily run and the trigger can't both make it.
+ */
+async function evaluateRecurring(recRef) {
+  const now = Date.now();
+  const planId = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(recRef);
+    if (!snap.exists) return null;
+    const rec = { id: snap.id, ...snap.data() };
+    const due = hg.dueOccurrence(rec, now);
+    if (!due) return null;
+    const squadSnap = await tx.get(db.collection('squads').doc(String(rec.squadId)));
+    if (!squadSnap.exists) return null;
+    const planRef = db.collection('plans').doc();
+    tx.set(planRef, {
+      ...hg.recurringPlanFields(rec, squadSnap.data(), due.startMs),
+      inviteCode: makeInviteCode(),
+      createdAt: FieldValue.serverTimestamp(),
+    });
+    tx.update(recRef, { lastCreatedFor: due.dateKey, lastPlanId: planRef.id });
+    return planRef.id;
+  });
+  if (planId) logger.info(`weekly plan ${recRef.id}: made ${planId}`);
+  return planId;
+}
+
+// A weekly plan added or changed → its next one appears straight away if due.
+exports.onRecurringPlanWritten = onDocumentWritten('recurringPlans/{recId}', async (event) => {
+  if (!event.data.after || !event.data.after.exists) return;
+  await evaluateRecurring(event.data.after.ref)
+    .catch((err) => logger.error('weekly plan failed', event.params.recId, err && err.message ? err.message : err));
+});
+
+// Every morning: make any squad weekly plans that are now within their lead time.
+exports.runRecurringPlans = onSchedule({ schedule: '0 7 * * *', timeZone: JHB }, async () => {
+  const snap = await db.collection('recurringPlans').where('active', '==', true).get();
+  for (const d of snap.docs) {
+    await evaluateRecurring(d.ref)
+      .catch((err) => logger.error('weekly plan failed', d.id, err && err.message ? err.message : err));
+  }
+});
+
+// Nightly: clear "free" statuses that ended over an hour ago.
+exports.cleanupFreeNow = onSchedule({ schedule: '0 4 * * *', timeZone: JHB }, async () => {
+  const snap = await db.collection('freeNow').where('until', '<', Timestamp.fromMillis(Date.now() - co.HOUR)).get();
+  for (let i = 0; i < snap.docs.length; i += 400) {
+    const batch = db.batch();
+    snap.docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+  }
+  if (snap.size) logger.info(`free now: cleared ${snap.size} ended statuses`);
 });
 
 // ── SOS ─────────────────────────────────────────────────────────────────────

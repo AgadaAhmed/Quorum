@@ -691,6 +691,117 @@ async function check(name, promise) {
   await check('owner CAN clear a notification',
     assertSucceeds(deleteDoc(doc(bob, 'users/bob/notifications/chat-p1'))));
 
+  // ─────────────── Phase 2: free now, ideas, squads, weekly plans ───────────────
+  const { Timestamp } = require('firebase/firestore');
+  const inHours = (h) => Timestamp.fromMillis(Date.now() + h * 3600 * 1000);
+  const freeDoc = (extra = {}) => ({
+    window: 'tonight', note: 'down for food', from: inHours(0), until: inHours(5),
+    timeZone: 'Africa/Johannesburg', viewers: ['bob'], updatedAt: serverTimestamp(), ...extra,
+  });
+
+  console.log('\nFree now:');
+  await check('owner CAN say they are free',
+    assertSucceeds(setDoc(doc(alice, 'freeNow/alice'), freeDoc())));
+  await check('CANNOT set someone else as free',
+    assertFails(setDoc(doc(bob, 'freeNow/alice'), freeDoc())));
+  await check('a friend named in viewers CAN see it',
+    assertSucceeds(getDoc(doc(bob, 'freeNow/alice'))));
+  await check('someone not named CANNOT see it',
+    assertFails(getDoc(doc(carol, 'freeNow/alice'))));
+  await check('friends CAN list who is free for them',
+    assertSucceeds(getDocs(query(collection(bob, 'freeNow'), where('viewers', 'array-contains', 'bob')))));
+  await check('free status must end in the future',
+    assertFails(setDoc(doc(alice, 'freeNow/alice'), freeDoc({ until: inHours(-1), from: inHours(-2) }))));
+  await check('free status ends within a week',
+    assertFails(setDoc(doc(alice, 'freeNow/alice'), freeDoc({ until: inHours(24 * 8) }))));
+  await check('free window must be tonight or weekend',
+    assertFails(setDoc(doc(alice, 'freeNow/alice'), freeDoc({ window: 'forever' }))));
+  await check('free status CANNOT carry extra fields',
+    assertFails(setDoc(doc(alice, 'freeNow/alice'), freeDoc({ lat: 1 }))));
+  await check('owner CAN clear it',
+    assertSucceeds(deleteDoc(doc(alice, 'freeNow/alice'))));
+
+  console.log('\nIdeas board:');
+  const ideaDoc = (extra = {}) => ({
+    text: 'Sushi at Kampai', createdBy: 'alice', createdByName: 'Alice', audience: ['alice', 'bob'],
+    keen: ['alice'], threshold: 3, status: 'open', createdAt: serverTimestamp(), ...extra,
+  });
+  await check('anyone CAN post an idea to their friends',
+    assertSucceeds(setDoc(doc(alice, 'ideas/i1'), ideaDoc())));
+  await check('CANNOT post an idea as someone else',
+    assertFails(setDoc(doc(bob, 'ideas/i2'), ideaDoc({ createdBy: 'alice' }))));
+  await check('CANNOT post an idea already "planned"',
+    assertFails(setDoc(doc(alice, 'ideas/i3'), ideaDoc({ status: 'planned' }))));
+  await check('CANNOT pre-fill other people as keen',
+    assertFails(setDoc(doc(alice, 'ideas/i4'), ideaDoc({ keen: ['alice', 'bob'] }))));
+  await check('a friend in the audience CAN read it',
+    assertSucceeds(getDoc(doc(bob, 'ideas/i1'))));
+  await check('an outsider CANNOT read it',
+    assertFails(getDoc(doc(carol, 'ideas/i1'))));
+  await check('a friend CAN say "I\'d go"',
+    assertSucceeds(updateDoc(doc(bob, 'ideas/i1'), { keen: arrayUnion('bob') })));
+  await check('a friend CANNOT add someone else as keen',
+    assertFails(updateDoc(doc(bob, 'ideas/i1'), { keen: arrayUnion('carol') })));
+  await check('a friend CANNOT edit the text',
+    assertFails(updateDoc(doc(bob, 'ideas/i1'), { text: 'Pizza' })));
+  await check('a friend CANNOT mark it planned',
+    assertFails(updateDoc(doc(bob, 'ideas/i1'), { status: 'planned', planId: 'p' })));
+  await check('the creator CAN archive it',
+    assertSucceeds(updateDoc(doc(alice, 'ideas/i1'), { status: 'archived' })));
+  await check('"I\'d go" closes once archived',
+    assertFails(updateDoc(doc(bob, 'ideas/i1'), { keen: arrayRemove('bob') })));
+  await check('only the creator CAN delete it',
+    assertFails(deleteDoc(doc(bob, 'ideas/i1'))));
+
+  console.log('\nSquads:');
+  const squadDoc = (extra = {}) => ({
+    name: '5-a-side', emoji: '⚽', members: ['alice', 'bob', 'carol'], createdBy: 'alice', createdAt: serverTimestamp(), ...extra,
+  });
+  await check('anyone CAN start a squad with themselves in it',
+    assertSucceeds(setDoc(doc(alice, 'squads/s1'), squadDoc())));
+  await check('CANNOT start a squad without being in it',
+    assertFails(setDoc(doc(alice, 'squads/s2'), squadDoc({ members: ['bob'] }))));
+  await check('a member CAN read the squad',
+    assertSucceeds(getDoc(doc(bob, 'squads/s1'))));
+  await check('an outsider CANNOT read it',
+    assertFails(getDoc(doc(dave, 'squads/s1'))));
+  await check('members CAN list their squads',
+    assertSucceeds(getDocs(query(collection(bob, 'squads'), where('members', 'array-contains', 'bob')))));
+  await check('the creator CAN add people',
+    assertSucceeds(updateDoc(doc(alice, 'squads/s1'), { members: arrayUnion('dave') })));
+  await check('a member CANNOT add people',
+    assertFails(updateDoc(doc(bob, 'squads/s1'), { members: arrayUnion('mallory') })));
+  await check('a member CANNOT remove someone else',
+    assertFails(updateDoc(doc(bob, 'squads/s1'), { members: arrayRemove('carol') })));
+  await check('a member CAN leave',
+    assertSucceeds(updateDoc(doc(carol, 'squads/s1'), { members: arrayRemove('carol') })));
+  await check('the creator CANNOT drop themselves',
+    assertFails(updateDoc(doc(alice, 'squads/s1'), { members: arrayRemove('alice') })));
+
+  console.log('\nWeekly squad plans:');
+  const recDoc = (extra = {}) => ({
+    squadId: 's1', title: 'Sunday 5-a-side', location: 'Zoo Lake', requiredVotes: 6, weekday: 0, time: '19:00',
+    timeZone: 'Africa/Johannesburg', leadDays: 3, active: true, createdBy: 'bob', createdAt: serverTimestamp(), ...extra,
+  });
+  await check('a squad member CAN add a weekly plan',
+    assertSucceeds(setDoc(doc(bob, 'recurringPlans/r1'), recDoc())));
+  await check('someone outside the squad CANNOT',
+    assertFails(setDoc(doc(mallory, 'recurringPlans/r2'), recDoc({ createdBy: 'mallory' }))));
+  await check('the time must be HH:mm',
+    assertFails(setDoc(doc(bob, 'recurringPlans/r3'), recDoc({ time: '7pm' }))));
+  await check('CANNOT pre-set what the server tracks',
+    assertFails(setDoc(doc(bob, 'recurringPlans/r4'), recDoc({ lastCreatedFor: '2030-01-01' }))));
+  await check('squad members CAN list the squad\'s weekly plans',
+    assertSucceeds(getDocs(query(collection(dave, 'recurringPlans'), where('squadId', '==', 's1')))));
+  await check('the squad creator CAN pause it',
+    assertSucceeds(updateDoc(doc(alice, 'recurringPlans/r1'), { active: false })));
+  await check('another member CANNOT edit it',
+    assertFails(updateDoc(doc(dave, 'recurringPlans/r1'), { title: 'Hijacked' })));
+  await check('nobody CAN write lastCreatedFor from the app',
+    assertFails(updateDoc(doc(bob, 'recurringPlans/r1'), { lastCreatedFor: '2030-01-01' })));
+  await check('the one who added it CAN delete it',
+    assertSucceeds(deleteDoc(doc(bob, 'recurringPlans/r1'))));
+
   await testEnv.cleanup();
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed === 0 ? 0 : 1);
