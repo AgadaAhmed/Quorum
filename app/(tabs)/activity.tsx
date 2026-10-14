@@ -35,6 +35,16 @@ import { FontSize, FontWeight, Spacing, Radius, type ThemePalette } from '../../
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 import { Ionicons } from '@expo/vector-icons';
 import Avatar from '../../components/Avatar';
+import {
+  feedFilter,
+  feedIcon,
+  feedTarget,
+  markAllFeedRead,
+  markFeedRead,
+  subscribeFeed,
+  unreadCount,
+  type FeedItem,
+} from '../../lib/notificationFeed';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -283,6 +293,54 @@ const ActivityRow = React.memo(function ActivityRow({
   );
 });
 
+/** One entry of the notification list: a DM, a plan chat, votes, a reminder… */
+const FeedRow = React.memo(function FeedRow({
+  item,
+  onPress,
+}: {
+  item: FeedItem;
+  onPress: (item: FeedItem) => void;
+}) {
+  const Colors = useTheme();
+  const styles = useThemedStyles(makeStyles);
+  const unread = !item.read;
+  return (
+    <TouchableOpacity
+      onPress={() => onPress(item)}
+      activeOpacity={0.7}
+      style={styles.activityItem}
+      accessibilityRole="button"
+      accessibilityLabel={`${item.title}: ${item.body}${unread ? '. Unread' : ''}. ${formatRelTime(item.updatedAtMs)}`}
+    >
+      <View style={styles.activityRow}>
+        <View style={[styles.iconCircle, unread && styles.iconCircleUnread]}>
+          <Ionicons name={feedIcon(item.type)} size={20} color={Colors.text} />
+        </View>
+        <View style={styles.feedText}>
+          <Text style={[styles.feedTitle, unread && styles.feedTitleUnread]} numberOfLines={1}>
+            {item.title}
+          </Text>
+          <Text style={styles.feedBody} numberOfLines={2}>
+            {item.body}
+          </Text>
+        </View>
+        <View style={styles.feedMeta}>
+          <Text style={styles.activityTime} numberOfLines={1} allowFontScaling={false}>
+            {formatRelTime(item.updatedAtMs)}
+          </Text>
+          {unread && (
+            <View style={styles.countPill}>
+              <Text style={styles.countText} allowFontScaling={false}>
+                {item.count > 1 ? item.count : 'new'}
+              </Text>
+            </View>
+          )}
+        </View>
+      </View>
+    </TouchableOpacity>
+  );
+});
+
 const SkeletonCard = React.memo(function SkeletonCard({
   shimmer,
 }: {
@@ -351,6 +409,13 @@ export default function ActivityScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [processingReq, setProcessingReq] = useState<string | null>(null);
   const [activeFilter, setActiveFilter] = useState<FilterKey>('all');
+  // Messages, votes, reminders… (users/{uid}/notifications, written by the server).
+  const [feed, setFeed] = useState<FeedItem[]>([]);
+
+  useEffect(() => {
+    if (!uid) { setFeed([]); return; }
+    return subscribeFeed(uid, setFeed);
+  }, [uid]);
 
   // Keep a mutable ref to friend-derived items so refresh can merge with latest
   const friendItemsRef = useRef<ActivityItem[]>([]);
@@ -587,6 +652,18 @@ export default function ActivityScreen() {
   );
 
   const handleSetFilter = useCallback((f: FilterKey) => setActiveFilter(f), []);
+
+  const handleFeedPress = useCallback(
+    (item: FeedItem) => {
+      if (!item.read && uid) markFeedRead(uid, item.id);
+      const target = feedTarget(item);
+      if (target) router.push(target as any);
+    },
+    [router, uid]
+  );
+  const handleMarkAllRead = useCallback(() => {
+    if (uid) markAllFeedRead(uid, feed).catch(() => {});
+  }, [uid, feed]);
   const handleViewAll = useCallback(() => router.push('/discover' as any), [router]);
 
   // ── Derived data (memoized) ───────────────────────────────────────────────────
@@ -624,12 +701,18 @@ export default function ActivityScreen() {
       );
   }, [filteredItems]);
 
+  const filteredFeed = useMemo(
+    () => (activeFilter === 'all' ? feed : feed.filter((i) => feedFilter(i) === activeFilter)),
+    [feed, activeFilter]
+  );
+  const feedUnread = unreadCount(filteredFeed);
+
   const shimmer = useShimmer(loading);
 
   const showHighlights = !loading && activeFilter !== 'friends' && highlights.length > 0;
   const showFriendRequests = activeFilter !== 'plans' && friendRequests.length > 0;
   const isEmpty =
-    !loading && filteredItems.length === 0 && !showFriendRequests && !showHighlights;
+    !loading && filteredItems.length === 0 && filteredFeed.length === 0 && !showFriendRequests && !showHighlights;
 
   // ── Render ──────────────────────────────────────────────────────────────────
 
@@ -716,6 +799,28 @@ export default function ActivityScreen() {
           </View>
         )}
 
+        {/* Notifications: messages, plan chat, votes, reminders… */}
+        {filteredFeed.length > 0 && (
+          <View style={styles.section}>
+            <View style={styles.feedHeader}>
+              <Text style={styles.sectionLabel}>Notifications</Text>
+              {feedUnread > 0 && (
+                <TouchableOpacity
+                  onPress={handleMarkAllRead}
+                  hitSlop={styles.hitSlop}
+                  accessibilityRole="button"
+                  accessibilityLabel="Mark all notifications read"
+                >
+                  <Text style={styles.viewAllLink}>Mark all read</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+            {filteredFeed.map((item) => (
+              <FeedRow key={item.id} item={item} onPress={handleFeedPress} />
+            ))}
+          </View>
+        )}
+
         {/* Recent activity section */}
         {(loading || filteredItems.length > 0) && (
           <View style={styles.section}>
@@ -763,7 +868,7 @@ export default function ActivityScreen() {
                 ? 'Friend requests and new connections will show up here.'
                 : activeFilter === 'plans'
                 ? 'Plan confirmations and updates will show up here.'
-                : 'Friend requests, plan confirmations, and activity will show up here.'}
+                : 'Messages, votes, friend requests and plan updates will show up here.'}
             </Text>
             <View style={styles.emptyAction}>
               <AnimatedButton
@@ -1021,6 +1126,22 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     lineHeight: 22,
     paddingTop: 1,
   },
+  iconCircleUnread: { borderColor: Colors.primary },
+  feedHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
+  feedText: { flex: 1 },
+  feedTitle: { fontSize: FontSize.sm, color: Colors.textSecondary, fontWeight: FontWeight.semibold },
+  feedTitleUnread: { color: Colors.text, fontWeight: FontWeight.heavy },
+  feedBody: { fontSize: FontSize.md, color: Colors.text, fontWeight: FontWeight.medium, lineHeight: 21, marginTop: 1 },
+  feedMeta: { alignItems: 'flex-end', gap: 6, flexShrink: 0 },
+  countPill: {
+    minWidth: 22,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: Radius.full,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+  },
+  countText: { color: Colors.background, fontSize: 10, fontWeight: FontWeight.heavy },
   activityTime: {
     fontSize: FontSize.xs,
     color: Colors.textMuted,

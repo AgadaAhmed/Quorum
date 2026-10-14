@@ -63,6 +63,7 @@ import {
 } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { auth, db, storage } from '../lib/firebase';
+import { markFeedRead } from '../lib/notificationFeed';
 import { dmParticipantsOf } from '../lib/dm';
 import { getChatHistoryCutoff } from '../lib/subscription';
 import { useSubscription } from '../hooks/useSubscription';
@@ -685,6 +686,14 @@ export default function ChatScreen({
       [`dmReads.${ROOM_ID}`]: serverTimestamp(),
     }).catch(() => {});
   }, [chatKind, dmReady, uid, ROOM_ID, messages]);
+
+  // Reading a chat clears its entry in the Activity notification list.
+  useEffect(() => {
+    if (!uid || (chatKind !== 'dm' && chatKind !== 'plan')) return;
+    const last = messages[messages.length - 1];
+    if (last && last.senderId === uid) return;
+    markFeedRead(uid, chatKind === 'dm' ? `dm-${ROOM_ID}` : `chat-${ROOM_ID}`);
+  }, [chatKind, uid, ROOM_ID, messages]);
 
   // Resolve avatar fields for any message senders we haven't looked up yet, so
   // their pfp/GIF shows on the bubble instead of just an initial.

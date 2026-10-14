@@ -35,8 +35,10 @@ const HEADER_SPACER = { width: 36 } as const;
 
 // Push categories people can turn off one by one (users/{uid}.notificationPrefs;
 // absent = on). The Cloud Functions check these before sending.
-type NotifCategory = 'nudges' | 'reminders' | 'waitlist' | 'oneMoreYes';
+type NotifCategory = 'messages' | 'votes' | 'nudges' | 'reminders' | 'waitlist' | 'oneMoreYes';
 const NOTIF_CATEGORIES: { key: NotifCategory; label: string; description: string; icon: IconName }[] = [
+  { key: 'messages', label: 'Chat messages', description: 'Direct messages and plan group chats', icon: 'chatbubbles-outline' },
+  { key: 'votes', label: 'Votes on your plans', description: 'When someone in a plan says they’re in', icon: 'thumbs-up-outline' },
   { key: 'reminders', label: 'Plan reminders', description: 'The day before at 18:00, and 2 hours before', icon: 'alarm-outline' },
   { key: 'nudges', label: 'Nudges from friends', description: 'When someone in a plan is waiting on your answer', icon: 'hand-left-outline' },
   { key: 'oneMoreYes', label: '"1 more yes" alerts', description: 'When a plan you’re in is one yes away', icon: 'flash-outline' },
@@ -49,7 +51,7 @@ export default function SettingsScreen() {
 
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [notifPrefs, setNotifPrefs] = useState<Record<NotifCategory, boolean>>({
-    nudges: true, reminders: true, waitlist: true, oneMoreYes: true,
+    messages: true, votes: true, nudges: true, reminders: true, waitlist: true, oneMoreYes: true,
   });
   const [showInSearch, setShowInSearch] = useState(true);
   const [showLocation, setShowLocation] = useState(true);
@@ -79,6 +81,8 @@ export default function SettingsScreen() {
       setNotificationsEnabled(data?.notificationsEnabled !== false);
       const prefs = data?.notificationPrefs || {};
       setNotifPrefs({
+        messages: prefs.messages !== false,
+        votes: prefs.votes !== false,
         nudges: prefs.nudges !== false,
         reminders: prefs.reminders !== false,
         waitlist: prefs.waitlist !== false,
