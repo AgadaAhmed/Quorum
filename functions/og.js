@@ -140,4 +140,49 @@ function planCard(card) {
   ]);
 }
 
-module.exports = { SITE, GENERIC, esc, clip, toMs, whenLabel, whereLabel, planPreview, injectMeta, cleanCode, planCard, titleSize };
+/** A Wrapped share id: 10–24 letters/digits. */
+const cleanShareId = (s) => {
+  const c = String(s || '').trim();
+  return /^[A-Za-z0-9]{10,24}$/.test(c) ? c : '';
+};
+
+/** "Kea's 2026 in plans": their own numbers only (no emoji: the card fonts don't have them). */
+function wrappedCard(w) {
+  const first = String(w.name || '').trim().split(/\s+/)[0];
+  const heading = `${first ? `${first}'s` : 'My'} ${w.year} in plans`.toUpperCase();
+  const stat = (n, label) => el('div', { display: 'flex', flexDirection: 'column', marginRight: 56 }, [
+    el('div', { display: 'flex', fontFamily: 'Anton', fontSize: 64, lineHeight: 1 }, String(n)),
+    el('div', { display: 'flex', fontSize: 20, fontWeight: 700, letterSpacing: 3, color: GREY, marginTop: 6 }, label),
+  ]);
+  const stats = [];
+  if (w.longestWeekStreak >= 2) stats.push(stat(w.longestWeekStreak, 'WEEK STREAK'));
+  stats.push(stat(w.places || 0, (w.places === 1 ? 'PLACE' : 'PLACES')));
+  if (w.photos) stats.push(stat(w.photos, w.photos === 1 ? 'PHOTO' : 'PHOTOS'));
+  const extra = [w.topCategory ? `FAVOURITE: ${String(w.topCategory).toUpperCase()}` : '', w.busiestMonth ? `BUSIEST: ${String(w.busiestMonth.name).toUpperCase()}` : '']
+    .filter(Boolean).join('  ·  ');
+  return el('div', {
+    width: 1200, height: 630, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', justifyContent: 'space-between',
+    backgroundColor: INK, color: PAPER, padding: '52px 64px', fontFamily: 'JetBrains Mono',
+  }, [
+    el('div', { display: 'flex', justifyContent: 'space-between', alignItems: 'center' }, [
+      el('div', { display: 'flex', fontFamily: 'Anton', fontSize: 44, letterSpacing: 2 }, 'QUORUM'),
+      el('div', { display: 'flex', fontSize: 22, fontWeight: 700, letterSpacing: 4, color: GREY }, heading),
+    ]),
+    el('div', { display: 'flex', alignItems: 'flex-end' }, [
+      el('div', { display: 'flex', fontFamily: 'Anton', fontSize: 210, lineHeight: 0.9, color: ACCENT, marginRight: 32 }, String(w.happened || 0)),
+      el('div', { display: 'flex', flexDirection: 'column', marginBottom: 18 }, [
+        el('div', { display: 'flex', fontFamily: 'Anton', fontSize: 64, lineHeight: 1 }, w.happened === 1 ? 'PLAN' : 'PLANS'),
+        el('div', { display: 'flex', fontFamily: 'Anton', fontSize: 64, lineHeight: 1 }, 'THAT HAPPENED'),
+      ]),
+    ]),
+    el('div', { display: 'flex', flexDirection: 'column' }, [
+      el('div', { display: 'flex' }, stats),
+      el('div', { display: 'flex', justifyContent: 'space-between', marginTop: 22, fontSize: 20, fontWeight: 700, letterSpacing: 3 }, [
+        el('div', { display: 'flex' }, extra || ' '),
+        el('div', { display: 'flex', color: GREY }, 'QUORUMS.CO.ZA'),
+      ]),
+    ]),
+  ]);
+}
+
+module.exports = { SITE, GENERIC, esc, clip, toMs, whenLabel, whereLabel, planPreview, injectMeta, cleanCode, cleanShareId, planCard, wrappedCard, titleSize };

@@ -164,3 +164,31 @@ test('birthdays: two weeks ahead, 29 Feb on non-leap years, the nudge', () => {
   assert.deepEqual(p4.birthdayTarget(Date.UTC(2028, 1, 14, 6), 'Africa/Johannesburg'), { y: 2028, m: 2, d: 28, alsoFeb29: false });
   assert.deepEqual(p4.birthdayMessage('Kea Molefe', 10, 28), { title: 'Kea’s birthday is on 28 Oct 🎂', body: 'Plan something? They won’t see it.' });
 });
+
+test('wrapped: the year in plans', () => {
+  const at = (iso) => Date.parse(iso);
+  const e = (iso, plan, went, photos = 0) => ({ plan: { title: 'x', ...plan }, startMs: at(iso), went, photos });
+  const w = p4.wrapUp([
+    e('2026-03-07T16:00:00Z', { title: 'Braai', place: { name: 'Zoo Lake' }, categories: ['Food'], squadId: 's1' }, ['me', 'kea', 'tom'], 5),
+    e('2026-03-14T16:00:00Z', { title: '5-a-side', location: 'Wanderers, Illovo', category: 'Sports', squadId: 's1' }, ['me', 'kea'], 2),
+    e('2026-03-21T16:00:00Z', { title: 'Sushi', place: { name: 'Zoo Lake' }, categories: ['Food'] }, ['me', 'ann']),
+    e('2026-01-10T16:00:00Z', { title: 'New year walk', place: { name: 'Emmarentia' } }, ['me', 'kea'], 1),
+  ], 'me', 'Africa/Johannesburg');
+  assert.equal(w.happened, 4);
+  assert.equal(w.places, 3);
+  assert.equal(w.photos, 8);
+  assert.equal(w.people, 3);
+  assert.deepEqual(w.topPeople, [{ uid: 'kea', plans: 3 }, { uid: 'ann', plans: 1 }, { uid: 'tom', plans: 1 }]);
+  assert.deepEqual(w.topSquad, { id: 's1', plans: 2 });
+  assert.equal(w.topCategory, 'Food');
+  assert.deepEqual(w.busiestMonth, { month: 3, name: 'March', plans: 3 });
+  assert.equal(w.longestWeekStreak, 3);
+  assert.deepEqual([w.first.title, w.last.title], ['New year walk', 'Sushi']);
+  assert.deepEqual(p4.wrappedShareText('Kea Molefe', 2026, w), {
+    title: 'Kea’s 2026 in plans',
+    description: '4 plans that happened · 🔥 3-week streak · 3 places · favourite: Food. Make plans that actually happen on Quorum.',
+  });
+  const empty = p4.wrapUp([], 'me');
+  assert.deepEqual([empty.happened, empty.topSquad, empty.first, empty.longestWeekStreak], [0, null, null, 0]);
+  assert.equal(p4.longestRun([5, 1, 2, 3, 9, 10]), 3);
+});

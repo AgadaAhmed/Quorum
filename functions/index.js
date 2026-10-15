@@ -1926,6 +1926,14 @@ exports.sharePage = onRequest({ memory: '256MiB', maxInstances: 10 }, async (req
   const parts = String(req.path || '').split('/').filter(Boolean);
   let meta = {};
   try {
+    if (parts[0] === 'wrapped') {
+      const shareId = og.cleanShareId(parts[1]);
+      const w = await wrappedByShareId(shareId);
+      if (w) {
+        const t = p4.wrappedShareText(w.name, w.year, w);
+        meta = { title: t.title, description: t.description, url: `${og.SITE}/wrapped/${shareId}`, image: `${og.SITE}/og/wrapped/${shareId}.png?v=${w.happened}` };
+      }
+    }
     if (parts[0] === 'join') {
       const code = og.cleanCode(parts[1]);
       const plan = await planByInviteCode(code);
@@ -1953,6 +1961,21 @@ exports.sharePage = onRequest({ memory: '256MiB', maxInstances: 10 }, async (req
 
 exports.ogImage = onRequest({ memory: '512MiB', maxInstances: 10 }, async (req, res) => {
   const m = String(req.path || '').match(/^\/og\/join\/([A-Za-z0-9]{4,16})\.png$/);
+  const wm = String(req.path || '').match(/^\/og\/wrapped\/([A-Za-z0-9]{10,24})\.png$/);
+  if (wm) {
+    try {
+      const w = await wrappedByShareId(og.cleanShareId(wm[1]));
+      if (!w) { res.redirect(302, og.GENERIC.image); return; }
+      const { renderPng } = require('./ogRender');
+      const png = await renderPng(og.wrappedCard(w));
+      res.set('Cache-Control', 'public, max-age=600, s-maxage=3600');
+      res.status(200).type('png').send(png);
+    } catch (err) {
+      logger.error('ogImage wrapped', err && err.message ? err.message : err);
+      res.redirect(302, og.GENERIC.image);
+    }
+    return;
+  }
   try {
     const plan = m ? await planByInviteCode(og.cleanCode(m[1])) : null;
     if (!plan || plan.surpriseFor) {
@@ -2327,5 +2350,80 @@ exports.birthdayNudges = onSchedule({ schedule: '0 8 * * *', timeZone: 'Africa/J
         logger.error('birthday nudge failed', b.id, err && err.message ? err.message : err);
       }
     }
+  }
+});
+
+// ── Quorum Wrapped (Phase 4) ────────────────────────────────────────────────
+// "Your year in plans": counted from plans you went to that happened that year.
+// Cached in wrapped/{uid}_{year} (server-only) with a random shareId for the
+// public card at quorums.co.za/wrapped/<shareId> (your own numbers only).
+async function wrappedByShareId(shareId) {
+  if (!shareId) return null;
+  const snap = await db.collection('wrapped').where('shareId', '==', shareId).limit(1).get();
+  return snap.empty ? null : snap.docs[0].data();
+}
+
+const newShareId = () => require('crypto').randomBytes(12).toString('base64').replace(/[^A-Za-z0-9]/g, '').slice(0, 14).padEnd(10, 'q');
+
+exports.myWrapped = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (req) => {
+  const uid = req.auth && req.auth.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const thisYear = co.zonedParts(Date.now(), co.DEFAULT_TZ).y;
+  const year = Math.min(thisYear, Math.max(2024, Number(req.data && req.data.year) || thisYear));
+  const ref = db.collection('wrapped').doc(`${uid}_${year}`);
+  const cached = await ref.get();
+  const fresh = cached.exists && Date.now() - (co.toMs(cached.data().updatedAt) || 0) < 6 * co.HOUR;
+  let data = cached.exists ? cached.data() : null;
+  if (!fresh) {
+    const snap = await db.collection('plans').where('participants', 'array-contains', uid).get();
+    const entries = [];
+    for (const d of snap.docs) {
+      const plan = d.data();
+      if (plan.happened !== 'yes') continue;
+      const startMs = co.toMs(plan.startAt) ?? co.toMs(plan.dateTimestamp);
+      if (startMs == null || co.zonedParts(startMs, plan.timeZone).y !== year) continue;
+      const members = (await d.ref.collection('members').get()).docs.map((m) => ({ uid: m.id, ...m.data() }));
+      if (!ap.attended(plan, members.find((m) => m.uid === uid), uid)) continue;
+      const went = (plan.participants || []).filter((u) => ap.attended(plan, members.find((m) => m.uid === u), u));
+      const photos = (await d.ref.collection('moments').count().get()).data().count || 0;
+      entries.push({ plan, startMs, went, photos });
+    }
+    const w = p4.wrapUp(entries, uid, co.DEFAULT_TZ);
+    const me = (await db.collection('users').doc(uid).get()).data() || {};
+    data = { ...w, uid, year, name: me.displayName || me.username || '', shareId: (data && data.shareId) || newShareId(), updatedAt: FieldValue.serverTimestamp() };
+    await ref.set(data);
+  }
+  // Names for the private view (never stored on the public card).
+  const ids = [...(data.topPeople || []).map((p) => p.uid)];
+  const docs = ids.length ? await db.getAll(...ids.map((u) => db.collection('users').doc(u))) : [];
+  const names = Object.fromEntries(docs.filter((d) => d.exists).map((d) => [d.id, d.data().displayName || d.data().username || 'Someone']));
+  let squadName = '';
+  if (data.topSquad && data.topSquad.id) {
+    const sq = await db.collection('squads').doc(data.topSquad.id).get();
+    squadName = sq.exists ? sq.data().name || '' : '';
+  }
+  const { updatedAt, uid: _u, ...rest } = data;
+  return {
+    ...rest,
+    topPeople: (data.topPeople || []).map((p) => ({ ...p, name: names[p.uid] || 'Someone' })),
+    topSquad: data.topSquad ? { ...data.topSquad, name: squadName } : null,
+    shareUrl: `${og.SITE}/wrapped/${data.shareId}`,
+  };
+});
+
+/** 1 December: everyone with plans that happened this year hears their year is ready. */
+exports.wrappedReady = onSchedule({ schedule: '0 10 1 12 *', timeZone: 'Africa/Johannesburg' }, async () => {
+  const year = co.zonedParts(Date.now(), co.DEFAULT_TZ).y;
+  const snap = await db.collection('userStats').where('thisYear', '>', 0).get();
+  const uids = snap.docs.map((d) => d.id);
+  for (let i = 0; i < uids.length; i += 200) {
+    await pushToUids(uids.slice(i, i + 200), {
+      title: `Your ${year} in plans is ready 🎉`,
+      body: 'See what happened this year, and share it.',
+      data: { type: 'wrapped' },
+      collapseId: `wrapped-${year}`,
+      category: 'recap',
+      feedKey: `wrapped-${year}`,
+    }).catch((err) => logger.error('wrapped push failed', err && err.message ? err.message : err));
   }
 });

@@ -176,4 +176,45 @@ test("the birthday person can't join their own surprise (it looks like a wrong c
   assert.ok(!html.includes('birthday'));
 });
 
+test('wrapped: your year in plans, and a public card with only your numbers', async () => {
+  const t = tag();
+  const [me, kea] = [`me${t}`, `kea${t}`];
+  await db.collection('users').doc(me).set({ displayName: 'Thabo Nkosi' });
+  await db.collection('users').doc(kea).set({ displayName: 'Kea Molefe' });
+  const year = new Date().getUTCFullYear();
+  const mk = async (id, iso, extra = {}) => {
+    const ref = db.collection('plans').doc(`${id}${t}`);
+    await ref.set({
+      title: id, createdBy: me, participants: [me, kea], votes: [me, kea], requiredVotes: 2, status: 'confirmed', isPublic: false,
+      happened: 'yes', timeZone: 'Africa/Johannesburg', dateTimestamp: iso, startAt: Timestamp.fromMillis(Date.parse(iso)),
+      place: { name: 'Zoo Lake' }, categories: ['Food'], ...extra,
+    });
+    return ref;
+  };
+  const a = await mk('braai', `${year}-01-10T16:00:00Z`);
+  await a.collection('moments').add({ url: 'https://example.com/1.jpg', uploadedBy: me, createdAt: FieldValue.serverTimestamp() });
+  await mk('sushi', `${year}-01-17T16:00:00Z`, { place: { name: 'Marble' } });
+  await mk('nope', `${year}-01-24T16:00:00Z`, { happened: 'no' });
+  await mk('last-year', `${year - 1}-06-01T16:00:00Z`);
+
+  const w = await call('myWrapped', me, { year });
+  assert.equal(w.happened, 2);
+  assert.equal(w.places, 2);
+  assert.equal(w.photos, 1);
+  assert.equal(w.longestWeekStreak, 2);
+  assert.deepEqual(w.topPeople.map((p) => [p.name, p.plans]), [['Kea Molefe', 2]]);
+  assert.equal(w.topCategory, 'Food');
+  assert.match(w.shareUrl, /\/wrapped\/[A-Za-z0-9]{10,24}$/);
+  const shareId = w.shareUrl.split('/').pop();
+  // Same share link next time.
+  assert.equal((await call('myWrapped', me, { year })).shareUrl, w.shareUrl);
+
+  const html = await (await fetch(fnUrl('sharePage', `/wrapped/${shareId}`))).text();
+  assert.match(html, /<meta property="og:title" content="Thabo’s \d{4} in plans" \/>/);
+  assert.ok(html.includes(`/og/wrapped/${shareId}.png`));
+  assert.ok(!html.includes('Kea'), 'no other people on the public card');
+  const png = await fetch(fnUrl('ogImage', `/og/wrapped/${shareId}.png`));
+  assert.equal(png.headers.get('content-type'), 'image/png');
+});
+
 module.exports = { db, FieldValue, Timestamp, H, D, tag, waitFor, feed, call };

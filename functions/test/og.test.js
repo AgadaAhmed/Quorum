@@ -68,3 +68,17 @@ test('surprise plans say nothing in previews', () => {
   assert.equal(p.card, null);
   assert.ok(!p.description.includes('birthday'));
 });
+
+test('the Wrapped card renders, with their numbers only', async () => {
+  const { renderPng } = require('../ogRender');
+  const tree = og.wrappedCard({ name: 'Kea Molefe', year: 2026, happened: 14, places: 9, photos: 42, longestWeekStreak: 6,
+    topCategory: 'Food', busiestMonth: { name: 'March' }, topPeople: [{ uid: 'x', plans: 5 }] });
+  const json = JSON.stringify(tree);
+  assert.ok(json.includes("KEA'S 2026 IN PLANS"));
+  assert.ok(!json.includes('"x"'), 'no other people');
+  const png = await renderPng(tree);
+  assert.deepEqual([...png.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47]);
+  require('fs').writeFileSync(require('path').join(require('os').tmpdir(), 'quorum-wrapped-test.png'), png);
+  assert.equal(og.cleanShareId('abcDEF12345'), 'abcDEF12345');
+  assert.equal(og.cleanShareId('../x'), '');
+});

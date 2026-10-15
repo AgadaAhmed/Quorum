@@ -245,6 +245,7 @@ const seatGoneMessage = (plan, driverName, stopped) => ({
 
 // ── "On this day" memories ──────────────────────────────────────────────────
 const co = require('./coordination');
+const ap = require('./afterplan');
 const MEMORY_YEARS = 5;
 
 /** Today's date in a zone, and the same day 1–5 years back as [start, end) instants. */
@@ -295,8 +296,76 @@ function birthdayMessage(name, m, d) {
   return { title: `${first}’s birthday is on ${birthdayLabel(m, d)} 🎂`, body: 'Plan something? They won’t see it.' };
 }
 
+// ── Quorum Wrapped ("your year in plans") ──────────────────────────────────
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+const top = (counts) => {
+  let best = null;
+  for (const [k, n] of counts) if (!best || n > best.n || (n === best.n && k < best.key)) best = { key: k, n };
+  return best;
+};
+const tally = (items) => {
+  const m = new Map();
+  for (const x of items) if (x) m.set(x, (m.get(x) || 0) + 1);
+  return m;
+};
+
+/** Longest run of consecutive (Monday) weeks in a list of week numbers. */
+function longestRun(weeks) {
+  const ws = [...new Set(weeks)].sort((a, b) => a - b);
+  let best = 0;
+  let run = 0;
+  for (let i = 0; i < ws.length; i++) {
+    run = i > 0 && ws[i] === ws[i - 1] + 1 ? run + 1 : 1;
+    best = Math.max(best, run);
+  }
+  return best;
+}
+
+/**
+ * The year in plans for one person. `entries`: plans they went to that
+ * happened that year — { plan, startMs, went: [uids who went], photos }.
+ * Numbers only about them; other people appear as uids in `topPeople` (the
+ * app shows names privately; the public share card never does).
+ */
+function wrapUp(entries, uid, tz = co.DEFAULT_TZ) {
+  const list = (entries || []).slice().sort((a, b) => a.startMs - b.startMs);
+  const where = (p) => (p.place && p.place.name) || String(p.location || '').split(',')[0].trim();
+  const people = tally(list.flatMap((e) => (e.went || []).filter((u) => u !== uid)));
+  const months = tally(list.map((e) => co.zonedParts(e.startMs, tz).m));
+  const squads = tally(list.map((e) => e.plan.squadId));
+  const cats = tally(list.map((e) => (e.plan.categories && e.plan.categories[0]) || e.plan.category));
+  const busiest = top(months);
+  const squad = top(squads);
+  const cat = top(cats);
+  return {
+    happened: list.length,
+    places: new Set(list.map((e) => where(e.plan).toLowerCase()).filter(Boolean)).size,
+    photos: list.reduce((n, e) => n + (e.photos || 0), 0),
+    people: people.size,
+    topPeople: [...people.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 3).map(([u, n]) => ({ uid: u, plans: n })),
+    topSquad: squad ? { id: squad.key, plans: squad.n } : null,
+    topCategory: cat ? cat.key : null,
+    busiestMonth: busiest ? { month: busiest.key, name: MONTH_NAMES[busiest.key - 1], plans: busiest.n } : null,
+    longestWeekStreak: longestRun(list.map((e) => ap.weekIndex(e.startMs, tz))),
+    first: list.length ? { title: list[0].plan.title || 'A plan', ms: list[0].startMs } : null,
+    last: list.length ? { title: list[list.length - 1].plan.title || 'A plan', ms: list[list.length - 1].startMs } : null,
+  };
+}
+
+/** The public share line: their own numbers only. */
+function wrappedShareText(name, year, w) {
+  const bits = [`${w.happened} ${w.happened === 1 ? 'plan' : 'plans'} that happened`];
+  if (w.longestWeekStreak >= 2) bits.push(`🔥 ${w.longestWeekStreak}-week streak`);
+  if (w.places) bits.push(`${w.places} ${w.places === 1 ? 'place' : 'places'}`);
+  if (w.topCategory) bits.push(`favourite: ${w.topCategory}`);
+  const first = String(name || '').trim().split(/\s+/)[0];
+  return { title: `${first ? `${first}’s` : 'My'} ${year} in plans`, description: `${bits.join(' · ')}. Make plans that actually happen on Quorum.` };
+}
+
 module.exports = {
   DAY, HOUR, rankSuggestions,
+  MONTH_NAMES, longestRun, wrapUp, wrappedShareText,
   BIRTHDAY_LEAD_DAYS, birthdayTarget, birthdayLabel, birthdayMessage,
   MEMORY_YEARS, memoryWindows, isMemory, memoryMessage,
   MAX_SEATS, rideOffer, passengersOf, seatsLeft, bumpedPassengers, seatTakenMessage, seatGoneMessage,
