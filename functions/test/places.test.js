@@ -79,3 +79,33 @@ test('All blends two eat/drink places for each thing to do, without repeats', ()
   assert.deepEqual(pl.blendAll([], todo).map((p) => p.id), ['t1', 'e2', 't2']);
   assert.equal(pl.blendAll(eat, todo, 4).length, 4);
 });
+
+test('venue details: price, weekly hours, access and booking map to small app fields', () => {
+  const p = {
+    priceLevel: 'PRICE_LEVEL_MODERATE',
+    utcOffsetMinutes: 120,
+    regularOpeningHours: { periods: [
+      { open: { day: 5, hour: 18, minute: 0 }, close: { day: 6, hour: 2, minute: 0 } },
+      { open: { day: 6, hour: 12, minute: 30 }, close: { day: 6, hour: 23, minute: 0 } },
+      { open: { day: 9, hour: 1 } },
+    ] },
+    goodForChildren: true, allowsDogs: false, accessibilityOptions: { wheelchairAccessibleEntrance: true },
+    reservable: true, websiteUri: 'https://marble.restaurant', nationalPhoneNumber: '010 594 5550',
+    businessStatus: 'OPERATIONAL',
+  };
+  assert.deepEqual(pl.placeExtras(p), {
+    priceLevel: 2,
+    hours: [{ o: [5, 1080], c: [6, 120] }, { o: [6, 750], c: [6, 1380] }],
+    utcOffset: 120, kids: true, dogs: false, wheelchair: true, reservable: true,
+    website: 'https://marble.restaurant', phone: '010 594 5550', closedDown: false,
+  });
+  // Open all week: one period, no close.
+  assert.deepEqual(pl.compactHours({ periods: [{ open: { day: 0, hour: 0, minute: 0 } }] }), [{ o: [0, 0], c: null }]);
+  // Nothing known.
+  const none = pl.placeExtras({ websiteUri: 'javascript:alert(1)', businessStatus: 'CLOSED_PERMANENTLY' });
+  assert.equal(none.website, null);
+  assert.equal(none.priceLevel, null);
+  assert.equal(none.hours, null);
+  assert.equal(none.closedDown, true);
+  assert.equal(pl.placeExtras({ priceLevel: 'toString' }).priceLevel, null);
+});

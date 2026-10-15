@@ -417,7 +417,8 @@ const WIDE_RADIUS_M = 15000;
 const THIN_RESULTS = 6;
 
 const PLACE_FIELD_MASK =
-  'places.id,places.displayName,places.formattedAddress,places.addressComponents,places.location,places.types,places.primaryType,places.rating,places.userRatingCount,places.reviews,places.photos';
+  'places.id,places.displayName,places.formattedAddress,places.addressComponents,places.location,places.types,places.primaryType,places.rating,places.userRatingCount,places.reviews,places.photos,'
+  + pl.DETAIL_FIELDS.map((f) => `places.${f}`).join(',');
 
 /** "Rosebank · Johannesburg" from Google's address components. */
 function regionFromComponents(components) {
@@ -461,6 +462,8 @@ function toPlace(p, lat, lng) {
     photoRef: p.photos && p.photos[0] ? p.photos[0].name : null, // "places/XX/photos/YY"
     source: 'google',
     featured: false,
+    // Price, weekly hours, kids/dogs/wheelchair, booking (Phase 5 filters + checks).
+    ...pl.placeExtras(p),
   };
 }
 
@@ -523,8 +526,43 @@ function placesCacheKey(lat, lng, category) {
   // v5: + area/city/region tags.
   // v6: new filters (Movies, Arcades…) and "All" = eat & drink blended with things to do.
   // v7: All's eat & drink half keeps food/drink places only; arcades first.
-  return `v7_${r(lat)}_${r(lng)}_${category || 'all'}`;
+  // v8: + price, opening hours, kids/dogs/wheelchair, booking details.
+  return `v8_${r(lat)}_${r(lng)}_${category || 'all'}`;
 }
+
+/**
+ * One place's details for its plan (Phase 5 venue checks): opening hours (so
+ * the app can warn "closed at that time"), booking, website, phone, closed
+ * down. Cached a week in server-only placeInfo/{placeId}; on a Google hiccup
+ * an older copy is better than nothing.
+ */
+const DETAIL_MASK = ['id', ...pl.DETAIL_FIELDS].join(',');
+exports.venueInfo = onCall({ secrets: [PLACES_API_KEY] }, async (req) => {
+  if (!(req.auth && req.auth.uid)) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const placeId = String((req.data && req.data.placeId) || '');
+  if (!/^[A-Za-z0-9_-]{8,300}$/.test(placeId)) throw new HttpsError('invalid-argument', 'Which place?');
+  const ref = db.collection('placeInfo').doc(placeId);
+  const hit = await ref.get();
+  if (hit.exists && Date.now() - (co.toMs(hit.data().fetchedAt) || 0) < PLACES_CACHE_TTL_MS) return hit.data().info;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 10000);
+  try {
+    const resp = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`, {
+      headers: { 'X-Goog-Api-Key': PLACES_API_KEY.value(), 'X-Goog-FieldMask': DETAIL_MASK },
+      signal: ctrl.signal,
+    });
+    if (!resp.ok) throw new Error(`google ${resp.status}`);
+    const info = pl.placeExtras(await resp.json());
+    await ref.set({ info, fetchedAt: FieldValue.serverTimestamp() });
+    return info;
+  } catch (err) {
+    logger.warn('venueInfo', placeId, err && err.message ? err.message : err);
+    if (hit.exists) return hit.data().info;
+    throw new HttpsError('unavailable', 'Couldn’t check that place right now.');
+  } finally {
+    clearTimeout(timer);
+  }
+});
 
 /**
  * Nearby venue search, backed by Google Places API (New) and cached in

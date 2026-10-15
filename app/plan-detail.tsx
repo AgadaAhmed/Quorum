@@ -55,6 +55,7 @@ import SosSheet from '../components/sos/SosSheet';
 import StickerPicker from '../components/StickerPicker';
 import StickerMessage, { type StickerRef } from '../components/chat/StickerMessage';
 import BringList from '../components/plan-detail/BringList';
+import VenueChecks from '../components/plan-detail/VenueChecks';
 import PollTab from '../components/plan-detail/PollTab';
 import SOSModal from '../components/plan-detail/SOSModal';
 import EditPlanModal from '../components/plan-detail/EditPlanModal';
@@ -950,6 +951,7 @@ export default function PlanDetailScreen() {
             </TouchableOpacity>
           )}
           <WeatherChip plan={plan} />
+          <VenueChecks plan={plan} />
           <View style={styles.metaItem}>
             <Ionicons name={plan.isPublic ? 'globe-outline' : 'lock-closed-outline'} size={14} color={Colors.textMuted} />
             <Text style={styles.metaText}>{plan.isPublic ? 'Public' : 'Private'}</Text>

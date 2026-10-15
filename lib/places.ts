@@ -1,6 +1,7 @@
 // Client-side Places helpers. Pure logic only in this file's top section;
 // the network wrapper (searchPlaces / placePhotoUrl) follows below.
 
+import type { VenueDetails } from './venueCore';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from './firebase';
 import type { LatLng } from './geo';
@@ -12,7 +13,8 @@ export interface PlaceReview {
   relativeTime: string;
 }
 
-export interface Place {
+/** Price, hours, access and booking come from lib/venueCore's VenueDetails (Phase 5). */
+export interface Place extends VenueDetails {
   placeId: string;
   name: string;
   address: string;
@@ -94,6 +96,16 @@ function toPlace(p: any): Place {
     thumbUrl: p.thumbUrl || undefined,
     featured: !!p.featured,
     source: 'google' as const,
+    priceLevel: typeof p.priceLevel === 'number' ? p.priceLevel : null,
+    hours: Array.isArray(p.hours) ? p.hours : null,
+    utcOffset: typeof p.utcOffset === 'number' ? p.utcOffset : null,
+    kids: typeof p.kids === 'boolean' ? p.kids : null,
+    dogs: typeof p.dogs === 'boolean' ? p.dogs : null,
+    wheelchair: typeof p.wheelchair === 'boolean' ? p.wheelchair : null,
+    reservable: typeof p.reservable === 'boolean' ? p.reservable : null,
+    website: typeof p.website === 'string' ? p.website : null,
+    phone: typeof p.phone === 'string' ? p.phone : null,
+    closedDown: p.closedDown === true,
   };
 }
 

@@ -33,6 +33,8 @@ import { distanceKm, searchPlaces, type LatLng, type Place } from '../../lib/pla
 import { midpoint as middleOf, planPinLabel, travelLabel, whenLabel, worstTripKm, type MapPlan } from '../../lib/mapCore';
 import { regionFor } from '../../lib/region';
 import { PLACE_FILTERS } from '../../lib/placeFilters';
+import VenueFilterRow from '../../components/places/VenueFilterRow';
+import { NO_FILTERS, filtersOn, passesFilters, type VenueFilters } from '../../lib/venueCore';
 import { FontSize, FontWeight, Spacing, blockShadow, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 
@@ -67,6 +69,8 @@ export default function MapScreen() {
   const [usingDefault, setUsingDefault] = useState(false);
   const [category, setCategory] = useState('');
   const [places, setPlaces] = useState<Place[]>([]);
+  // Budget / open now / kids / dogs / wheelchair, applied to what's loaded.
+  const [venueFilters, setVenueFilters] = useState<VenueFilters>(NO_FILTERS);
   const [loading, setLoading] = useState(true);
   const [picked, setPicked] = useState<Place | null>(null); // from search; may be outside the list
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -144,10 +148,10 @@ export default function MapScreen() {
     [watching],
   );
 
-  const shown = useMemo(
-    () => (picked && !places.some((p) => p.placeId === picked.placeId) ? [picked, ...places] : places),
-    [places, picked],
-  );
+  const shown = useMemo(() => {
+    const kept = filtersOn(venueFilters) ? places.filter((p) => passesFilters(p, venueFilters)) : places;
+    return picked && !kept.some((p) => p.placeId === picked.placeId) ? [picked, ...kept] : kept;
+  }, [places, picked, venueFilters]);
   const selected = shown.find((p) => p.placeId === selectedId) ?? null;
 
   const flyTo = useCallback((p: LatLng) => { setFocus(p); setRecenterKey((k) => k + 1); }, []);
@@ -295,6 +299,7 @@ export default function MapScreen() {
         <PlaceSearch center={base} onPick={(p) => { setPicked(p); select(p); flyTo(p); }} />
       </View>
       <CategoryPillRow pills={CATEGORY_PILLS} selected={category} onSelect={(c) => { setCategory(c); setSelectedId(null); }} />
+      <VenueFilterRow value={venueFilters} onChange={(f) => { setVenueFilters(f); setSelectedId(null); }} />
       <View style={styles.pad}>
         {middle ? (
           <View style={styles.middleBar}>
@@ -349,7 +354,9 @@ export default function MapScreen() {
         keyExtractor={(p) => p.placeId}
         ListHeaderComponent={header}
         ListEmptyComponent={loading ? null : (
-          <Text style={[styles.pad, styles.empty]}>No places found here. Try another category.</Text>
+          <Text style={[styles.pad, styles.empty]}>
+            {filtersOn(venueFilters) && places.length ? 'Nothing here matches those filters. Try fewer.' : 'No places found here. Try another category.'}
+          </Text>
         )}
         renderItem={({ item, index }) => (
           <View style={styles.pad}>

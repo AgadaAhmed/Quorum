@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import { distanceKm, placePhotoUrl, type LatLng, type Place } from '../../lib/places';
 import { regionFor } from '../../lib/region';
 import { openInMaps } from '../../lib/openInMaps';
+import { hoursLine, priceText } from '../../lib/venueCore';
 import { FontSize, FontWeight, Spacing, blockShadow, type ThemePalette } from '../../lib/theme';
 import { useThemedStyles } from '../../lib/ThemeContext';
 
@@ -30,6 +31,7 @@ function VenueCard({ place: p, n, center, selected, onPress, onStart }: Props) {
   const km = distanceKm(center, p);
   const region = regionFor(p);
   const review = p.reviews?.find((r) => r.text);
+  const details = [priceText(p.priceLevel), hoursLine(p)].filter(Boolean).join(' · ');
 
   return (
     <TouchableOpacity
@@ -62,6 +64,7 @@ function VenueCard({ place: p, n, center, selected, onPress, onStart }: Props) {
           ) : null}
           <Text style={styles.distance}>{km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(1)} km`}</Text>
         </View>
+        {details ? <Text style={styles.details}>{details}</Text> : null}
         {p.address ? <Text style={styles.address} numberOfLines={2}>{p.address}</Text> : null}
         {review ? (
           <Text style={styles.review} numberOfLines={3}>“{review.text}” — {review.author}</Text>
@@ -105,6 +108,7 @@ const makeStyles = (Colors: ThemePalette) =>
     regionText: { ...mono, color: Colors.text, letterSpacing: 1 },
     distance: { ...mono, color: Colors.textMuted },
     address: { color: Colors.textSecondary, fontSize: FontSize.xs, marginTop: Spacing.xs },
+    details: { ...mono, color: Colors.text, marginTop: Spacing.xs, letterSpacing: 1 },
     review: {
       color: Colors.textSecondary, fontSize: FontSize.xs, fontStyle: 'italic', marginTop: Spacing.sm,
       borderLeftWidth: 2, borderLeftColor: Colors.border, paddingLeft: Spacing.xs,

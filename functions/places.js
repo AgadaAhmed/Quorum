@@ -149,7 +149,48 @@ function typesUsed() {
   return [...new Set(all.flatMap((s) => (s.primary || []).concat(s.types || [])))];
 }
 
+// ── Venue details (Phase 5): price, opening hours, access, booking ──────────
+// Asked for in the same request as reviews (Google's top data tier either way).
+const DETAIL_FIELDS = [
+  'priceLevel', 'regularOpeningHours', 'utcOffsetMinutes', 'goodForChildren', 'allowsDogs',
+  'accessibilityOptions', 'reservable', 'websiteUri', 'nationalPhoneNumber', 'businessStatus',
+];
+const PRICE_LEVELS = {
+  PRICE_LEVEL_FREE: 0, PRICE_LEVEL_INEXPENSIVE: 1, PRICE_LEVEL_MODERATE: 2,
+  PRICE_LEVEL_EXPENSIVE: 3, PRICE_LEVEL_VERY_EXPENSIVE: 4,
+};
+
+/** Weekly hours as [{ o: [day, minute], c: [day, minute] | null }] (day 0 = Sunday), or null. */
+function compactHours(roh) {
+  const periods = roh && Array.isArray(roh.periods) ? roh.periods : null;
+  if (!periods || !periods.length) return null;
+  const point = (x) => (x && Number.isInteger(x.day) && x.day >= 0 && x.day <= 6
+    ? [x.day, (Number(x.hour) || 0) * 60 + (Number(x.minute) || 0)] : null);
+  const out = periods.map((p) => ({ o: point(p.open), c: point(p.close) })).filter((p) => p.o).slice(0, 21);
+  return out.length ? out : null;
+}
+
+/** A Google place's extra details for the app (null = Google doesn't say). */
+function placeExtras(p) {
+  const bool = (v) => (typeof v === 'boolean' ? v : null);
+  const access = (p && p.accessibilityOptions) || {};
+  const site = p && typeof p.websiteUri === 'string' && /^https?:\/\//.test(p.websiteUri) ? p.websiteUri.slice(0, 500) : null;
+  return {
+    priceLevel: p && Object.prototype.hasOwnProperty.call(PRICE_LEVELS, p.priceLevel) ? PRICE_LEVELS[p.priceLevel] : null,
+    hours: compactHours(p && p.regularOpeningHours),
+    utcOffset: p && Number.isFinite(p.utcOffsetMinutes) ? p.utcOffsetMinutes : null,
+    kids: bool(p && p.goodForChildren),
+    dogs: bool(p && p.allowsDogs),
+    wheelchair: bool(access.wheelchairAccessibleEntrance),
+    reservable: bool(p && p.reservable),
+    website: site,
+    phone: p && typeof p.nationalPhoneNumber === 'string' ? p.nationalPhoneNumber.slice(0, 40) : null,
+    closedDown: !!(p && p.businessStatus === 'CLOSED_PERMANENTLY'),
+  };
+}
+
 module.exports = {
   CATEGORY_QUERY, ALL_EAT_DRINK, ALL_THINGS_TO_DO, GOOGLE_TYPES, NOT_A_HANGOUT, FOOD_PRIMARY, MIN_RATINGS,
   normaliseCategory, isHangout, preferFirst, searchBody, blendAll, typesUsed,
+  DETAIL_FIELDS, compactHours, placeExtras,
 };

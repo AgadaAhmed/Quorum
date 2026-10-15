@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import VenueTimeCheck from '../components/create-plan/VenueTimeCheck';
 import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
@@ -861,6 +862,10 @@ export default function CreatePlanScreen() {
               />
             </PickerModal>
           )}
+          <VenueTimeCheck
+            placeId={seededPlace && seededPlace.source !== 'pin' ? seededPlace.placeId : null}
+            startMs={date ? new Date(date.getFullYear(), date.getMonth(), date.getDate(), time.getHours(), time.getMinutes()).getTime() : null}
+          />
           </>
           )}
 
