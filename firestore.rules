@@ -155,6 +155,18 @@ service cloud.firestore {
           && c.payTo is string && c.payTo.size() <= 200
           && (!('note' in c) || (c.note is string && c.note.size() <= 200)));
       }
+      // The plan's playlist (Phase 5): a Spotify, YouTube, Apple Music or Deezer
+      // link anyone in the plan adds, with a title and cover from oEmbed.
+      function validPlaylist(pl) {
+        return pl == null || (pl is map
+          && pl.keys().hasOnly(['url', 'service', 'title', 'image', 'addedBy'])
+          && pl.url is string && pl.url.size() <= 300
+          && pl.url.matches('https://(open[.]spotify[.]com|spotify[.]link|(www[.]|m[.]|music[.])?youtube[.]com|youtu[.]be|music[.]apple[.]com|(www[.]|link[.])?deezer[.]com|deezer[.]page[.]link)/.*')
+          && pl.get('service', '') in ['spotify', 'youtube', 'apple', 'deezer']
+          && (!('title' in pl) || pl.title == null || (pl.title is string && pl.title.size() <= 120))
+          && (!('image' in pl) || pl.image == null || (pl.image is string && pl.image.size() <= 500 && pl.image.matches('https://.*')))
+          && pl.addedBy == request.auth.uid);
+      }
       // A find-a-time plan before its time locks: the server owns votes and status.
       function timeUnlocked() {
         return existing().get('timeOptions', null) != null
@@ -218,6 +230,7 @@ service cloud.firestore {
           && !(timeUnlocked() && changedKeys().hasAny(['date', 'dateTimestamp']))
           && (!changedKeys().hasAny(['chipIn']) || validChipIn(incoming().get('chipIn', null)))
           && (!changedKeys().hasAny(['chipInConfirmed']) || incoming().chipInConfirmed is map)
+          && (!changedKeys().hasAny(['playlist']) || validPlaylist(incoming().get('playlist', null)))
           && !(othersCommitted() && changedKeys().hasAny(['requiredVotes', 'voteDeadline']))) ||
 
         // 2. Vote: toggle only your own vote (public plans or plans you're in).
@@ -262,6 +275,10 @@ service cloud.firestore {
           'reactions', 'poll', 'archivedBy', 'pinnedBy', 'photos',
           'hostRatings', 'checklist', 'comments'
         ])) ||
+
+        // 6b. The playlist: anyone in the plan sets or clears it (shape-checked).
+        (isParticipant() && changedKeys().hasOnly(['playlist'])
+          && validPlaylist(incoming().get('playlist', null))) ||
 
         // 7. Roster & roles: the creator and admins add/remove participants,
         //    promote/demote admins, and cascade a removed member's vote. Touches

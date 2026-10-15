@@ -56,6 +56,9 @@ import StickerPicker from '../components/StickerPicker';
 import StickerMessage, { type StickerRef } from '../components/chat/StickerMessage';
 import BringList from '../components/plan-detail/BringList';
 import VenueChecks from '../components/plan-detail/VenueChecks';
+import PlaylistCard from '../components/plan-detail/PlaylistCard';
+import QrJoinModal from '../components/plan-detail/QrJoinModal';
+import { shareStoryCard } from '../lib/storyShare';
 import PollTab from '../components/plan-detail/PollTab';
 import SOSModal from '../components/plan-detail/SOSModal';
 import EditPlanModal from '../components/plan-detail/EditPlanModal';
@@ -129,6 +132,9 @@ export default function PlanDetailScreen() {
   const [friends, setFriends] = useState<Friend[]>([]);
   const [showInvite, setShowInvite] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
+  // Phase 5: the join QR code, and the tall share card for Status / stories.
+  const [showQr, setShowQr] = useState(false);
+  const [sharingStory, setSharingStory] = useState(false);
   const [voting, setVoting] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [newComment, setNewComment] = useState('');
@@ -701,6 +707,19 @@ export default function PlanDetailScreen() {
     );
   };
 
+  // The tall card for WhatsApp Status / Instagram: the invite, or the recap once it happened.
+  const handleShareStory = async () => {
+    if (!plan?.inviteCode || sharingStory) return;
+    setSharingStory(true);
+    try {
+      await shareStoryCard(plan.inviteCode, plan.happened === 'yes');
+    } catch {
+      showToast('Couldn’t share the card. Try again.', 'error');
+    } finally {
+      setSharingStory(false);
+    }
+  };
+
   const handleShareCode = () => {
     if (!plan?.inviteCode) return;
     Share.share({
@@ -1150,6 +1169,27 @@ export default function PlanDetailScreen() {
                 <Ionicons name="link-outline" size={12} color={Colors.primary} />
                 <Text style={[styles.inviteCodeText, styles.iconMl6]}>Copy link</Text>
               </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => setShowQr(true)}
+                style={styles.inviteCodeBadge}
+                accessibilityRole="button"
+                accessibilityLabel="Show a QR code to join"
+              >
+                <Ionicons name="qr-code-outline" size={12} color={Colors.primary} />
+                <Text style={[styles.inviteCodeText, styles.iconMl6]}>QR</Text>
+              </TouchableOpacity>
+              {!plan.surpriseFor && (
+                <TouchableOpacity
+                  onPress={handleShareStory}
+                  disabled={sharingStory}
+                  style={[styles.inviteCodeBadge, sharingStory && styles.dim]}
+                  accessibilityRole="button"
+                  accessibilityLabel={plan.happened === 'yes' ? 'Share the recap to your Status or story' : 'Share the plan to your Status or story'}
+                >
+                  <Ionicons name="phone-portrait-outline" size={12} color={Colors.primary} />
+                  <Text style={[styles.inviteCodeText, styles.iconMl6]}>{plan.happened === 'yes' ? 'Share recap' : 'Status'}</Text>
+                </TouchableOpacity>
+              )}
             </View>
           </View>
         )}
@@ -1528,6 +1568,13 @@ export default function PlanDetailScreen() {
         </AnimatedCard>
       )}
 
+      {/* Playlist for the plan */}
+      {(isParticipant || isCreator) && (
+        <AnimatedCard index={4} style={{ marginBottom: Spacing.md }}>
+          <PlaylistCard planId={plan.id} playlist={plan.playlist} uid={uid} isHost={isCreator} />
+        </AnimatedCard>
+      )}
+
       {/* Bring list (who's bringing what) */}
       {(isParticipant || isCreator) && (
         <AnimatedCard index={4} style={{ marginBottom: Spacing.md }}>
@@ -1805,6 +1852,9 @@ export default function PlanDetailScreen() {
       </ScrollView>
 
       {/* Edit Modal */}
+      {plan.inviteCode ? (
+        <QrJoinModal visible={showQr} code={plan.inviteCode} title={plan.title || 'Join the plan'} onClose={() => setShowQr(false)} />
+      ) : null}
       <EditPlanModal
         visible={showEdit}
         onClose={() => setShowEdit(false)}

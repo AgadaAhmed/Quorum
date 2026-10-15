@@ -73,4 +73,47 @@ function bringReminderBodies(baseBody, items, recipients, hostUid) {
   return [...groups].map(([body, uids]) => ({ body, uids }));
 }
 
-module.exports = { MIN, HOUR, hhmm, inQuietHours, isMuted, isLive, voicePreview, listText, bringReminderBodies };
+// ── Playlists ───────────────────────────────────────────────────────────────
+// Spotify, YouTube / YouTube Music, Apple Music and Deezer links only (the
+// Firestore rules allow the same hosts).
+const PLAYLIST_HOSTS = [
+  ['spotify', /^(open\.spotify\.com|spotify\.link)$/],
+  ['youtube', /^(www\.|m\.|music\.)?youtube\.com$|^youtu\.be$/],
+  ['apple', /^music\.apple\.com$/],
+  ['deezer', /^(www\.|link\.)?deezer\.com$|^deezer\.page\.link$/],
+];
+
+/** Which service a playlist link is from, or null when it isn't one we allow. */
+function playlistService(url) {
+  let u;
+  try {
+    u = new URL(String(url || ''));
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'https:' || String(url).length > 300) return null;
+  const hit = PLAYLIST_HOSTS.find(([, re]) => re.test(u.hostname.toLowerCase()));
+  return hit ? hit[0] : null;
+}
+
+/** The oEmbed endpoint that names the playlist and gives its cover (Spotify, YouTube, Deezer). */
+function oembedUrl(url, service) {
+  const q = encodeURIComponent(url);
+  if (service === 'spotify') return `https://open.spotify.com/oembed?url=${q}`;
+  if (service === 'youtube') return `https://www.youtube.com/oembed?format=json&url=${q}`;
+  if (service === 'deezer') return `https://api.deezer.com/oembed?format=json&url=${q}`;
+  return null;
+}
+
+/** A title and an https cover from an oEmbed answer (anything else dropped). */
+function playlistMeta(o) {
+  const title = o && typeof o.title === 'string' ? o.title.replace(/\s+/g, ' ').trim().slice(0, 120) : null;
+  const image = o && typeof o.thumbnail_url === 'string' && /^https:\/\//.test(o.thumbnail_url) && o.thumbnail_url.length <= 500
+    ? o.thumbnail_url : null;
+  return { title: title || null, image };
+}
+
+module.exports = {
+  MIN, HOUR, hhmm, inQuietHours, isMuted, isLive, voicePreview, listText, bringReminderBodies,
+  playlistService, oembedUrl, playlistMeta,
+};

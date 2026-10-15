@@ -149,3 +149,33 @@ test('the day-before reminder says what you are bringing, and tells the host the
 });
 
 module.exports = { db, FieldValue, Timestamp, H, tag, waitFor, feed, call, pushesTo, waitForPush, priv, makePlan, fns, zoneAtSixPm };
+
+const pngSize = (buf) => ({ w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) });
+
+test('story cards: the invite, and after it happened the recap (tall PNGs)', async () => {
+  const t = tag();
+  const { a, b, planId } = await makePlan(t, { dateTimestamp: new Date(Date.now() - 26 * H).toISOString() });
+  const code = (await db.collection('plans').doc(planId).get()).data().inviteCode;
+  const inv = await fetch(fnUrl('ogImage', `/og/story/${code}.png`));
+  assert.equal(inv.status, 200);
+  assert.equal(inv.headers.get('content-type'), 'image/png');
+  assert.deepEqual(pngSize(Buffer.from(await inv.arrayBuffer())), { w: 1080, h: 1920 });
+
+  await db.collection('plans').doc(planId).update({ status: 'confirmed', happened: 'yes', votes: [a, b] });
+  const recap = await fetch(fnUrl('ogImage', `/og/story/recap/${code}.png`));
+  assert.equal(recap.status, 200);
+  assert.deepEqual(pngSize(Buffer.from(await recap.arrayBuffer())), { w: 1080, h: 1920 });
+
+  // A surprise plan never gets its own card.
+  await db.collection('plans').doc(planId).update({ surpriseFor: 'someone' });
+  const hidden = await fetch(fnUrl('ogImage', `/og/story/${code}.png`), { redirect: 'manual' });
+  assert.equal(hidden.status, 302);
+});
+
+test('playlistInfo: only playlist links from the services we know', async () => {
+  const t = tag();
+  assert.equal((await call('playlistInfo', `u${t}`, { url: 'https://evil.example/playlist' })).error, 'INVALID_ARGUMENT');
+  assert.equal((await call('playlistInfo', `u${t}`, { url: 'http://open.spotify.com/playlist/1' })).error, 'INVALID_ARGUMENT');
+  const apple = await call('playlistInfo', `u${t}`, { url: 'https://music.apple.com/za/playlist/braai/pl.u-123' });
+  assert.deepEqual(apple, { service: 'apple', title: null, image: null });
+});

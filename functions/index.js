@@ -1410,7 +1410,7 @@ exports.sendPlanReminders = onSchedule('every 15 minutes', async () => {
         // The day before also says what each person is bringing (and tells the
         // host what nobody is yet), one push per wording.
         const items = kind === 'dayBefore'
-          ? (await doc.ref.collection('bring').get()).docs.map((d) => d.data())
+          ? (await doc.ref.collection('bring').orderBy('createdAt').get()).docs.map((d) => d.data())
           : [];
         for (const group of p5.bringReminderBodies(msg.body, items, co.reminderRecipients(plan), plan.createdBy)) {
           await pushToUids(group.uids, {
@@ -2030,6 +2030,33 @@ exports.sharePage = onRequest({ memory: '256MiB', maxInstances: 10 }, async (req
 exports.ogImage = onRequest({ memory: '512MiB', maxInstances: 10 }, async (req, res) => {
   const m = String(req.path || '').match(/^\/og\/join\/([A-Za-z0-9]{4,16})\.png$/);
   const wm = String(req.path || '').match(/^\/og\/wrapped\/([A-Za-z0-9]{10,24})\.png$/);
+  // Tall cards for WhatsApp Status / Instagram stories: the invite, or the recap once it happened.
+  const sm = String(req.path || '').match(/^\/og\/story\/(recap\/)?([A-Za-z0-9]{4,16})\.png$/);
+  if (sm) {
+    try {
+      const code = og.cleanCode(sm[2]);
+      const plan = code ? await planByInviteCode(code) : null;
+      if (!plan || plan.surpriseFor) { res.redirect(302, og.GENERIC.image); return; }
+      const { renderPng } = require('./ogRender');
+      let tree;
+      if (sm[1] && plan.happened === 'yes' && plan.id) {
+        const ref = db.collection('plans').doc(plan.id);
+        const members = (await ref.collection('members').get()).docs.map((d) => ({ uid: d.id, ...d.data() }));
+        const went = (plan.participants || []).filter((u) => ap.attended(plan, members.find((x) => x.uid === u), u)).length;
+        const photos = (await ref.collection('moments').count().get()).data().count || 0;
+        tree = og.recapStoryCard(og.recapOf(plan, went, photos));
+      } else {
+        tree = og.storyCard(og.planPreview(plan).card, code);
+      }
+      const png = await renderPng(tree, 1080, 1920);
+      res.set('Cache-Control', 'public, max-age=600, s-maxage=3600');
+      res.status(200).type('png').send(png);
+    } catch (err) {
+      logger.error('ogImage story', err && err.message ? err.message : err);
+      res.redirect(302, og.GENERIC.image);
+    }
+    return;
+  }
   if (wm) {
     try {
       const w = await wrappedByShareId(og.cleanShareId(wm[1]));
@@ -2057,6 +2084,29 @@ exports.ogImage = onRequest({ memory: '512MiB', maxInstances: 10 }, async (req, 
   } catch (err) {
     logger.error('ogImage', err && err.message ? err.message : err);
     res.redirect(302, og.GENERIC.image);
+  }
+});
+
+// ── Playlist for a plan (Phase 5) ───────────────────────────────────────────
+// Names a Spotify / YouTube / Deezer playlist and finds its cover (oEmbed), so
+// the plan's card shows more than a bare link. Apple Music links work without.
+exports.playlistInfo = onCall(async (req) => {
+  if (!(req.auth && req.auth.uid)) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const url = String((req.data && req.data.url) || '').trim();
+  const service = p5.playlistService(url);
+  if (!service) throw new HttpsError('invalid-argument', 'That isn’t a Spotify, YouTube, Apple Music or Deezer link.');
+  const endpoint = p5.oembedUrl(url, service);
+  if (!endpoint) return { service, title: null, image: null };
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    const resp = await fetch(endpoint, { signal: ctrl.signal, headers: { 'User-Agent': 'QuorumApp/1.0 (+https://quorums.co.za)' } });
+    if (!resp.ok) return { service, title: null, image: null };
+    return { service, ...p5.playlistMeta(await resp.json()) };
+  } catch {
+    return { service, title: null, image: null };
+  } finally {
+    clearTimeout(timer);
   }
 });
 

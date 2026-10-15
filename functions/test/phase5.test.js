@@ -77,3 +77,27 @@ test('bring list: the day-before reminder says what you are bringing; the host h
   // No list: everyone shares the plain reminder.
   assert.deepEqual(p5.bringReminderBodies('Hi.', [], ['a', 'b'], 'a'), [{ body: 'Hi.', uids: ['a', 'b'] }]);
 });
+
+test('playlists: only Spotify, YouTube, Apple Music and Deezer links over https', () => {
+  assert.equal(p5.playlistService('https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M'), 'spotify');
+  assert.equal(p5.playlistService('https://spotify.link/abc'), 'spotify');
+  assert.equal(p5.playlistService('https://music.youtube.com/playlist?list=PL123'), 'youtube');
+  assert.equal(p5.playlistService('https://www.youtube.com/playlist?list=PL123'), 'youtube');
+  assert.equal(p5.playlistService('https://youtu.be/xyz'), 'youtube');
+  assert.equal(p5.playlistService('https://music.apple.com/za/playlist/braai/pl.u-123'), 'apple');
+  assert.equal(p5.playlistService('https://www.deezer.com/en/playlist/123'), 'deezer');
+  assert.equal(p5.playlistService('http://open.spotify.com/playlist/1'), null);
+  assert.equal(p5.playlistService('https://open.spotify.com.evil.example/playlist/1'), null);
+  assert.equal(p5.playlistService('https://evil.example/?u=open.spotify.com'), null);
+  assert.equal(p5.playlistService('not a url'), null);
+  assert.equal(p5.playlistService(`https://open.spotify.com/${'x'.repeat(300)}`), null);
+});
+
+test('playlists: oEmbed endpoints, and only safe titles and covers kept', () => {
+  assert.match(p5.oembedUrl('https://open.spotify.com/playlist/1', 'spotify'), /^https:\/\/open\.spotify\.com\/oembed\?url=https%3A%2F%2F/);
+  assert.match(p5.oembedUrl('https://youtu.be/x', 'youtube'), /^https:\/\/www\.youtube\.com\/oembed\?format=json&url=/);
+  assert.equal(p5.oembedUrl('https://music.apple.com/x', 'apple'), null);
+  assert.deepEqual(p5.playlistMeta({ title: '  Braai   bangers ', thumbnail_url: 'https://i.scdn.co/image/ab67' }), { title: 'Braai bangers', image: 'https://i.scdn.co/image/ab67' });
+  assert.deepEqual(p5.playlistMeta({ title: 5, thumbnail_url: 'javascript:alert(1)' }), { title: null, image: null });
+  assert.deepEqual(p5.playlistMeta(null), { title: null, image: null });
+});

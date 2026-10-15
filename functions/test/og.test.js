@@ -82,3 +82,34 @@ test('the Wrapped card renders, with their numbers only', async () => {
   assert.equal(og.cleanShareId('abcDEF12345'), 'abcDEF12345');
   assert.equal(og.cleanShareId('../x'), '');
 });
+
+// All the text in a satori tree, for checking what a card says.
+const textIn = (node) => (node == null ? '' : typeof node === 'string' || typeof node === 'number' ? String(node)
+  : Array.isArray(node) ? node.map(textIn).join(' ') : textIn(node.props && node.props.children));
+
+test('story card: tall, the plan, the yes count and the join link printed on it', () => {
+  const card = og.planPreview({
+    title: 'Braai at Zoo Lake', votes: ['a', 'b', 'c'], requiredVotes: 6, status: 'pending', participants: ['a', 'b', 'c', 'd'],
+    dateTimestamp: '2026-10-17T16:00:00.000Z', place: { name: 'Zoo Lake' },
+  }).card;
+  const tree = og.storyCard(card, 'AB12CD');
+  assert.equal(tree.props.style.width, 1080);
+  assert.equal(tree.props.style.height, 1920);
+  const words = textIn(tree);
+  assert.match(words, /Braai at Zoo Lake/);
+  assert.match(words, /3 OF 6 IN/);
+  assert.match(words, /QUORUMS\.CO\.ZA\/JOIN\/AB12CD/);
+  assert.match(words, /ZOO LAKE/);
+});
+
+test('recap story card: we did it, how many went and the photos, nothing else private', () => {
+  const r = og.recapOf({ title: 'Braai at Zoo Lake', place: { name: 'Zoo Lake', address: '1 Prince of Wales Dr' },
+    dateTimestamp: '2026-10-17T16:00:00.000Z', timeZone: 'Africa/Johannesburg', participants: ['a', 'b'] }, 8, 23);
+  assert.deepEqual(r, { title: 'Braai at Zoo Lake', where: 'Zoo Lake', day: 'Sat 17 Oct', went: 8, photos: 23 });
+  const words = textIn(og.recapStoryCard(r));
+  assert.match(words, /WE DID IT/);
+  assert.match(words, /8 PEOPLE WENT/);
+  assert.match(words, /23 PHOTOS/);
+  assert.doesNotMatch(words, /Prince of Wales/);
+  assert.doesNotMatch(textIn(og.recapStoryCard({ ...r, photos: 0 })), /PHOTO/);
+});

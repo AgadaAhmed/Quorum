@@ -1012,6 +1012,29 @@ async function check(name, promise) {
   await check('the host CAN remove anything',
     assertSucceeds(deleteDoc(doc(alice, 'plans/priv1/bring/ice'))));
 
+  // ───────────────────────── Phase 5: playlists ─────────────────────────
+  console.log('\nPhase 5 — playlists:');
+  await seed();
+  const pl = (by, extra = {}) => ({ playlist: { url: 'https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M', service: 'spotify', title: 'Braai bangers', image: 'https://i.scdn.co/image/ab67', addedBy: by, ...extra } });
+  await check('someone in the plan CAN add a Spotify playlist',
+    assertSucceeds(updateDoc(doc(bob, 'plans/priv1'), pl('bob'))));
+  await check('a YouTube Music link works too',
+    assertSucceeds(updateDoc(doc(bob, 'plans/priv1'), pl('bob', { url: 'https://music.youtube.com/playlist?list=PL1', service: 'youtube' }))));
+  await check('other sites CANNOT be the playlist',
+    assertFails(updateDoc(doc(bob, 'plans/priv1'), pl('bob', { url: 'https://evil.example/playlist' }))));
+  await check('a look-alike host CANNOT be the playlist',
+    assertFails(updateDoc(doc(bob, 'plans/priv1'), pl('bob', { url: 'https://open.spotify.com.evil.example/x' }))));
+  await check('a playlist CANNOT claim someone else added it',
+    assertFails(updateDoc(doc(bob, 'plans/priv1'), pl('alice'))));
+  await check('a playlist CANNOT carry a non-https cover',
+    assertFails(updateDoc(doc(bob, 'plans/priv1'), pl('bob', { image: 'http://x.example/a.jpg' }))));
+  await check('someone in the plan CAN clear it',
+    assertSucceeds(updateDoc(doc(bob, 'plans/priv1'), { playlist: null })));
+  await check('the host\'s own edits are checked too',
+    assertFails(updateDoc(doc(alice, 'plans/priv1'), pl('alice', { url: 'https://evil.example/x' }))));
+  await check('an outsider CANNOT add one',
+    assertFails(updateDoc(doc(carol, 'plans/priv1'), pl('carol'))));
+
   await testEnv.cleanup();
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed === 0 ? 0 : 1);

@@ -185,4 +185,87 @@ function wrappedCard(w) {
   ]);
 }
 
-module.exports = { SITE, GENERIC, esc, clip, toMs, whenLabel, whereLabel, planPreview, injectMeta, cleanCode, cleanShareId, planCard, wrappedCard, titleSize };
+// ── Story cards (Phase 5): 1080x1920 for WhatsApp Status and Instagram stories ──
+const storyTitleSize = (t) => (t.length <= 12 ? 168 : t.length <= 24 ? 132 : t.length <= 44 ? 104 : 80);
+
+/** The plan, tall: title, when and where, the yes boxes, and the join link printed on it. */
+function storyCard(card, code) {
+  const n = Math.min(card.needed, 12);
+  const rows = n > 6 ? 2 : 1;
+  const perRow = Math.ceil(n / rows);
+  const boxRows = [];
+  for (let r = 0; r < rows; r++) {
+    const row = [];
+    for (let i = r * perRow; i < Math.min(n, (r + 1) * perRow); i++) {
+      const filled = i < card.yes || card.on;
+      row.push(el('div', {
+        display: 'flex', flex: 1, height: 84, marginRight: 14, border: `7px solid ${card.on ? ACCENT : INK}`,
+        backgroundColor: filled ? (card.on ? ACCENT : INK) : PAPER,
+      }));
+    }
+    boxRows.push(el('div', { display: 'flex', marginTop: r ? 14 : 0, marginRight: -14 }, row));
+  }
+  return el('div', {
+    width: 1080, height: 1920, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', justifyContent: 'space-between',
+    backgroundColor: PAPER, color: INK, padding: '110px 84px', border: `24px solid ${INK}`, fontFamily: 'JetBrains Mono',
+  }, [
+    el('div', { display: 'flex', flexDirection: 'column' }, [
+      el('div', { display: 'flex', fontFamily: 'Anton', fontSize: 72, letterSpacing: 3 }, 'QUORUM'),
+      el('div', { display: 'flex', marginTop: 18, fontSize: 32, fontWeight: 700, letterSpacing: 6, color: GREY }, card.on ? "IT'S ON" : "YOU'RE INVITED"),
+    ]),
+    el('div', { display: 'flex', flexDirection: 'column' }, [
+      el('div', { display: 'flex', fontFamily: 'Anton', fontSize: storyTitleSize(card.title), lineHeight: 1.0, textTransform: 'uppercase' }, card.title),
+      el('div', { display: 'flex', marginTop: 40, fontSize: 40, fontWeight: 700, letterSpacing: 4 }, String(card.when || '').toUpperCase() || ' '),
+      el('div', { display: 'flex', marginTop: 12, fontSize: 40, fontWeight: 700, letterSpacing: 4, color: GREY }, String(card.where || '').toUpperCase() || ' '),
+    ]),
+    el('div', { display: 'flex', flexDirection: 'column' }, [
+      el('div', { display: 'flex', flexDirection: 'column' }, boxRows),
+      el('div', { display: 'flex', marginTop: 28, fontSize: 40, fontWeight: 700, letterSpacing: 4, color: card.on ? ACCENT : INK },
+        card.on ? `QUORUM REACHED · ${card.going} GOING` : `${card.yes} OF ${card.needed} IN`),
+      el('div', { display: 'flex', marginTop: 72, fontSize: 30, fontWeight: 700, letterSpacing: 4, color: GREY }, card.on ? 'SEE IT ON QUORUM' : 'JOIN ON QUORUM'),
+      el('div', { display: 'flex', marginTop: 10, fontSize: 44, fontWeight: 700, letterSpacing: 2 }, `QUORUMS.CO.ZA/JOIN/${code}`),
+    ]),
+  ]);
+}
+
+/** What the recap card shows: only what the invite card already did, plus how many went and the photo count. */
+function recapOf(plan, went, photos) {
+  const p = plan || {};
+  const start = toMs(p.dateTimestamp);
+  const day = start != null
+    ? new Intl.DateTimeFormat('en-GB', { timeZone: p.timeZone || 'Africa/Johannesburg', weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(start))
+    : '';
+  return { title: clip(p.title || 'A plan on Quorum', 80), where: whereLabel(p), day, went: Math.max(0, went | 0), photos: Math.max(0, photos | 0) };
+}
+
+/** After it happened: "WE DID IT", the plan, and how many went / photos. */
+function recapStoryCard(r) {
+  const stat = (n, label) => el('div', { display: 'flex', flexDirection: 'column', marginRight: 80 }, [
+    el('div', { display: 'flex', fontFamily: 'Anton', fontSize: 150, lineHeight: 1, color: PAPER }, String(n)),
+    el('div', { display: 'flex', fontSize: 32, fontWeight: 700, letterSpacing: 5, color: GREY, marginTop: 8 }, label),
+  ]);
+  const stats = [stat(r.went, r.went === 1 ? 'WENT' : 'PEOPLE WENT')];
+  if (r.photos) stats.push(stat(r.photos, r.photos === 1 ? 'PHOTO' : 'PHOTOS'));
+  return el('div', {
+    width: 1080, height: 1920, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', justifyContent: 'space-between',
+    backgroundColor: INK, color: PAPER, padding: '110px 84px', fontFamily: 'JetBrains Mono',
+  }, [
+    el('div', { display: 'flex', fontFamily: 'Anton', fontSize: 72, letterSpacing: 3 }, 'QUORUM'),
+    el('div', { display: 'flex', flexDirection: 'column' }, [
+      el('div', { display: 'flex', fontFamily: 'Anton', fontSize: 190, lineHeight: 0.95, color: ACCENT }, 'WE DID IT'),
+      el('div', { display: 'flex', marginTop: 48, fontFamily: 'Anton', fontSize: storyTitleSize(r.title) * 0.7, lineHeight: 1.05, textTransform: 'uppercase' }, r.title),
+      el('div', { display: 'flex', marginTop: 28, fontSize: 38, fontWeight: 700, letterSpacing: 4, color: GREY },
+        [r.where, r.day].filter(Boolean).join('  ·  ').toUpperCase() || ' '),
+    ]),
+    el('div', { display: 'flex', flexDirection: 'column' }, [
+      el('div', { display: 'flex' }, stats),
+      el('div', { display: 'flex', marginTop: 80, fontSize: 30, fontWeight: 700, letterSpacing: 4, color: GREY }, 'PLANS THAT ACTUALLY HAPPEN'),
+      el('div', { display: 'flex', marginTop: 10, fontSize: 44, fontWeight: 700, letterSpacing: 2 }, 'QUORUMS.CO.ZA'),
+    ]),
+  ]);
+}
+
+module.exports = {
+  SITE, GENERIC, esc, clip, toMs, whenLabel, whereLabel, planPreview, injectMeta, cleanCode, cleanShareId, planCard, wrappedCard, titleSize,
+  storyCard, recapOf, recapStoryCard,
+};
