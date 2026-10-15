@@ -224,5 +224,11 @@ Type checks are clean in both repos, and the web build passes.
 lifts (two accounts in a browser), and Wrapped (by script). All QA accounts and data were deleted
 afterwards.
 
-**Still to do:** device-test the 1.1.0 build (Phases 1–4 and the widget), upload it to Play, then
-merge the branch chain (`feat/art-v2` → phases 1–4) into main.
+**Still to do:**
+1. Build 1.1.0 (vc18). The first attempt on 2026-10-15 was stopped by Claude Code's low-memory guard
+   at `compileReleaseKotlin`. `android/` is already prebuilt, with the low-memory
+   `gradle.properties` applied, so next time just run `node scripts/build-aab.mjs 18 --apk` (with
+   JAVA_HOME and ANDROID_HOME set).
+2. Device-test it (Phases 1–4 and the widget).
+3. Upload it to Play.
+4. Merge the branch chain (`feat/art-v2` → phases 1–4) into main.
