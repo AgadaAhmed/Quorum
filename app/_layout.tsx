@@ -216,7 +216,7 @@ function RootNavigator() {
         router.push({ pathname: '/plan-detail', params: { id: planId, onMyWay: '1' } });
       } else if (type === 'streak' && data.squadId) {
         router.push({ pathname: '/squad', params: { id: String(data.squadId) } } as any);
-      } else if (type === 'album' && planId) {
+      } else if ((type === 'album' || type === 'memory') && planId) {
         router.push({ pathname: '/plan-detail', params: { id: planId, tab: 'Moments' } });
       } else if (planId) {
         router.push({ pathname: '/plan-detail', params: { id: planId } });

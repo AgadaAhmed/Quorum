@@ -243,8 +243,40 @@ const seatGoneMessage = (plan, driverName, stopped) => ({
   body: stopped ? `${driverName} isn’t driving anymore. Find another lift?` : `${driverName} has fewer seats now, so you’re off their lift. Find another?`,
 });
 
+// ── "On this day" memories ──────────────────────────────────────────────────
+const co = require('./coordination');
+const MEMORY_YEARS = 5;
+
+/** Today's date in a zone, and the same day 1–5 years back as [start, end) instants. */
+function memoryWindows(now, tz = co.DEFAULT_TZ, maxYears = MEMORY_YEARS) {
+  const today = co.zonedParts(now, tz);
+  const out = [];
+  for (let years = 1; years <= maxYears; years++) {
+    const y = today.y - years;
+    // 29 Feb in a year without one: skip (it'll come round on a leap year).
+    if (today.m === 2 && today.d === 29 && new Date(Date.UTC(y, 1, 29)).getUTCMonth() !== 1) continue;
+    out.push({ years, y, m: today.m, d: today.d, start: co.zonedTimeToMs(y, today.m, today.d, 0, 0, tz), end: co.zonedTimeToMs(y, today.m, today.d, 24, 0, tz) });
+  }
+  return out;
+}
+
+/** True when a plan that happened started on this window's date (in the plan's own zone). */
+function isMemory(plan, w) {
+  if (!plan || plan.happened !== 'yes') return false;
+  const start = co.toMs(plan.startAt) ?? co.toMs(plan.dateTimestamp);
+  if (start == null) return false;
+  const p = co.zonedParts(start, plan.timeZone);
+  return p.y === w.y && p.m === w.m && p.d === w.d;
+}
+
+const memoryMessage = (plan, years) => ({
+  title: `${years === 1 ? 'A year' : `${years} years`} ago today 📸`,
+  body: `${plan.title || 'Your plan'}${plan.place && plan.place.name ? ` at ${plan.place.name}` : ''}. See the photos, and plan the next one?`,
+});
+
 module.exports = {
   DAY, HOUR, rankSuggestions,
+  MEMORY_YEARS, memoryWindows, isMemory, memoryMessage,
   MAX_SEATS, rideOffer, passengersOf, seatsLeft, bumpedPassengers, seatTakenMessage, seatGoneMessage,
   PICK_MAX, validPickOptions, pickNeeded, pickTally, placeMatch, pickStartMessage, pickMatchMessage,
   WEATHER_HORIZON_MS, trimForecast, isWet, weatherEmoji, pickForecast, planCoords, forecastable, weatherHeadsUpMessage,

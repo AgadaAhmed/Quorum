@@ -2263,3 +2263,35 @@ async function reconcileRides(planId, driverUid) {
     logger.error('ride reconcile failed', planId, err && err.message ? err.message : err);
   }
 }
+
+// ── "On this day" memories (Phase 4) ────────────────────────────────────────
+// 09:00 SAST: plans that happened 1–5 years ago today and have photos → the
+// people who went get "A year ago today 📸", opening the album.
+exports.sendMemories = onSchedule({ schedule: '0 9 * * *', timeZone: 'Africa/Johannesburg' }, async () => {
+  const now = Date.now();
+  for (const w of p4.memoryWindows(now, co.DEFAULT_TZ)) {
+    // A day either side, then each plan's own zone decides.
+    const snap = await db.collection('plans')
+      .where('startAt', '>=', Timestamp.fromMillis(w.start - 14 * co.HOUR))
+      .where('startAt', '<', Timestamp.fromMillis(w.end + 14 * co.HOUR))
+      .get();
+    for (const d of snap.docs) {
+      const plan = d.data();
+      try {
+        if (!p4.isMemory(plan, w)) continue;
+        const photos = await d.ref.collection('moments').limit(1).get();
+        if (photos.empty) continue;
+        const members = (await d.ref.collection('members').get()).docs.map((m) => ({ uid: m.id, ...m.data() }));
+        const went = (plan.participants || []).filter((u) => ap.attended(plan, members.find((m) => m.uid === u), u));
+        if (!went.length) continue;
+        const msg = p4.memoryMessage(plan, w.years);
+        await pushToUids(went, {
+          title: msg.title, body: msg.body, data: { type: 'memory', planId: d.id },
+          collapseId: `memory-${d.id}`, category: 'recap', feedKey: `memory-${d.id}-${w.years}`,
+        });
+      } catch (err) {
+        logger.error('memory failed', d.id, err && err.message ? err.message : err);
+      }
+    }
+  }
+});

@@ -65,6 +65,8 @@ describe('notification list', () => {
     expect(feedTarget(chipIn)).toEqual({ pathname: '/plan-detail', params: { id: 'p3' } });
     expect(feedIcon('streak')).toBe('flame-outline');
     expect(feedIcon('chip_in')).toBe('cash-outline');
+    const [memory] = feedFromDocs([row('m', { type: 'memory', planId: 'p9' })]);
+    expect(feedTarget(memory)).toEqual({ pathname: '/plan-detail', params: { id: 'p9', tab: 'Moments' } });
   });
 
   it('has an icon for every kind', () => {

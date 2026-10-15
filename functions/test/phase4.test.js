@@ -136,3 +136,23 @@ test('lift club: offers, passengers in claim order, seats left, who gets bumped'
   assert.equal(p4.seatTakenMessage({ title: 'Braai' }, 'Kea', 0).body, 'Kea took a seat in your car (you’re full)');
   assert.ok(p4.seatGoneMessage({ title: 'Braai' }, 'Thabo', true).body.startsWith('Thabo isn’t driving anymore'));
 });
+
+test('memories: today 1–5 years back, in the plan\'s zone', () => {
+  const now = Date.UTC(2026, 9, 15, 7, 0); // 09:00 SAST, 15 Oct 2026
+  const w = p4.memoryWindows(now, 'Africa/Johannesburg');
+  assert.deepEqual(w.map((x) => [x.years, x.y, x.m, x.d]), [[1, 2025, 10, 15], [2, 2024, 10, 15], [3, 2023, 10, 15], [4, 2022, 10, 15], [5, 2021, 10, 15]]);
+  assert.equal(w[0].start, Date.UTC(2025, 9, 14, 22, 0)); // midnight SAST
+  assert.equal(w[0].end - w[0].start, 24 * 3600 * 1000);
+  const plan = (iso, extra = {}) => ({ happened: 'yes', title: 'Braai', place: { name: 'Zoo Lake' }, timeZone: 'Africa/Johannesburg', dateTimestamp: iso, ...extra });
+  assert.equal(p4.isMemory(plan('2025-10-15T16:00:00Z'), w[0]), true);
+  assert.equal(p4.isMemory(plan('2025-10-14T23:30:00Z'), w[0]), true, '01:30 SAST on the 15th');
+  assert.equal(p4.isMemory(plan('2025-10-14T21:30:00Z'), w[0]), false, '23:30 SAST on the 14th');
+  assert.equal(p4.isMemory(plan('2025-10-15T16:00:00Z', { happened: 'no' }), w[0]), false);
+  assert.deepEqual(p4.memoryMessage(plan('x'), 1), { title: 'A year ago today 📸', body: 'Braai at Zoo Lake. See the photos, and plan the next one?' });
+  assert.equal(p4.memoryMessage({ title: 'Braai' }, 3).title, '3 years ago today 📸');
+});
+
+test('memories: 29 February only looks back to leap years', () => {
+  const w = p4.memoryWindows(Date.UTC(2028, 1, 29, 7, 0), 'Africa/Johannesburg');
+  assert.deepEqual(w.map((x) => x.years), [4]);
+});
