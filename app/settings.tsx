@@ -24,6 +24,9 @@ import { useTheme, useThemedStyles } from '../lib/ThemeContext';
 import { Ionicons } from '@expo/vector-icons';
 import { SUPPORT_EMAIL, PRIVACY_URL, TERMS_URL, supportMailto } from '../lib/support';
 import { getPushDiagnostics, registerPushToken, type PushDiagnostics } from '../lib/push';
+import DateTimePicker from '@react-native-community/datetimepicker';
+import { DEFAULT_QUIET, fromHhmm, quietFrom, toHhmm, type QuietHours } from '../lib/quietCore';
+import { saveQuietHours } from '../lib/quiet';
 
 type IconName = keyof typeof Ionicons.glyphMap;
 
@@ -71,6 +74,8 @@ export default function SettingsScreen() {
   const [pushDiag, setPushDiag] = useState<PushDiagnostics | null>(null);
   const [hasToken, setHasToken] = useState(false);
   const [reRegistering, setReRegistering] = useState(false);
+  const [quiet, setQuiet] = useState<QuietHours>(DEFAULT_QUIET);
+  const [pickingQuiet, setPickingQuiet] = useState<'from' | 'to' | null>(null);
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
 
@@ -111,7 +116,10 @@ export default function SettingsScreen() {
       setAllowDMs(data?.allowDMs !== false);
       setPrivateProfile(data?.privateProfile ?? false);
     });
-    const unsubPriv = subscribePrivateProfile(uid, (p) => setHasToken(!!(p.fcmToken || p.pushToken)));
+    const unsubPriv = subscribePrivateProfile(uid, (p) => {
+      setHasToken(!!(p.fcmToken || p.pushToken));
+      setQuiet(quietFrom(p.quietHours));
+    });
     return () => {
       unsub();
       unsubPriv();
@@ -185,6 +193,23 @@ export default function SettingsScreen() {
       }
     },
     [uid, showToast],
+  );
+
+  // Quiet hours live in private/info (only you see them); the server holds pushes back.
+  const onQuietChange = useCallback(
+    async (next: QuietHours) => {
+      if (!uid) return;
+      Haptics.selectionAsync();
+      const before = quiet;
+      setQuiet(next);
+      try {
+        await saveQuietHours(uid, next);
+      } catch {
+        setQuiet(before);
+        showToast('Failed to save setting', 'error');
+      }
+    },
+    [uid, quiet, showToast],
   );
 
   const onToggleDMs = useCallback(
@@ -337,6 +362,48 @@ export default function SettingsScreen() {
             onPress={handleReRegister}
             disabled={reRegistering}
           />
+          {notificationsEnabled && (
+            <>
+              <View style={styles.divider} />
+              <SettingRow
+                label="Quiet hours"
+                description={quiet.on
+                  ? `No notifications ${quiet.from}–${quiet.to}, except SOS and plans happening tonight`
+                  : 'Pause notifications at night, except SOS and plans happening tonight'}
+                value={quiet.on}
+                onValueChange={(v: boolean) => onQuietChange({ ...quiet, on: v })}
+                icon="moon-outline"
+              />
+              {quiet.on && (
+                <View style={styles.quietTimes}>
+                  {(['from', 'to'] as const).map((which) => (
+                    <TouchableOpacity
+                      key={which}
+                      style={styles.quietChip}
+                      onPress={() => setPickingQuiet(which)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${which === 'from' ? 'Quiet from' : 'Quiet until'} ${quiet[which]}. Change`}
+                    >
+                      <Text style={styles.quietChipLabel}>{which === 'from' ? 'FROM' : 'UNTIL'}</Text>
+                      <Text style={styles.quietChipTime}>{quiet[which]}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
+              {pickingQuiet && (
+                <DateTimePicker
+                  value={fromHhmm(quiet[pickingQuiet])}
+                  mode="time"
+                  is24Hour
+                  onChange={(e, d) => {
+                    const which = pickingQuiet;
+                    setPickingQuiet(null);
+                    if (e.type === 'set' && d) onQuietChange({ ...quiet, [which]: toHhmm(d) });
+                  }}
+                />
+              )}
+            </>
+          )}
           {notificationsEnabled &&
             NOTIF_CATEGORIES.map((c) => (
               <React.Fragment key={c.key}>
@@ -639,6 +706,34 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     paddingHorizontal: Spacing.container,
     marginTop: Spacing.sm,
     lineHeight: 17,
+  },
+
+  // ── Quiet hours times ───────────────────────────────────────────────────
+  quietTimes: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.container,
+    paddingBottom: Spacing.gutter,
+    paddingLeft: Spacing.container + 24 + Spacing.sm,
+  },
+  quietChip: {
+    borderWidth: 2,
+    borderColor: Colors.borderStrong,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.xs,
+    minWidth: 96,
+  },
+  quietChipLabel: {
+    fontFamily: Fonts.bodyBold,
+    fontSize: FontSize.xs,
+    color: Colors.textMuted,
+    letterSpacing: 1.2,
+  },
+  quietChipTime: {
+    fontFamily: Fonts.headingBold,
+    fontSize: FontSize.lg,
+    color: Colors.text,
+    fontVariant: ['tabular-nums'],
   },
 
   // ── Icons ───────────────────────────────────────────────────────────────

@@ -35,6 +35,8 @@ const co = require('./coordination');
 const hg = require('./hangouts');
 // Did it happen, the recap, chip in, streaks: the decisions.
 const ap = require('./afterplan');
+// Quiet hours, muted chats, bring lists, venue checks, moment drops, balances… (Phase 5).
+const p5 = require('./phase5');
 
 const { FieldValue, Timestamp } = require('firebase-admin/firestore');
 
@@ -42,6 +44,10 @@ admin.initializeApp();
 const db = admin.firestore();
 
 const expo = new Expo();
+
+// Emulator only: record who each push would reach (after mutes, quiet hours and
+// settings), so the end-to-end tests can see pushes that are held back.
+const LOG_PUSHES = process.env.FUNCTIONS_EMULATOR === 'true';
 
 // Browsers that turned on notifications on the website (newest last).
 const WEB_TOKEN_LIMIT = 5;
@@ -79,8 +85,12 @@ function webPushMessage(token, { title, body, payload, collapseId, urgent }) {
  * `urgent` (SOS only): high priority on the loud `sos` Android channel, and it
  * still reaches people who muted Quorum's notifications — they agreed to be
  * someone's SOS contact.
+ *
+ * Quiet hours (private/info.quietHours) hold back everything except `urgent`
+ * and `live` pushes (a plan happening now or tonight). `muteKey` (a chat's
+ * room id) skips people who muted that chat. The in-app list still updates.
  */
-async function pushToUids(uids, { title, body, data, collapseId, urgent = false, category = null, feedKey = null }) {
+async function pushToUids(uids, { title, body, data, collapseId, urgent = false, category = null, feedKey = null, live = false, muteKey = null }) {
   const unique = [...new Set(uids)].filter(Boolean);
   if (unique.length === 0) return;
   if (feedKey) await addToFeed(unique, { key: feedKey, title, body, data });
@@ -89,6 +99,7 @@ async function pushToUids(uids, { title, body, data, collapseId, urgent = false,
   const messages = [];
   const fcm = []; // { uid, token, web, message } — sent straight to Firebase Cloud Messaging
   const payload = Object.fromEntries(Object.entries(data || {}).map(([k, v]) => [k, String(v)]));
+  const now = Date.now();
   for (let i = 0; i < snaps.length; i++) {
     const snap = snaps[i];
     const uid = unique[i];
@@ -96,6 +107,11 @@ async function pushToUids(uids, { title, body, data, collapseId, urgent = false,
     if (d.notificationsEnabled === false && !urgent) continue; // absent = enabled
     if (category && !urgent && d.notificationPrefs && d.notificationPrefs[category] === false) continue;
     const p = (privSnaps[i].exists && privSnaps[i].data()) || {};
+    if (muteKey && !urgent && p5.isMuted(p.mutedChats, muteKey, now)) continue;
+    if (!urgent && !live && p5.inQuietHours(p.quietHours, now)) continue;
+    if (LOG_PUSHES) {
+      await db.collection('_pushLog').add({ uid, title: String(title || ''), type: payload.type || '', at: FieldValue.serverTimestamp() }).catch(() => {});
+    }
     for (const token of webTokensOf(p)) {
       fcm.push({ uid, token, web: true, message: webPushMessage(token, { title, body, payload, collapseId, urgent }) });
     }
@@ -872,6 +888,8 @@ exports.onPlanUpdate = onDocumentUpdated('plans/{planId}', async (event) => {
       data: { type: 'plan_confirmed', planId },
       collapseId: `plan-${planId}`,
       feedKey: `confirmed-${planId}`,
+      // "It's on" for tonight gets through quiet hours.
+      live: p5.isLive(after, Date.now()),
     });
   }
 
@@ -1358,6 +1376,7 @@ exports.sendPlanReminders = onSchedule('every 15 minutes', async () => {
           collapseId: `remind-${doc.id}`,
           category: 'reminders',
           feedKey: `remind-${doc.id}`,
+          live: p5.isLive(plan, Date.now()),
         });
       }
     } catch (err) {
@@ -1832,6 +1851,7 @@ exports.onSosAlertUpdated = onDocumentUpdated('sosAlerts/{alertId}', async (even
       body: 'They ended their SOS.',
       data: { type: 'sos_resolved', alertId },
       collapseId: `sos-${alertId}`,
+      live: true, // they got the alarm; the all-clear gets through quiet hours too
     });
     return;
   }
@@ -1861,7 +1881,8 @@ exports.onChatMessage = onDocumentCreated(
     if (!msg) return;
     const senderId = msg.senderId;
     const preview = String(
-      msg.text || (msg.type === 'gif' ? 'GIF' : msg.type === 'image' ? 'Photo' : '')
+      msg.text || (msg.type === 'gif' ? 'GIF' : msg.type === 'image' ? 'Photo'
+        : msg.type === 'voice' ? p5.voicePreview(msg.durationMs) : '')
     ).slice(0, 140);
 
     // Direct message → notify the other participant only.
@@ -1877,6 +1898,7 @@ exports.onChatMessage = onDocumentCreated(
         collapseId: `dm-${roomId}`,
         category: 'messages',
         feedKey: `dm-${roomId}`,
+        muteKey: roomId,
       });
       return;
     }
@@ -1894,6 +1916,7 @@ exports.onChatMessage = onDocumentCreated(
       collapseId: `chat-${roomId}`,
       category: 'messages',
       feedKey: `chat-${roomId}`,
+      muteKey: roomId,
     });
   }
 );
@@ -2285,6 +2308,7 @@ async function reconcileRides(planId, driverUid) {
     await pushToUids(res.bumped, {
       title: msg.title, body: msg.body, data: { type: 'lift_gone', planId },
       collapseId: `lift-${planId}`, category: 'lifts', feedKey: `lift-${planId}`,
+      live: p5.isLive(res.plan, Date.now()),
     });
   } catch (err) {
     logger.error('ride reconcile failed', planId, err && err.message ? err.message : err);

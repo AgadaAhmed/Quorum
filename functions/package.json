@@ -10,7 +10,7 @@
     "deploy": "firebase deploy --only functions",
     "logs": "firebase functions:log",
     "test": "node --test \"test/*.test.js\"",
-    "test:integration": "firebase emulators:exec --project demo-quorum --only firestore,functions \"node --test integration/coordination.int.test.js integration/hangouts.int.test.js integration/afterplan.int.test.js integration/phase4.int.test.js\""
+    "test:integration": "firebase emulators:exec --project demo-quorum --only firestore,functions \"node --test integration/coordination.int.test.js integration/hangouts.int.test.js integration/afterplan.int.test.js integration/phase4.int.test.js integration/phase5.int.test.js\""
   },
   "dependencies": {
     "@resvg/resvg-js": "^2.6.2",

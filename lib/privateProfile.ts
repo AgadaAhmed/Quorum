@@ -13,6 +13,10 @@ export type PrivateProfile = {
   /** Android FCM device token — the functions send to it directly. */
   fcmToken?: string;
   emergencyContact?: { name: string; phone: string } | null;
+  /** No pushes in this window except SOS and plans happening tonight (lib/quietCore). */
+  quietHours?: { on: boolean; from: string; to: string; tz?: string };
+  /** Muted chats: room id → until (ms), 0 = until turned back on. */
+  mutedChats?: Record<string, number>;
 };
 
 export const privateProfileRef = (uid: string) => doc(db, 'users', uid, 'private', 'info');

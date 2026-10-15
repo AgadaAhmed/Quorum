@@ -1,0 +1,107 @@
+'use strict';
+// Phase 5 end-to-end against the Firestore + Functions emulators.
+// Run: cd functions && npm run test:integration
+// Pushes are seen through _pushLog, which pushToUids writes only on the emulator.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const admin = require('firebase-admin');
+
+if (!admin.apps.length) admin.initializeApp({ projectId: process.env.GCLOUD_PROJECT || 'demo-quorum' });
+const db = admin.firestore();
+const { FieldValue, Timestamp } = require('firebase-admin/firestore');
+const H = 3600 * 1000;
+const PROJECT = process.env.GCLOUD_PROJECT || 'demo-quorum';
+const FN_HOST = process.env.FUNCTIONS_EMULATOR_HOST || '127.0.0.1:5001';
+const fnUrl = (name, path = '') => `http://${FN_HOST}/${PROJECT}/us-central1/${name}${path}`;
+const tag = () => String(Date.now()).slice(-7) + Math.floor(Math.random() * 100);
+
+async function waitFor(ref, pred, ms = 30000) {
+  const end = Date.now() + ms;
+  let last;
+  while (Date.now() < end) {
+    last = (await ref.get()).data();
+    if (last && pred(last)) return last;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  throw new Error(`timed out; last = ${JSON.stringify(last)}`);
+}
+const feed = (uid, key) => db.collection('users').doc(uid).collection('notifications').doc(key);
+const pushesTo = async (uid, type) =>
+  (await db.collection('_pushLog').where('uid', '==', uid).where('type', '==', type).get()).docs.map((d) => d.data());
+async function waitForPush(uid, type, ms = 30000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const rows = await pushesTo(uid, type);
+    if (rows.length) return rows;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  throw new Error(`no ${type} push for ${uid}`);
+}
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+async function call(name, uid, data) {
+  const now = Math.floor(Date.now() / 1000);
+  const token = `${b64({ alg: 'none', typ: 'JWT' })}.${b64({ sub: uid, user_id: uid, aud: PROJECT, iss: `https://securetoken.google.com/${PROJECT}`, iat: now, exp: now + 3600 })}.`;
+  const res = await fetch(fnUrl(name), {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ data }),
+  });
+  const body = await res.json();
+  return body.error ? { error: body.error.status, message: body.error.message } : body.result;
+}
+const priv = (uid) => db.collection('users').doc(uid).collection('private').doc('info');
+/** A quiet-hours window around now in SAST, so the test never sits on the edge. */
+function quietAroundNow() {
+  const sast = new Date(Date.now() + 2 * H);
+  const hh = (h) => String((h + 24) % 24).padStart(2, '0');
+  return { on: true, from: `${hh(sast.getUTCHours() - 1)}:00`, to: `${hh(sast.getUTCHours() + 2)}:00`, tz: 'Africa/Johannesburg' };
+}
+async function makePlan(t, extra = {}) {
+  const [a, b, c] = [`a${t}`, `b${t}`, `c${t}`];
+  for (const u of [a, b, c]) await db.collection('users').doc(u).set({ displayName: u.toUpperCase() });
+  const planId = `p${t}`;
+  await db.collection('plans').doc(planId).set({
+    title: `Braai ${t}`, createdBy: a, participants: [a, b, c], votes: [a], requiredVotes: 3, status: 'pending',
+    isPublic: false, timeZone: 'Africa/Johannesburg', inviteCode: `Q${t}`.slice(0, 8), ...extra,
+  });
+  return { a, b, c, planId };
+}
+
+test('a muted chat: no push, but the in-app list still counts it; voice notes read as voice notes', async () => {
+  const t = tag();
+  const { a, b, c, planId } = await makePlan(t);
+  await priv(b).set({ mutedChats: { [planId]: 0 } });
+  await db.collection('chats').doc(planId).collection('messages').add({
+    type: 'voice', audioUrl: 'https://example.com/v.m4a', durationMs: 12000, senderId: a, senderName: 'Ayanda', timestamp: FieldValue.serverTimestamp(),
+  });
+  const row = await waitFor(feed(c, `chat-${planId}`), (d) => d.count >= 1);
+  assert.equal(row.body, 'Ayanda: Voice note (0:12)');
+  await waitFor(feed(b, `chat-${planId}`), (d) => d.count >= 1);
+  await waitForPush(c, 'chat');
+  assert.equal((await pushesTo(b, 'chat')).length, 0, 'muted: no push');
+
+  // Muted for a while that has passed: pushes again.
+  await priv(b).set({ mutedChats: { [planId]: Date.now() - 1000 } });
+  await db.collection('chats').doc(planId).collection('messages').add({
+    type: 'text', text: 'hello', senderId: a, senderName: 'Ayanda', timestamp: FieldValue.serverTimestamp(),
+  });
+  await waitForPush(b, 'chat');
+});
+
+test('quiet hours hold back chat pushes but let "it\'s on" for tonight through', async () => {
+  const t = tag();
+  const start = Date.now() + 3 * H;
+  const { a, b, c, planId } = await makePlan(t, {
+    dateTimestamp: new Date(start).toISOString(), startAt: Timestamp.fromMillis(start),
+  });
+  await priv(b).set({ quietHours: quietAroundNow() });
+  await db.collection('chats').doc(planId).collection('messages').add({
+    type: 'text', text: 'who is bringing ice', senderId: a, senderName: 'Ayanda', timestamp: FieldValue.serverTimestamp(),
+  });
+  await waitForPush(c, 'chat');
+  await waitFor(feed(b, `chat-${planId}`), (d) => d.count >= 1);
+  assert.equal((await pushesTo(b, 'chat')).length, 0, 'quiet hours: no chat push');
+
+  await db.collection('plans').doc(planId).update({ votes: [a, b, c], status: 'confirmed' });
+  await waitForPush(b, 'plan_confirmed');
+});
+
+module.exports = { db, FieldValue, Timestamp, H, tag, waitFor, feed, call, pushesTo, waitForPush, priv, makePlan };

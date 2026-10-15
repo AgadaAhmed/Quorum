@@ -79,6 +79,10 @@ import { openInMaps } from '../lib/openInMaps';
 import StickerMessage, { type StickerRef } from '../components/chat/StickerMessage';
 import StickerPicker from '../components/StickerPicker';
 import ReactionsSheet from '../components/chat/ReactionsSheet';
+import MuteSheet from '../components/chat/MuteSheet';
+import { subscribePrivateProfile } from '../lib/privateProfile';
+import { muteChat } from '../lib/quiet';
+import { muteLabel, type MuteOption } from '../lib/quietCore';
 import * as Clipboard from 'expo-clipboard';
 
 const REACTION_EMOJIS = ['+1', 'love', 'haha', 'wow', 'sad', 'fire'] as const;
@@ -433,6 +437,9 @@ export default function ChatScreen({
     Record<string, { avatarUrl?: string; avatarGifUrl?: string; avatarStillUrl?: string; decorationId?: string | null }>
   >({});
   const [replyDraft, setReplyDraft] = useState<ReplyRef | null>(null);
+  // Your muted chats (owner-only private/info): this chat's bell shows it.
+  const [mutedChats, setMutedChats] = useState<Record<string, number>>({});
+  const [showMute, setShowMute] = useState(false);
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
   const [typingNames, setTypingNames] = useState<Record<string, string>>({});
   const flatListRef = useRef<FlatList<Message>>(null);
@@ -502,6 +509,23 @@ export default function ChatScreen({
     },
     [router, uid]
   );
+
+  useEffect(() => {
+    if (!uid) return;
+    return subscribePrivateProfile(uid, (p) => setMutedChats(p.mutedChats || {}));
+  }, [uid]);
+  const mutedNow = muteLabel(mutedChats, ROOM_ID);
+  const onPickMute = useCallback(async (option: MuteOption | null) => {
+    setShowMute(false);
+    if (!uid) return;
+    Haptics.selectionAsync();
+    try {
+      await muteChat(uid, ROOM_ID, option);
+      showToast(option ? 'Chat muted' : 'Chat unmuted');
+    } catch {
+      showToast('Couldn’t change that. Try again.', 'error');
+    }
+  }, [uid, ROOM_ID, showToast]);
 
   const startQuorumFromDm = useCallback(() => {
     router.push({ pathname: '/create-plan', params: { fromRoomId: ROOM_ID } } as any);
@@ -1122,6 +1146,19 @@ export default function ChatScreen({
             {messages.length} msg{messages.length !== 1 ? 's' : ''}
           </Text>
         </View>
+        <View style={styles.headerRight}>
+        {chatKind === 'plan' || chatKind === 'dm' ? (
+          <TouchableOpacity
+            style={styles.participantsBtn}
+            onPress={() => setShowMute(true)}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel={mutedNow ? `${mutedNow}. Change` : 'Mute this chat'}
+            hitSlop={8}
+          >
+            <Ionicons name={mutedNow ? 'notifications-off-outline' : 'notifications-outline'} size={22} color={mutedNow ? Colors.textMuted : Colors.text} />
+          </TouchableOpacity>
+        ) : null}
         {chatKind === 'plan' ? (
           <TouchableOpacity
             style={styles.participantsBtn}
@@ -1152,6 +1189,7 @@ export default function ChatScreen({
         ) : (
           <View style={styles.participantsBtn} />
         )}
+        </View>
       </View>
 
       {showParticipants && participants.length > 0 && (
@@ -1383,6 +1421,12 @@ export default function ChatScreen({
         </TouchableWithoutFeedback>
       </Modal>
 
+      <MuteSheet
+        visible={showMute}
+        mutedLabel={mutedNow}
+        onPick={onPickMute}
+        onClose={() => setShowMute(false)}
+      />
       <ReactionsSheet
         visible={!!reactionsMsg}
         reactions={reactionsMsg?.reactions}
@@ -1455,6 +1499,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     color: Colors.textMuted,
     fontVariant: ['tabular-nums'],
   },
+  headerRight: { flexDirection: 'row', alignItems: 'center' },
   participantsBtn: {
     width: 44,
     height: 44,
