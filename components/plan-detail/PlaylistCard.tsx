@@ -9,16 +9,17 @@ import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 
 /** The plan's playlist: a Spotify / YouTube / Apple Music / Deezer link anyone in the plan adds. */
-export default function PlaylistCard({ planId, playlist, uid, isHost }: {
+export default function PlaylistCard({ planId, playlist, uid, isHost, startAdding = false }: {
   planId: string;
   playlist: Playlist | null | undefined;
   uid: string;
   isHost: boolean;
+  startAdding?: boolean;
 }) {
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
   const { showToast } = useToast();
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(startAdding);
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
 

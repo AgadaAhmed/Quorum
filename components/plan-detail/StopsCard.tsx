@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Alert, Linking, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -14,11 +14,12 @@ import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
  * moves everyone on ("Moving on: Kitchen Bar" goes to the people going);
  * anyone can open the whole route in Google Maps.
  */
-export default function StopsCard({ plan, isHost }: { plan: any; isHost: boolean }) {
+export default function StopsCard({ plan, isHost, autoPick = false }: { plan: any; isHost: boolean; autoPick?: boolean }) {
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
   const { showToast } = useToast();
   const [picking, setPicking] = useState(false);
+  useEffect(() => { if (autoPick && isHost) setPicking(true); }, [autoPick, isHost]);
   const stops = stopsOf(plan);
   const current = currentStopOf(plan, stops);
 

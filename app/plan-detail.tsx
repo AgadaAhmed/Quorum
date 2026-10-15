@@ -63,6 +63,10 @@ import { shareStoryCard } from '../lib/storyShare';
 import MomentDropBanner from '../components/plan-detail/MomentDropBanner';
 import TicketsCard from '../components/plan-detail/TicketsCard';
 import StopsCard from '../components/plan-detail/StopsCard';
+import AddToPlan, { type ExtraKey } from '../components/plan-detail/AddToPlan';
+import { useBringItems, useTickets } from '../hooks/usePlanExtras';
+import { drivers as liftDrivers } from '../lib/liftsCore';
+import { stopsOf } from '../lib/stopsCore';
 import { useBusy } from '../lib/calendarBusy';
 import { clashLine, clashWith, freeOptionIds } from '../lib/calendarCore';
 import { planStartMs } from '../lib/mapCore';
@@ -552,6 +556,27 @@ export default function PlanDetailScreen() {
       setTimeBusy(false);
     }
   };
+
+  // Extras (bring list, lifts, playlist, tickets, stops): a card only once it's in
+  // use; the rest sit in one "Add to this plan" row instead of empty cards.
+  const bringItems = useBringItems(plan?.id);
+  const myTickets = useTickets(plan?.id, uid);
+  const [openedExtras, setOpenedExtras] = useState<Partial<Record<ExtraKey, boolean>>>({});
+  const extraStart = planStartMs(plan?.startAt) ?? planStartMs(plan?.dateTimestamp);
+  const extrasLive = !!plan && plan.status !== 'cancelled' && (extraStart == null || extraStart > Date.now() - 6 * 3600_000);
+  const inThisPlan = !!plan && (plan.participants?.includes(uid) || plan.createdBy === uid);
+  const hasExtra: Record<ExtraKey, boolean> = {
+    bring: bringItems.length > 0,
+    playlist: !!plan?.playlist?.url,
+    tickets: myTickets.length > 0,
+    stops: !!plan && stopsOf(plan).length >= 2,
+    lifts: !!plan && (liftDrivers(members, plan.participants || []).length > 0 || members.some((m) => m.uid === uid && !!(m as any).rideWith)),
+  };
+  const showExtra = (k: ExtraKey) => hasExtra[k] || !!openedExtras[k];
+  const addableExtras = (['bring', 'lifts', 'playlist', 'tickets', 'stops'] as ExtraKey[]).filter((k) =>
+    !showExtra(k) && extrasLive && inThisPlan
+    && (k !== 'stops' || plan?.createdBy === uid)
+    && (k !== 'tickets' && k !== 'lifts' ? true : plan?.participants?.includes(uid)));
 
   // Calendar clashes (on this phone only, when turned on in Settings).
   const busyBlocks = useBusy();
@@ -1400,8 +1425,8 @@ export default function PlanDetailScreen() {
         />
       )}
 
-      {/* Lifts: seats in each other's cars, or an Uber / Bolt to the venue */}
-      {isParticipant && (
+      {/* Lifts: seats in each other's cars, or an Uber / Bolt to the venue (once someone's on it) */}
+      {isParticipant && showExtra('lifts') && (
         <LiftsCard plan={plan} uid={uid} members={members} nameOf={(u) => participantNames[u] || 'Someone'} />
       )}
 
@@ -1608,43 +1633,41 @@ export default function PlanDetailScreen() {
         </AnimatedCard>
       )}
 
-      {/* A night out with stops (shows for everyone once it has them; the host can start one) */}
-      {(isParticipant || isCreator) && (isCreator || (plan.stops?.length ?? 0) >= 2) && (
+      {/* Extras in use: a night out with stops, the playlist, tickets, the bring list */}
+      {(isParticipant || isCreator) && showExtra('stops') && (
         <AnimatedCard index={4} style={{ marginBottom: Spacing.md }}>
-          <StopsCard plan={plan} isHost={isCreator} />
+          <StopsCard plan={plan} isHost={isCreator} autoPick={!!openedExtras.stops && !hasExtra.stops} />
         </AnimatedCard>
       )}
-
-      {/* Playlist for the plan */}
-      {(isParticipant || isCreator) && (
+      {(isParticipant || isCreator) && showExtra('playlist') && (
         <AnimatedCard index={4} style={{ marginBottom: Spacing.md }}>
-          <PlaylistCard planId={plan.id} playlist={plan.playlist} uid={uid} isHost={isCreator} />
+          <PlaylistCard planId={plan.id} playlist={plan.playlist} uid={uid} isHost={isCreator} startAdding={!!openedExtras.playlist && !hasExtra.playlist} />
         </AnimatedCard>
       )}
-
-      {/* Tickets (each person sees only their own) */}
-      {isParticipant && (
+      {isParticipant && showExtra('tickets') && (
         <AnimatedCard index={4} style={{ marginBottom: Spacing.md }}>
           <TicketsCard
             planId={plan.id}
             uid={uid}
             participants={plan.participants || []}
             nameOf={(id) => participantNames[id] || 'Someone'}
+            tickets={myTickets}
           />
         </AnimatedCard>
       )}
-
-      {/* Bring list (who's bringing what) */}
-      {(isParticipant || isCreator) && (
+      {(isParticipant || isCreator) && showExtra('bring') && (
         <AnimatedCard index={4} style={{ marginBottom: Spacing.md }}>
           <BringList
             planId={plan.id}
             uid={uid}
             isHost={isCreator}
             nameOf={(id) => participantNames[id] || 'Someone'}
+            items={bringItems}
           />
         </AnimatedCard>
       )}
+      {/* The rest, in one row instead of a stack of empty cards */}
+      <AddToPlan keys={addableExtras} onPick={(k) => setOpenedExtras((o) => ({ ...o, [k]: true }))} />
 
       {/* Comments */}
       <AnimatedCard index={5} style={{ marginBottom: Spacing.md }}>

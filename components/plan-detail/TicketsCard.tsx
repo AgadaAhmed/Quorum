@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
 import * as WebBrowser from 'expo-web-browser';
 import { useToast } from '../Toast';
-import { addTicket, removeTicket, subscribeTickets, ticketUrl } from '../../lib/tickets';
+import { addTicket, removeTicket, ticketUrl } from '../../lib/tickets';
 import { TICKET_MAX_BYTES, isPdf, splitTickets, ticketType, type Ticket } from '../../lib/ticketsCore';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
@@ -14,19 +14,19 @@ import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
  * person sees only their own (and what they added). An hour before, ticket
  * holders get a nudge with it.
  */
-export default function TicketsCard({ planId, uid, participants, nameOf }: {
+export default function TicketsCard({ planId, uid, participants, nameOf, tickets }: {
   planId: string;
   uid: string;
   participants: string[];
   nameOf: (uid: string) => string;
+  /** Tickets you can see (hooks/usePlanExtras useTickets). */
+  tickets: Ticket[];
 }) {
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
   const { showToast } = useToast();
-  const [tickets, setTickets] = useState<Ticket[]>([]);
   const [picked, setPicked] = useState<{ uri: string; name: string; type: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => subscribeTickets(planId, uid, setTickets), [planId, uid]);
   const { mine, sent } = splitTickets(tickets, uid);
 
   const pick = async () => {

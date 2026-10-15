@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Alert, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useToast } from '../Toast';
-import { addBring, claimBring, releaseBring, removeBring, subscribeBring } from '../../lib/bring';
+import { addBring, claimBring, releaseBring, removeBring } from '../../lib/bring';
 import { BRING_MAX, bringSummary, bringerLabel, cleanBringText, suggestionsLeft, type BringItem } from '../../lib/bringCore';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
@@ -13,19 +13,18 @@ import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
  * bring; the day before, the reminder tells each person their list (and the
  * host what nobody's bringing yet).
  */
-export default function BringList({ planId, uid, isHost, nameOf }: {
+export default function BringList({ planId, uid, isHost, nameOf, items }: {
   planId: string;
   uid: string;
   isHost: boolean;
   nameOf: (uid: string) => string;
+  /** The list (hooks/usePlanExtras useBringItems), so the plan screen knows when it's empty. */
+  items: BringItem[];
 }) {
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
   const { showToast } = useToast();
-  const [items, setItems] = useState<BringItem[]>([]);
   const [text, setText] = useState('');
-
-  useEffect(() => subscribeBring(planId, setItems), [planId]);
 
   const run = async (fn: () => Promise<unknown>, fail: string) => {
     try {
