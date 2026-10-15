@@ -1958,3 +1958,54 @@ exports.ogImage = onRequest({ memory: '512MiB', maxInstances: 10 }, async (req, 
     res.redirect(302, og.GENERIC.image);
   }
 });
+
+// ── People you may know (Phase 4) ───────────────────────────────────────────
+// People you've been at plans with this past year, and friends of your friends,
+// minus friends, blocks, pending requests and the ones you dismissed. Ranking
+// lives in ./phase4 (pure).
+const p4 = require('./phase4');
+
+exports.suggestFriends = onCall(async (req) => {
+  const uid = req.auth && req.auth.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const users = db.collection('users');
+  const [meSnap, privSnap, plansSnap] = await Promise.all([
+    users.doc(uid).get(),
+    users.doc(uid).collection('private').doc('info').get(),
+    db.collection('plans').where('participants', 'array-contains', uid).get(),
+  ]);
+  const me = meSnap.data() || {};
+  const since = Date.now() - 365 * p4.DAY;
+  const plans = plansSnap.docs
+    .map((d) => d.data())
+    .filter((p) => (co.toMs(p.startAt) ?? co.toMs(p.dateTimestamp) ?? co.toMs(p.createdAt) ?? 0) >= since)
+    .map((p) => p.participants || []);
+  const myFriends = (me.friends || []).slice(0, 150);
+  const friendDocs = myFriends.length ? await db.getAll(...myFriends.map((f) => users.doc(f))) : [];
+  const input = {
+    me: uid,
+    myFriends,
+    myBlocked: me.blockedUsers || [],
+    myRequests: me.friendRequests || [],
+    dismissed: (privSnap.data() || {}).dismissedSuggestions || [],
+    plans,
+    friendsOfFriends: Object.fromEntries(friendDocs.filter((d) => d.exists).map((d) => [d.id, (d.data().friends || []).slice(0, 500)])),
+  };
+  // First pass picks who to look up; the second checks their side (blocks, requests).
+  const pool = p4.rankSuggestions(input, 40);
+  if (!pool.length) return { suggestions: [] };
+  const docs = await db.getAll(...pool.map((s) => users.doc(s.uid)));
+  const profiles = Object.fromEntries(docs.filter((d) => d.exists).map((d) => [d.id, d.data()]));
+  const ranked = p4.rankSuggestions({ ...input, profiles }, 10);
+  return {
+    suggestions: ranked.map((s) => {
+      const p = profiles[s.uid] || {};
+      return {
+        uid: s.uid, reason: s.reason, sharedPlans: s.sharedPlans, mutual: s.mutual,
+        displayName: p.displayName || '', username: p.username || '',
+        avatarUrl: p.avatarUrl || null, avatarGifUrl: p.avatarGifUrl || null, avatarStillUrl: p.avatarStillUrl || null,
+        decorationId: p.decorationId || null,
+      };
+    }),
+  };
+});

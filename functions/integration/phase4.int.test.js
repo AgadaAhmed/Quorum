@@ -65,4 +65,28 @@ test('a shared invite link gets this plan\'s preview, and its card is a PNG', as
   assert.equal(fallback.status, 302);
 });
 
+test('people you may know: shared plans, friends of friends, minus the rest', async () => {
+  const t = tag();
+  const u = (n) => `${n}${t}`;
+  const users = db.collection('users');
+  await Promise.all([
+    users.doc(u('me')).set({ displayName: 'Me', friends: [u('f1'), u('f2')], blockedUsers: [u('blk')] }),
+    users.doc(u('f1')).set({ displayName: 'F1', friends: [u('me'), u('zed'), u('kea')] }),
+    users.doc(u('f2')).set({ displayName: 'F2', friends: [u('me'), u('zed')] }),
+    users.doc(u('kea')).set({ displayName: 'Kea Molefe', username: 'kea' }),
+    users.doc(u('zed')).set({ displayName: 'Zed' }),
+    users.doc(u('blk')).set({ displayName: 'Blocked' }),
+    users.doc(u('asked')).set({ displayName: 'Asked', friendRequests: [{ fromId: u('me'), fromName: 'Me' }] }),
+  ]);
+  await db.collection('plans').doc(`pk${t}`).set({
+    title: 'Braai', participants: [u('me'), u('kea'), u('blk'), u('asked')], createdBy: u('me'), votes: [], requiredVotes: 2,
+    status: 'confirmed', isPublic: false, startAt: Timestamp.fromMillis(Date.now() - 5 * D),
+  });
+  const res = await call('suggestFriends', u('me'), {});
+  assert.deepEqual(res.suggestions.map((s) => s.uid), [u('kea'), u('zed')]);
+  assert.equal(res.suggestions[0].reason, '1 plan together · 1 mutual');
+  assert.equal(res.suggestions[0].displayName, 'Kea Molefe');
+  assert.equal(res.suggestions[1].reason, '2 mutual friends');
+});
+
 module.exports = { db, FieldValue, Timestamp, H, D, tag, waitFor, feed, call };

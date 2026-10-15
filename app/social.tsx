@@ -39,6 +39,7 @@ import { Image as ExpoImage } from 'expo-image';
 import ConfettiParticles, { ConfettiRef } from '../components/ConfettiParticles';
 import { useCelebration } from '../hooks/useCelebration';
 import { sendFriendRequest as sendFriendRequestData } from '../lib/friendActions';
+import PeopleYouMayKnow from '../components/social/PeopleYouMayKnow';
 import { resolveAvatarSource } from '../lib/profileCustomization';
 import OrbitLoader from '../components/motion/OrbitLoader';
 import { useCatalog } from '../hooks/useCatalog';
@@ -1027,6 +1028,7 @@ export default function SocialScreen() {
             removeClippedSubviews
             ListHeaderComponent={
               friendFilter.trim() ? null : (
+                <>
                 <TouchableOpacity
                   style={styles.squadsRow}
                   onPress={() => router.push('/squads' as any)}
@@ -1043,6 +1045,8 @@ export default function SocialScreen() {
                   </View>
                   <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} />
                 </TouchableOpacity>
+                <PeopleYouMayKnow uid={uid} />
+                </>
               )
             }
             ListEmptyComponent={
