@@ -69,19 +69,21 @@ const SIZE = 36;
 
 const makeStyles = (Colors: ThemePalette) =>
   StyleSheet.create({
+    // No overflow:'hidden': a decoration frames the pfp and has to spill past the
+    // ring (clipped, it showed as a cut-up, off-centre mess). The photo fills
+    // the space inside the border and rounds itself, like Home's avatar.
     btn: {
       width: SIZE,
       height: SIZE,
       borderRadius: SIZE / 2,
-      overflow: 'hidden',
       borderWidth: 2,
       borderColor: Colors.border,
       backgroundColor: Colors.surfaceRaised,
     },
-    image: { width: SIZE, height: SIZE, borderRadius: SIZE / 2 },
+    image: { width: '100%', height: '100%', borderRadius: SIZE / 2 },
     fallback: {
-      width: SIZE,
-      height: SIZE,
+      width: '100%',
+      height: '100%',
       borderRadius: SIZE / 2,
       alignItems: 'center',
       justifyContent: 'center',
