@@ -23,6 +23,7 @@ import GifPicker from '../components/GifPicker';
 import type { GifResult } from '../lib/gifProvider';
 import { moderatePlanText } from '../lib/scamDetection';
 import { titleForTime } from '../lib/places';
+import { mutualFriends, surpriseTitle } from '../lib/birthdaysCore';
 import { useCelebration } from '../hooks/useCelebration';
 import ScreenWrapper from '../components/ScreenWrapper';
 import AnimatedButton from '../components/AnimatedButton';
@@ -69,7 +70,11 @@ export default function CreatePlanScreen() {
     inviteLabel?: string;
     squadId?: string;
     fromIdeaId?: string;
+    // A friend's birthday: a surprise plan they can't see (birthday nudges).
+    surpriseFor?: string;
   }>();
+  const surpriseFor = typeof params.surpriseFor === 'string' ? params.surpriseFor : '';
+  const [surpriseName, setSurpriseName] = useState('');
   const fromRoomId = params.fromRoomId;
   const prefillInvite = useMemo(() => parseInvite(params.invite), [params.invite]);
   const confettiRef = useRef<ConfettiRef>(null);
@@ -219,6 +224,26 @@ export default function CreatePlanScreen() {
     // Seed once, from the params the screen opened with.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // Surprise: title from their name, invite the friends we share, keep it private.
+  useEffect(() => {
+    if (!surpriseFor || !uid) return;
+    let live = true;
+    (async () => {
+      const [them, me] = await Promise.all([getDoc(doc(db, 'users', surpriseFor)), getDoc(doc(db, 'users', uid))]);
+      if (!live) return;
+      const name = String(them.data()?.displayName || them.data()?.username || '');
+      setSurpriseName(name);
+      if (!titleEditedRef.current) {
+        titleEditedRef.current = true;
+        setTitle(surpriseTitle(name));
+      }
+      const mutual = mutualFriends((me.data()?.friends as string[]) || [], (them.data()?.friends as string[]) || [], surpriseFor);
+      setSelectedFriends((prev) => [...new Set([...prev, ...mutual])].filter((id) => id !== surpriseFor));
+      setIsPublic(false);
+    })().catch(() => {});
+    return () => { live = false; };
+  }, [surpriseFor, uid]);
+
   const dropPrefillInvite = useCallback(() => {
     setPrefillOn(false);
     setSelectedFriends((prev) => prev.filter((id) => !prefillInvite.includes(id)));
@@ -407,9 +432,10 @@ export default function CreatePlanScreen() {
         // Seed the plan with the creator plus any friends they picked to invite.
         // They can read it (participants can read private plans) and leave anytime;
         // the onPlanCreate function pings them. Dedupe in case of overlap.
-        participants: [...new Set([uid, ...selectedFriends])],
+        participants: [...new Set([uid, ...selectedFriends])].filter((id) => id !== surpriseFor),
+        ...(surpriseFor ? { surpriseFor } : {}),
         createdBy: uid,
-        isPublic,
+        isPublic: surpriseFor ? false : isPublic,
         status: 'pending',
         createdAt: serverTimestamp(),
         poll,
@@ -1083,6 +1109,13 @@ export default function CreatePlanScreen() {
           )}
 
           <SectionHeading text="Invite friends (optional)" />
+          {surpriseFor ? (
+            <View style={styles.prefillChip}>
+              <Text style={styles.prefillText} numberOfLines={2}>
+                🤫 A surprise for {surpriseName.split(' ')[0] || 'them'}. They won’t see this plan, and it stays private.
+              </Text>
+            </View>
+          ) : null}
           {prefillOn && prefillInvite.length > 0 && (
             <View style={styles.prefillChip}>
               <Ionicons name="people" size={16} color={Colors.primary} />
@@ -1235,7 +1268,7 @@ export default function CreatePlanScreen() {
           onDone={() => setShowInviteModal(false)}
         >
           <ScrollView style={styles.inviteList} keyboardShouldPersistTaps="handled">
-            {friends.map((f) => {
+            {friends.filter((f) => f.id !== surpriseFor).map((f) => {
               const sel = selectedFriends.includes(f.id);
               return (
                 <TouchableOpacity

@@ -214,6 +214,8 @@ function RootNavigator() {
       } else if (type === 'plan_reminder_2h' && planId) {
         // "2 hours to go. Tap if you're on your way." → straight to On my way.
         router.push({ pathname: '/plan-detail', params: { id: planId, onMyWay: '1' } });
+      } else if (type === 'birthday' && data.birthdayUid) {
+        router.push({ pathname: '/create-plan', params: { surpriseFor: String(data.birthdayUid) } } as any);
       } else if (type === 'streak' && data.squadId) {
         router.push({ pathname: '/squad', params: { id: String(data.squadId) } } as any);
       } else if ((type === 'album' || type === 'memory') && planId) {

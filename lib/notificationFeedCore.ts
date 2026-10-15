@@ -13,6 +13,7 @@ export type FeedItem = {
   roomId: string | null;
   ideaId: string | null;
   squadId: string | null;
+  birthdayUid: string | null;
   read: boolean;
   count: number;
   updatedAtMs: number;
@@ -31,6 +32,7 @@ export function feedFromDocs(docs: { id: string; data: any }[]): FeedItem[] {
       roomId: str(data?.roomId) || null,
       ideaId: str(data?.ideaId) || null,
       squadId: str(data?.squadId) || null,
+      birthdayUid: str(data?.birthdayUid) || null,
       read: data?.read !== false,
       count: Math.max(0, Math.floor(Number(data?.count)) || 0),
       updatedAtMs: planStartMs(data?.updatedAt) ?? 0,
@@ -56,6 +58,7 @@ export function feedTarget(item: FeedItem): Target | null {
     return { pathname: '/plan-detail', params: { id: item.planId, onMyWay: '1' } };
   }
   if (item.type === 'streak' && item.squadId) return { pathname: '/squad', params: { id: item.squadId } };
+  if (item.type === 'birthday' && item.birthdayUid) return { pathname: '/create-plan', params: { surpriseFor: item.birthdayUid } };
   if ((item.type === 'album' || item.type === 'memory') && item.planId) return { pathname: '/plan-detail', params: { id: item.planId, tab: 'Moments' } };
   if (item.planId) return { pathname: '/plan-detail', params: { id: item.planId } };
   return null;
@@ -87,6 +90,7 @@ const ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
   lift_seat: 'car-outline',
   lift_gone: 'car-outline',
   memory: 'time-outline',
+  birthday: 'gift-outline',
 };
 
 export const feedIcon = (type: string): keyof typeof Ionicons.glyphMap => ICONS[type] ?? 'notifications-outline';

@@ -18,6 +18,7 @@ import {
 } from 'react-native';
 import { doc, getDoc, updateDoc, collection, query, where, getDocs, orderBy, limit, onSnapshot } from 'firebase/firestore';
 import { statsFromDoc, subscribeUserStats, type UserStats } from '../../lib/afterplan';
+import BirthdayRow from '../../components/profile/BirthdayRow';
 import { getPrivateProfile, setPrivateProfile, type PrivateProfile } from '../../lib/privateProfile';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -569,6 +570,7 @@ export default function ProfileScreen() {
           <ProfileStatItem label="Confirmed" value={confirmedCount} />
         </View>
         <OutingStats stats={outings} rowStyle={styles.statsContainerNoTop} dividerStyle={styles.statDivider} />
+        {uid ? <BirthdayRow uid={uid} /> : null}
 
         {/* ── Hero ── */}
         <View style={[styles.heroContainer, styles.heroClip]}>

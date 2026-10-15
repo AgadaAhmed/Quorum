@@ -11,7 +11,7 @@ describe('notification list', () => {
     ]);
     expect(items.map((i) => i.id)).toEqual(['dm-dm__a__b', 'chat-p1', 'weird']);
     expect(items[1]).toEqual({
-      id: 'chat-p1', type: 'chat', title: 'Braai', body: 'Ann: hi', planId: 'p1', roomId: null, ideaId: null, squadId: null, read: false, count: 3, updatedAtMs: 200,
+      id: 'chat-p1', type: 'chat', title: 'Braai', body: 'Ann: hi', planId: 'p1', roomId: null, ideaId: null, squadId: null, birthdayUid: null, read: false, count: 3, updatedAtMs: 200,
     });
     expect(items[2]).toMatchObject({ type: 'other', title: '', body: '', read: true, count: 0, updatedAtMs: 0 });
   });
@@ -65,6 +65,8 @@ describe('notification list', () => {
     expect(feedTarget(chipIn)).toEqual({ pathname: '/plan-detail', params: { id: 'p3' } });
     expect(feedIcon('streak')).toBe('flame-outline');
     expect(feedIcon('chip_in')).toBe('cash-outline');
+    const [bday] = feedFromDocs([row('b', { type: 'birthday', birthdayUid: 'kea' })]);
+    expect(feedTarget(bday)).toEqual({ pathname: '/create-plan', params: { surpriseFor: 'kea' } });
     const [memory] = feedFromDocs([row('m', { type: 'memory', planId: 'p9' })]);
     expect(feedTarget(memory)).toEqual({ pathname: '/plan-detail', params: { id: 'p9', tab: 'Moments' } });
   });
