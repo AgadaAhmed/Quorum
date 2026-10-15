@@ -163,3 +163,23 @@ test('multi-stop nights: a move is the host going to a later stop, and it says w
   assert.deepEqual(p5.stopMovedMessage(plan, 1), { title: 'Moving on: Kitchen Bar', body: 'Stop 2 of 3 · 21:30. Rosebank crawl' });
   assert.deepEqual(p5.stopMovedMessage(plan, 2), { title: 'Moving on: Truth', body: 'Stop 3 of 3. Rosebank crawl' });
 });
+
+test('balances: who owes who across plans, netted per person', () => {
+  const entries = [
+    { planId: 'p1', title: 'Braai', host: 'me', payTo: 'PayShap 082', share: 100, unpaid: ['kea', 'sipho'] },
+    { planId: 'p2', title: 'Sushi', host: 'kea', payTo: 'FNB 123', share: 30, unpaid: ['me', 'sipho'] },
+    { planId: 'p3', title: 'Bowling', host: 'thabo', payTo: '', share: 75.5, unpaid: ['me'] },
+    { planId: 'p4', title: 'Paid up', host: 'zola', payTo: '', share: 40, unpaid: ['sipho'] },
+    { planId: 'p5', title: 'Free', host: 'me', payTo: '', share: 0, unpaid: ['kea'] },
+  ];
+  const b = p5.balances(entries, 'me');
+  assert.deepEqual(b.map((x) => [x.uid, x.net]), [['sipho', 100], ['thabo', -75.5], ['kea', 70]]);
+  const kea = b.find((x) => x.uid === 'kea');
+  assert.deepEqual(kea.plans.map((p) => [p.planId, p.amount, p.theyOweMe]), [['p1', 100, true], ['p2', 30, false]]);
+  assert.equal(b.find((x) => x.uid === 'thabo').plans[0].payTo, '');
+  // Square pairs drop out.
+  assert.deepEqual(p5.balances([
+    { planId: 'a', title: 'A', host: 'me', share: 50, unpaid: ['x'] },
+    { planId: 'b', title: 'B', host: 'x', share: 50, unpaid: ['me'] },
+  ], 'me'), []);
+});

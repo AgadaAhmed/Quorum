@@ -262,3 +262,19 @@ test('multi-stop nights: when the host moves on, everyone going hears where', as
   await waitForPush(c, 'stop_moved');
   assert.equal((await pushesTo(a, 'stop_moved')).length, 0, 'the host moved it; no push to them');
 });
+
+test('myBalances: what you owe and are owed, netted per person', async () => {
+  const t = tag();
+  const [a, b, c] = [`a${t}`, `b${t}`, `c${t}`];
+  for (const [u, n] of [[a, 'Ayanda'], [b, 'Bongi'], [c, 'Chris']]) await db.collection('users').doc(u).set({ displayName: n });
+  const p1 = db.collection('plans').doc(`bal1${t}`);
+  await p1.set({ title: 'Braai', createdBy: a, participants: [a, b, c], votes: [a, b, c], requiredVotes: 3, status: 'confirmed',
+    chipIn: { amount: 300, mode: 'split', payTo: 'PayShap 082 000 0000' } });
+  await p1.collection('members').doc(b).set({ paid: true });
+  const p2 = db.collection('plans').doc(`bal2${t}`);
+  await p2.set({ title: 'Sushi', createdBy: b, participants: [a, b], votes: [a, b], requiredVotes: 2, status: 'confirmed',
+    chipIn: { amount: 50, mode: 'each', payTo: 'FNB 62000000000' } });
+  const res = await call('myBalances', a, {});
+  assert.deepEqual(res.people.map((p) => [p.name, p.net]), [['Chris', 100], ['Bongi', -50]]);
+  assert.equal(res.people[1].plans[0].payTo, 'FNB 62000000000');
+});

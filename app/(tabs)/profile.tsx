@@ -575,6 +575,11 @@ export default function ProfileScreen() {
           <Text style={{ flex: 1, color: Colors.text, fontSize: FontSize.md, fontWeight: FontWeight.bold }}>🎉 Your {new Date().getFullYear()} in plans</Text>
           <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
         </TouchableOpacity>
+        <TouchableOpacity style={styles.statsContainerNoTop} onPress={() => router.push('/balances' as any)} accessibilityRole="button" accessibilityLabel="Balances: who owes who across your plans">
+          <Ionicons name="cash-outline" size={18} color={Colors.text} />
+          <Text style={{ flex: 1, color: Colors.text, fontSize: FontSize.md, fontWeight: FontWeight.bold, marginLeft: 8 }}>Balances</Text>
+          <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
+        </TouchableOpacity>
 
         {/* ── Hero ── */}
         <View style={[styles.heroContainer, styles.heroClip]}>

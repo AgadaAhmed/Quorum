@@ -2173,6 +2173,29 @@ exports.ogImage = onRequest({ memory: '512MiB', maxInstances: 10 }, async (req, 
   }
 });
 
+// ── Running balances (Phase 5) ──────────────────────────────────────────────
+// What you owe and are owed across your plans with chip in, per person.
+exports.myBalances = onCall(async (req) => {
+  const uid = req.auth && req.auth.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const snap = await db.collection('plans').where('participants', 'array-contains', uid).get();
+  const entries = [];
+  for (const d of snap.docs) {
+    const plan = d.data();
+    if (!plan.chipIn || !(Number(plan.chipIn.amount) > 0) || plan.status === 'cancelled') continue;
+    const members = (await d.ref.collection('members').get()).docs.map((m) => ({ uid: m.id, ...m.data() }));
+    const going = ap.chipInGoing(plan);
+    entries.push({
+      planId: d.id, title: String(plan.title || 'A plan').slice(0, 80), host: plan.createdBy,
+      payTo: String(plan.chipIn.payTo || '').slice(0, 200), share: ap.chipInShare(plan.chipIn, going.length),
+      unpaid: ap.chipInUnpaid(plan, members),
+    });
+  }
+  const people = p5.balances(entries, uid);
+  const names = await Promise.all(people.map((p) => displayNameOf(p.uid)));
+  return { people: people.map((p, i) => ({ ...p, name: names[i] })) };
+});
+
 // ── Playlist for a plan (Phase 5) ───────────────────────────────────────────
 // Names a Spotify / YouTube / Deezer playlist and finds its cover (oEmbed), so
 // the plan's card shows more than a bare link. Apple Music links work without.

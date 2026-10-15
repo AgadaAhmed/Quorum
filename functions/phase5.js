@@ -201,10 +201,37 @@ function stopMovedMessage(plan, index) {
   };
 }
 
+// ── Running balances ────────────────────────────────────────────────────────
+const cents = (n) => Math.round(n * 100) / 100;
+
+/**
+ * Money between you and each person across your plans with chip in.
+ * entries: [{ planId, title, host, payTo, share, unpaid: [uid] }] (afterplan's
+ * chipInShare / chipInUnpaid). Net > 0: they owe you. Square pairs drop out;
+ * the biggest amounts come first.
+ */
+function balances(entries, me) {
+  const by = new Map();
+  const add = (uid, row) => {
+    if (!by.has(uid)) by.set(uid, { uid, net: 0, plans: [] });
+    const b = by.get(uid);
+    b.net = cents(b.net + (row.theyOweMe ? row.amount : -row.amount));
+    b.plans.push(row);
+  };
+  for (const e of entries || []) {
+    if (!(e.share > 0) || !e.host) continue;
+    const row = { planId: e.planId, title: e.title, amount: e.share, payTo: e.payTo || '' };
+    if (e.host === me) for (const u of e.unpaid || []) { if (u !== me) add(u, { ...row, theyOweMe: true }); }
+    else if ((e.unpaid || []).includes(me)) add(e.host, { ...row, theyOweMe: false });
+  }
+  return [...by.values()].filter((b) => b.net !== 0).sort((a, b) => Math.abs(b.net) - Math.abs(a.net));
+}
+
 module.exports = {
   MIN, HOUR, hhmm, inQuietHours, isMuted, isLive, voicePreview, listText, bringReminderBodies,
   playlistService, oembedUrl, playlistMeta,
   DROP_EARLIEST, DROP_LATEST, DROP_WINDOW, DROP_LATE_FOR, dropRecipients, dropEligible, pickDropAt, dropMessage, dropTiming,
   TICKET_LEAD, ticketReminderDue, ticketMessage,
   stopMoved, stopMovedMessage,
+  balances,
 };
