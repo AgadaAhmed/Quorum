@@ -43,3 +43,39 @@ test('caps the list', () => {
   const profiles = Object.fromEntries(people.map((u) => [u, {}]));
   assert.equal(p4.rankSuggestions({ me: 'me', plans: [['me', ...people]], profiles }).length, 10);
 });
+
+test('weather: nearest forecast to the start, wet or not', () => {
+  const rows = p4.trimForecast([
+    { time: '2026-10-17T14:00:00Z', data: { instant: { details: { air_temperature: 24.4 } }, next_1_hours: { summary: { symbol_code: 'clearsky_day' }, details: { precipitation_amount: 0 } } } },
+    { time: '2026-10-17T15:00:00Z', data: { instant: { details: { air_temperature: 21.6 } }, next_1_hours: { summary: { symbol_code: 'lightrainshowers_day' }, details: { precipitation_amount: 0.4 } } } },
+    { time: '2026-10-20T12:00:00Z', data: { instant: { details: { air_temperature: 18 } }, next_6_hours: { summary: { symbol_code: 'cloudy' }, details: { precipitation_amount: 6 } } } },
+  ]);
+  const dry = p4.pickForecast(rows, Date.parse('2026-10-17T14:10:00Z'));
+  assert.deepEqual([dry.tempC, dry.wet, dry.emoji, dry.line], [24, false, '☀️', '☀️ 24° at the start']);
+  const wet = p4.pickForecast(rows, Date.parse('2026-10-17T15:20:00Z'));
+  assert.deepEqual([wet.wet, wet.emoji, wet.line], [true, '🌧️', '🌧️ 22° · rain likely around the start']);
+  // 6-hourly points: 6 mm over 6 h is 1 mm/h → wet even though the symbol is just cloudy.
+  const six = p4.pickForecast(rows, Date.parse('2026-10-20T13:00:00Z'));
+  assert.deepEqual([six.rainMm, six.wet], [1, true]);
+  // Too far from any forecast point (past the horizon).
+  assert.equal(p4.pickForecast(rows, Date.parse('2026-10-28T12:00:00Z')), null);
+});
+
+test('weather symbols, coordinates, horizon and the heads-up', () => {
+  assert.equal(p4.weatherEmoji('rainandthunder'), '⛈️');
+  assert.equal(p4.weatherEmoji('partlycloudy_night'), '🌙');
+  assert.equal(p4.weatherEmoji('fog'), '🌫️');
+  assert.equal(p4.isWet('heavysleet', 0), true);
+  assert.equal(p4.isWet('cloudy', 0.2), false);
+  assert.deepEqual(p4.planCoords({ place: { lat: -26.1, lng: 28 } }), { lat: -26.1, lng: 28 });
+  assert.deepEqual(p4.planCoords({ place: null, lat: -26, lng: 28 }), { lat: -26, lng: 28 });
+  assert.equal(p4.planCoords({ location: 'Zoo Lake' }), null);
+  const now = Date.UTC(2026, 9, 15, 12);
+  assert.equal(p4.forecastable(now + 2 * p4.DAY, now), true);
+  assert.equal(p4.forecastable(now + 10 * p4.DAY, now), false);
+  assert.equal(p4.forecastable(now - 4 * p4.HOUR, now), false);
+  assert.equal(p4.forecastable(null, now), false);
+  const w = p4.pickForecast(p4.trimForecast([{ time: '2026-10-17T15:00:00Z', data: { instant: { details: { air_temperature: 20 } }, next_1_hours: { summary: { symbol_code: 'heavyrain' }, details: { precipitation_amount: 3 } } } }]), Date.parse('2026-10-17T15:00:00Z'));
+  assert.deepEqual(p4.weatherHeadsUpMessage({ title: 'Braai', place: { name: 'Zoo Lake' } }, w, '17:00'),
+    { title: 'Rain likely for Braai', body: 'Around 17:00 near Zoo Lake. Bring a jacket, or move it?' });
+});

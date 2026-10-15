@@ -85,6 +85,7 @@ import GuestsStepper from '../components/plan-detail/GuestsStepper';
 import OnMyWayCard from '../components/plan-detail/OnMyWayCard';
 import CalendarPrompt from '../components/plan-detail/CalendarPrompt';
 import DidItHappenCard from '../components/plan-detail/DidItHappenCard';
+import WeatherChip from '../components/plan-detail/WeatherChip';
 import ChipInCard from '../components/plan-detail/ChipInCard';
 import LastTime from '../components/plan-detail/LastTime';
 import {
@@ -996,6 +997,7 @@ export default function PlanDetailScreen() {
               <Ionicons name="open-outline" size={12} color={Colors.textMuted} />
             </TouchableOpacity>
           )}
+          <WeatherChip plan={plan} />
           <View style={styles.metaItem}>
             <Ionicons name={plan.isPublic ? 'globe-outline' : 'lock-closed-outline'} size={14} color={Colors.textMuted} />
             <Text style={styles.metaText}>{plan.isPublic ? 'Public' : 'Private'}</Text>

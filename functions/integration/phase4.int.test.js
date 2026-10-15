@@ -89,4 +89,21 @@ test('people you may know: shared plans, friends of friends, minus the rest', as
   assert.equal(res.suggestions[1].reason, '2 mutual friends');
 });
 
+test('weather for a plan with a place, only for people who can see it', async () => {
+  const t = tag();
+  const start = Date.now() + D;
+  await db.collection('plans').doc(`w${t}`).set({
+    title: 'Braai', createdBy: `a${t}`, participants: [`a${t}`], votes: [`a${t}`], requiredVotes: 2, status: 'pending', isPublic: false,
+    dateTimestamp: new Date(start).toISOString(), startAt: Timestamp.fromMillis(start), place: { name: 'Zoo Lake', lat: -26.155, lng: 28.03 },
+  });
+  const res = await call('planWeather', `a${t}`, { planId: `w${t}` });
+  assert.equal(res.source, 'MET Norway');
+  assert.ok(res.forecast && typeof res.forecast.line === 'string', JSON.stringify(res));
+  assert.ok(Math.abs(res.forecast.atMs - start) <= 3 * H);
+  assert.equal((await call('planWeather', `stranger${t}`, { planId: `w${t}` })).error, 'PERMISSION_DENIED');
+  // No coordinates → no forecast (not an error).
+  await db.collection('plans').doc(`w2${t}`).set({ title: 'x', participants: [`a${t}`], dateTimestamp: new Date(start).toISOString(), location: 'Somewhere' });
+  assert.deepEqual(await call('planWeather', `a${t}`, { planId: `w2${t}` }), { forecast: null });
+});
+
 module.exports = { db, FieldValue, Timestamp, H, D, tag, waitFor, feed, call };

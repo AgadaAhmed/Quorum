@@ -2009,3 +2009,83 @@ exports.suggestFriends = onCall(async (req) => {
     }),
   };
 });
+
+// ── Weather (Phase 4) ───────────────────────────────────────────────────────
+// MET Norway Locationforecast (free; commercial use allowed with credit —
+// "Weather: MET Norway" shows next to it). Forecasts are cached per ~1 km in
+// weatherCache until MET's Expires time. Choosing + wording live in ./phase4.
+const MET_UA = 'QuorumApp/1.0 (+https://quorums.co.za)';
+
+async function forecastFor(lat, lng) {
+  const la = Math.round(lat * 100) / 100;
+  const lo = Math.round(lng * 100) / 100;
+  const ref = db.collection('weatherCache').doc(`${la}_${lo}`);
+  const hit = await ref.get();
+  if (hit.exists && (hit.data().expiresMs || 0) > Date.now()) return hit.data().rows || [];
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+    const resp = await fetch(`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${la}&lon=${lo}`, {
+      headers: { 'User-Agent': MET_UA }, signal: ctrl.signal,
+    }).finally(() => clearTimeout(timer));
+    if (!resp.ok) throw new Error(`met ${resp.status}`);
+    const rows = p4.trimForecast(((await resp.json()).properties || {}).timeseries);
+    const expires = Date.parse(resp.headers.get('expires') || '');
+    const expiresMs = Math.max(Date.now() + 30 * 60 * 1000, Number.isFinite(expires) ? expires : 0);
+    await ref.set({ rows, expiresMs, fetchedAt: FieldValue.serverTimestamp() });
+    return rows;
+  } catch (err) {
+    logger.warn('weather fetch failed', la, lo, err && err.message ? err.message : err);
+    return hit.exists ? hit.data().rows || [] : [];
+  }
+}
+
+/** The forecast for a plan's start, for people who can see the plan. */
+exports.planWeather = onCall(async (req) => {
+  const uid = req.auth && req.auth.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const planId = String((req.data && req.data.planId) || '');
+  if (!planId) throw new HttpsError('invalid-argument', 'Which plan?');
+  const snap = await db.collection('plans').doc(planId).get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Plan not found.');
+  const plan = snap.data();
+  if (!plan.isPublic && !(plan.participants || []).includes(uid)) throw new HttpsError('permission-denied', 'Not your plan.');
+  const where = p4.planCoords(plan);
+  const start = co.toMs(plan.startAt) ?? co.toMs(plan.dateTimestamp);
+  if (!where || !p4.forecastable(start)) return { forecast: null };
+  const forecast = p4.pickForecast(await forecastFor(where.lat, where.lng), start);
+  return { forecast, source: 'MET Norway' };
+});
+
+/** Once, the afternoon before: rain (or storms, snow) at the start → tell everyone in it. */
+exports.weatherHeadsUp = onSchedule({ schedule: '0 16 * * *', timeZone: 'Africa/Johannesburg' }, async () => {
+  const now = Date.now();
+  const snap = await db.collection('plans')
+    .where('startAt', '>=', Timestamp.fromMillis(now + 18 * co.HOUR))
+    .where('startAt', '<=', Timestamp.fromMillis(now + 42 * co.HOUR))
+    .get();
+  for (const d of snap.docs) {
+    const plan = d.data();
+    try {
+      if (plan.weatherWarnedAt || !['pending', 'confirmed'].includes(plan.status)) continue;
+      const where = p4.planCoords(plan);
+      const start = co.toMs(plan.startAt);
+      if (!where || start == null) continue;
+      const w = p4.pickForecast(await forecastFor(where.lat, where.lng), start);
+      if (!w || !w.wet) continue;
+      await d.ref.update({ weatherWarnedAt: FieldValue.serverTimestamp() });
+      const msg = p4.weatherHeadsUpMessage(plan, w, co.formatTime(start, plan.timeZone));
+      // Everyone in it, deciders included: rain may change their answer.
+      await pushToUids([...new Set(plan.participants || [])], {
+        title: msg.title,
+        body: msg.body,
+        data: { type: 'weather', planId: d.id },
+        collapseId: `weather-${d.id}`,
+        category: 'weather',
+        feedKey: `weather-${d.id}`,
+      });
+    } catch (err) {
+      logger.error('weather heads-up failed', d.id, err && err.message ? err.message : err);
+    }
+  }
+});

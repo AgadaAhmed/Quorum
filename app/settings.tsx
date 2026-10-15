@@ -36,7 +36,7 @@ const HEADER_SPACER = { width: 36 } as const;
 // Push categories people can turn off one by one (users/{uid}.notificationPrefs;
 // absent = on). The Cloud Functions check these before sending.
 type NotifCategory = 'messages' | 'votes' | 'nudges' | 'reminders' | 'waitlist' | 'oneMoreYes' | 'free' | 'weekly' | 'ideas'
-  | 'recap' | 'chipIn';
+  | 'recap' | 'chipIn' | 'weather';
 const NOTIF_CATEGORIES: { key: NotifCategory; label: string; description: string; icon: IconName }[] = [
   { key: 'messages', label: 'Chat messages', description: 'Direct messages and plan group chats', icon: 'chatbubbles-outline' },
   { key: 'votes', label: 'Votes on your plans', description: 'When someone in a plan says they’re in', icon: 'thumbs-up-outline' },
@@ -49,6 +49,7 @@ const NOTIF_CATEGORIES: { key: NotifCategory; label: string; description: string
   { key: 'ideas', label: 'Ideas taking off', description: 'When enough friends would go to an idea', icon: 'bulb-outline' },
   { key: 'recap', label: 'Recaps & photos', description: '“Did it happen?”, new photos in the album, squad streaks', icon: 'images-outline' },
   { key: 'chipIn', label: 'Chip in', description: 'When a host sets up chip in or reminds you to pay', icon: 'cash-outline' },
+  { key: 'weather', label: 'Weather heads-ups', description: 'The afternoon before, when rain’s likely for a plan you’re in', icon: 'rainy-outline' },
 ];
 
 export default function SettingsScreen() {
@@ -58,7 +59,7 @@ export default function SettingsScreen() {
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [notifPrefs, setNotifPrefs] = useState<Record<NotifCategory, boolean>>({
     messages: true, votes: true, nudges: true, reminders: true, waitlist: true, oneMoreYes: true,
-    free: true, weekly: true, ideas: true, recap: true, chipIn: true,
+    free: true, weekly: true, ideas: true, recap: true, chipIn: true, weather: true,
   });
   const [showInSearch, setShowInSearch] = useState(true);
   const [showLocation, setShowLocation] = useState(true);
@@ -99,6 +100,7 @@ export default function SettingsScreen() {
         ideas: prefs.ideas !== false,
         recap: prefs.recap !== false,
         chipIn: prefs.chipIn !== false,
+        weather: prefs.weather !== false,
       });
       setShowInSearch(data?.showInSearch !== false);
       setShowLocation(data?.showLocation ?? true);

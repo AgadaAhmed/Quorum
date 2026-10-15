@@ -48,4 +48,85 @@ function rankSuggestions({ me, myFriends = [], myBlocked = [], myRequests = [], 
   return out.slice(0, max);
 }
 
-module.exports = { DAY, rankSuggestions };
+// ── Weather (MET Norway Locationforecast) ───────────────────────────────────
+const HOUR = 3600 * 1000;
+const WEATHER_HORIZON_MS = 9 * DAY;
+const WET = /(rain|sleet|snow|thunder)/;
+
+/** Keep only what we read from MET's timeseries (small enough to cache). */
+function trimForecast(timeseries) {
+  return (timeseries || []).map((t) => {
+    const d = t.data || {};
+    const one = d.next_1_hours || null;
+    const six = d.next_6_hours || null;
+    return {
+      t: t.time,
+      temp: d.instant && d.instant.details ? d.instant.details.air_temperature : null,
+      s1: one && one.summary ? one.summary.symbol_code : null,
+      r1: one && one.details && Number.isFinite(one.details.precipitation_amount) ? one.details.precipitation_amount : null,
+      s6: six && six.summary ? six.summary.symbol_code : null,
+      r6: six && six.details && Number.isFinite(six.details.precipitation_amount) ? six.details.precipitation_amount : null,
+    };
+  });
+}
+
+const isWet = (symbol, rainMm) => WET.test(symbol || '') || (Number(rainMm) || 0) >= 0.5;
+
+function weatherEmoji(symbol) {
+  const s = symbol || '';
+  if (s.includes('thunder')) return '⛈️';
+  if (s.includes('snow') || s.includes('sleet')) return '🌨️';
+  if (s.includes('rain')) return '🌧️';
+  if (s.includes('fog')) return '🌫️';
+  if (s.startsWith('cloudy')) return '☁️';
+  if (s.startsWith('partlycloudy') || s.startsWith('fair')) return s.endsWith('_night') ? '🌙' : '⛅';
+  if (s.startsWith('clearsky')) return s.endsWith('_night') ? '🌙' : '☀️';
+  return '🌡️';
+}
+
+/** The forecast nearest the plan's start (within 3 h of a forecast point), or null. */
+function pickForecast(rows, startMs) {
+  let best = null;
+  for (const r of rows || []) {
+    const ms = Date.parse(r.t);
+    if (!Number.isFinite(ms)) continue;
+    const d = Math.abs(ms - startMs);
+    if (!best || d < best.d) best = { d, r, ms };
+  }
+  if (!best || best.d > 3 * HOUR) return null;
+  const { r } = best;
+  const symbol = r.s1 || r.s6 || '';
+  const rainMm = r.r1 != null ? r.r1 : r.r6 != null ? r.r6 / 6 : 0;
+  const tempC = Number.isFinite(r.temp) ? Math.round(r.temp) : null;
+  const wet = isWet(symbol, rainMm);
+  const emoji = weatherEmoji(symbol);
+  const what = symbol.includes('thunder') ? 'storms' : symbol.includes('snow') || symbol.includes('sleet') ? 'snow' : 'rain';
+  const temp = tempC != null ? ` ${tempC}°` : '';
+  return {
+    atMs: best.ms, symbol, tempC, rainMm: Math.round(rainMm * 10) / 10, wet, emoji,
+    line: wet ? `${emoji}${temp} · ${what} likely around the start` : `${emoji}${temp} at the start`,
+  };
+}
+
+/** Plan coordinates (picked place, else the plan's own lat/lng), or null. */
+function planCoords(plan) {
+  const p = (plan && plan.place) || {};
+  if (Number.isFinite(p.lat) && Number.isFinite(p.lng)) return { lat: p.lat, lng: p.lng };
+  if (plan && Number.isFinite(plan.lat) && Number.isFinite(plan.lng)) return { lat: plan.lat, lng: plan.lng };
+  return null;
+}
+
+/** Within reach of a forecast: from 3 h before now to 9 days ahead. */
+const forecastable = (startMs, now = Date.now()) => startMs != null && startMs >= now - 3 * HOUR && startMs <= now + WEATHER_HORIZON_MS;
+
+function weatherHeadsUpMessage(plan, w, time) {
+  const title = plan.title || 'your plan';
+  const what = w.symbol.includes('thunder') ? 'Storms' : w.symbol.includes('snow') || w.symbol.includes('sleet') ? 'Snow' : 'Rain';
+  const where = plan.place && plan.place.name ? ` near ${plan.place.name}` : '';
+  return { title: `${what} likely for ${title}`, body: `Around ${time}${where}. Bring a jacket, or move it?` };
+}
+
+module.exports = {
+  DAY, HOUR, rankSuggestions,
+  WEATHER_HORIZON_MS, trimForecast, isWet, weatherEmoji, pickForecast, planCoords, forecastable, weatherHeadsUpMessage,
+};
