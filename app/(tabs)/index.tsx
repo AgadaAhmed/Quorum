@@ -482,66 +482,10 @@ export default function HomeScreen() {
 
   const showFriendCarousel = friendPlans.length > 0 && !search && filter === 'all';
 
-  // ------------------------------------------------------------------------
-  // Render
-  // ------------------------------------------------------------------------
-  return (
-    <ScreenWrapper>
-      <Intro visible={showOnboarding} onDone={handleOnboardingDone} />
-
-      {/* Header */}
-      <View style={styles.header}>
-        <View style={styles.headerRow}>
-          <View style={styles.brand}>
-            <AppLogo size={30} decorative />
-            <Text style={styles.appTitle}>Quorum</Text>
-          </View>
-          <View style={styles.headerActions}>
-            <TouchableOpacity
-              style={[styles.iconBtn, styles.iconBtnGhost]}
-              onPress={() => router.push('/social' as any)}
-              activeOpacity={0.7}
-              accessibilityRole="button"
-              accessibilityLabel="Friends"
-              hitSlop={HIT_SLOP}
-            >
-              <Ionicons name="people-outline" size={22} color={Colors.textSecondary} />
-              {friendRequests > 0 && <NotificationDot count={friendRequests} style={styles.headerDot} />}
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.iconBtn, styles.iconBtnGhost]}
-              onPress={() => router.push('/inbox' as any)}
-              activeOpacity={0.7}
-              accessibilityRole="button"
-              accessibilityLabel="Messages"
-              hitSlop={HIT_SLOP}
-            >
-              <Ionicons name="chatbubble-ellipses-outline" size={22} color={Colors.textSecondary} />
-              {hasUnreadDMs && <NotificationDot style={styles.headerDot} />}
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.iconBtn, styles.iconBtnGhost]}
-              onPress={() => router.push('/activity')}
-              activeOpacity={0.7}
-              accessibilityRole="button"
-              accessibilityLabel="Notifications"
-              hitSlop={HIT_SLOP}
-            >
-              <Ionicons name="notifications-outline" size={22} color={Colors.textSecondary} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.iconBtn, styles.addBtn]}
-              onPress={openCreatePlan}
-              activeOpacity={0.85}
-              accessibilityRole="button"
-              accessibilityLabel="Create plan"
-              hitSlop={HIT_SLOP}
-            >
-              <Ionicons name="add" size={26} color={Colors.background} />
-            </TouchableOpacity>
-          </View>
-        </View>
-
+  // Everything under the top bar scrolls with the plans (not pinned in place).
+  const listHeader = (
+    <View style={styles.listHeader}>
+      <View style={styles.greetingWrap}>
         {/* Greeting row */}
         <View style={styles.greetingRow}>
           <View style={styles.greetingTextWrap}>
@@ -629,17 +573,75 @@ export default function HomeScreen() {
           </ScrollView>
         </View>
       )}
+    </View>
+  );
 
-      {/* Plan list */}
-      {loading ? (
-        <View style={styles.skeletonWrap}>
-          {SKELETON_KEYS.map((k) => (
-            <PlanCardSkeleton key={k} />
-          ))}
+  // ------------------------------------------------------------------------
+  // Render
+  // ------------------------------------------------------------------------
+  return (
+    <ScreenWrapper>
+      <Intro visible={showOnboarding} onDone={handleOnboardingDone} />
+
+      {/* Header */}
+      <View style={styles.header}>
+        <View style={styles.headerRow}>
+          <View style={styles.brand}>
+            <AppLogo size={30} decorative />
+            <Text style={styles.appTitle}>Quorum</Text>
+          </View>
+          <View style={styles.headerActions}>
+            <TouchableOpacity
+              style={[styles.iconBtn, styles.iconBtnGhost]}
+              onPress={() => router.push('/social' as any)}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Friends"
+              hitSlop={HIT_SLOP}
+            >
+              <Ionicons name="people-outline" size={22} color={Colors.textSecondary} />
+              {friendRequests > 0 && <NotificationDot count={friendRequests} style={styles.headerDot} />}
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.iconBtn, styles.iconBtnGhost]}
+              onPress={() => router.push('/inbox' as any)}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Messages"
+              hitSlop={HIT_SLOP}
+            >
+              <Ionicons name="chatbubble-ellipses-outline" size={22} color={Colors.textSecondary} />
+              {hasUnreadDMs && <NotificationDot style={styles.headerDot} />}
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.iconBtn, styles.iconBtnGhost]}
+              onPress={() => router.push('/activity')}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Notifications"
+              hitSlop={HIT_SLOP}
+            >
+              <Ionicons name="notifications-outline" size={22} color={Colors.textSecondary} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.iconBtn, styles.addBtn]}
+              onPress={openCreatePlan}
+              activeOpacity={0.85}
+              accessibilityRole="button"
+              accessibilityLabel="Create plan"
+              hitSlop={HIT_SLOP}
+            >
+              <Ionicons name="add" size={26} color={Colors.background} />
+            </TouchableOpacity>
+          </View>
         </View>
-      ) : (
+
+      </View>
+
+      {/* Plan list: the greeting, Free?, filters and search scroll away with it */}
         <FlatList
-          data={filteredPlans}
+          data={loading ? NO_PLANS : filteredPlans}
+          ListHeaderComponent={listHeader}
           keyExtractor={keyExtractor}
           removeClippedSubviews
           keyboardShouldPersistTaps="handled"
@@ -657,7 +659,13 @@ export default function HomeScreen() {
             />
           }
           ListEmptyComponent={
-            filter === 'all' && !search ? (
+            loading ? (
+              <View style={styles.skeletonWrap}>
+                {SKELETON_KEYS.map((k) => (
+                  <PlanCardSkeleton key={k} />
+                ))}
+              </View>
+            ) : filter === 'all' && !search ? (
               <FirstRunEmptyState onCreate={openCreatePlan} onProfile={() => router.push('/profile')} />
             ) : (
               <FilteredEmptyState search={search} filter={filter} />
@@ -665,7 +673,6 @@ export default function HomeScreen() {
           }
           renderItem={renderPlanItem}
         />
-      )}
 
       {/* Long-press context sheet */}
       <ContextSheet
@@ -692,7 +699,13 @@ export default function HomeScreen() {
 // Styles — Monochrome design system
 // ---------------------------------------------------------------------------
 
+const NO_PLANS: Plan[] = [];
+
 const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
+  // The greeting (now scrolls with the list) keeps the header's side padding.
+  greetingWrap: { paddingHorizontal: Spacing.container, paddingBottom: Spacing.sm },
+  // Inside the list (which pads its sides for the cards): undo that for the header.
+  listHeader: { marginHorizontal: -Spacing.container },
   // Header
   header: {
     paddingHorizontal: Spacing.container,
@@ -832,7 +845,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   },
 
   // Plan list
-  skeletonWrap: { paddingHorizontal: Spacing.container },
+  skeletonWrap: {},
   listContent: {
     paddingHorizontal: Spacing.container,
     paddingBottom: 110,
