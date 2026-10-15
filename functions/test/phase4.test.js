@@ -79,3 +79,37 @@ test('weather symbols, coordinates, horizon and the heads-up', () => {
   assert.deepEqual(p4.weatherHeadsUpMessage({ title: 'Braai', place: { name: 'Zoo Lake' } }, w, '17:00'),
     { title: 'Rain likely for Braai', body: 'Around 17:00 near Zoo Lake. Bring a jacket, or move it?' });
 });
+
+test('pick a place: the shortlist is checked', () => {
+  const o = (id) => ({ placeId: id, name: `Place ${id}`, lat: -26, lng: 28, rating: 4.5, userRatingCount: 120, photoRef: 'places/x/photos/y' });
+  const ok = p4.validPickOptions([o('a'), o('b')]);
+  assert.equal(ok.length, 2);
+  assert.deepEqual(Object.keys(ok[0]).sort(), ['address', 'category', 'lat', 'lng', 'name', 'photoRef', 'placeId', 'rating', 'userRatingCount']);
+  assert.equal(p4.validPickOptions([o('a')]), null, 'at least 2');
+  assert.equal(p4.validPickOptions(Array.from({ length: 11 }, (_, i) => o(`p${i}`))), null, 'at most 10');
+  assert.equal(p4.validPickOptions([o('a'), o('a')]), null, 'no repeats');
+  assert.equal(p4.validPickOptions([o('a'), { ...o('b'), lat: 'x' }]), null, 'coordinates');
+  assert.equal(p4.validPickOptions('nope'), null);
+});
+
+test('pick a place: yeses needed, tally and the match', () => {
+  assert.equal(p4.pickNeeded({ participants: ['a'], requiredVotes: 5 }), 1);
+  assert.equal(p4.pickNeeded({ participants: ['a', 'b', 'c'], requiredVotes: 5 }), 3);
+  assert.equal(p4.pickNeeded({ participants: ['a', 'b', 'c', 'd'], requiredVotes: 1 }), 2);
+  const options = [{ placeId: 'x' }, { placeId: 'y' }, { placeId: 'z' }];
+  const members = [
+    { uid: 'a', swipes: { x: true, y: true } },
+    { uid: 'b', swipes: { x: false, y: true, z: true } },
+    { uid: 'c', swipes: { y: true } },
+    { uid: 'gone', swipes: { x: true } }, // left the plan
+    { uid: 'd' },
+  ];
+  const t = p4.pickTally(options, members, ['a', 'b', 'c', 'd']);
+  assert.deepEqual(t, { counts: { x: 1, y: 3, z: 1 }, swiped: 3 });
+  assert.deepEqual(p4.placeMatch(options, members, ['a', 'b', 'c', 'd'], 3), { placeId: 'y', yes: 3 });
+  assert.equal(p4.placeMatch(options, members, ['a', 'b', 'c', 'd'], 4), null);
+  // Two at the line: most yeses wins, then the host's order.
+  const tie = [{ uid: 'a', swipes: { x: true, z: true } }, { uid: 'b', swipes: { x: true, z: true } }];
+  assert.deepEqual(p4.placeMatch(options, tie, ['a', 'b'], 2), { placeId: 'x', yes: 2 });
+  assert.deepEqual(p4.pickMatchMessage({ title: 'Braai' }, { name: 'Zoo Lake' }, 3), { title: "It's a match: Zoo Lake", body: '3 said yes. Braai is at Zoo Lake.' });
+});

@@ -106,4 +106,34 @@ test('weather for a plan with a place, only for people who can see it', async ()
   assert.deepEqual(await call('planWeather', `a${t}`, { planId: `w2${t}` }), { forecast: null });
 });
 
+test('pick a place together: host shortlists, swipes match, the plan gets the place', async () => {
+  const t = tag();
+  const [h, b, c] = [`h${t}`, `b${t}`, `c${t}`];
+  const ref = db.collection('plans').doc(`pp${t}`);
+  await ref.set({ title: 'Friday', createdBy: h, participants: [h, b, c], votes: [h], requiredVotes: 2, status: 'pending', isPublic: false });
+  const opt = (id) => ({ placeId: id, name: `Place ${id.toUpperCase()}`, address: `${id} Street`, lat: -26.1, lng: 28.05, rating: 4.4, userRatingCount: 300 });
+  assert.equal((await call('startPlacePick', b, { planId: ref.id, options: [opt('x'), opt('y')] })).error, 'PERMISSION_DENIED');
+  assert.equal((await call('startPlacePick', h, { planId: ref.id, options: [opt('x')] })).error, 'INVALID_ARGUMENT');
+  assert.deepEqual(await call('startPlacePick', h, { planId: ref.id, options: [opt('x'), opt('y'), opt('z')] }), { ok: true, options: 3 });
+  assert.equal((await ref.get()).data().pickPlace.options.length, 3);
+  assert.equal((await waitFor(feed(b, `pick-${ref.id}`), (n) => n.count >= 1)).type, 'place_pick');
+
+  await ref.collection('members').doc(b).set({ swipes: { x: true, y: false }, updatedAt: FieldValue.serverTimestamp() });
+  await new Promise((r) => setTimeout(r, 2500));
+  assert.equal((await ref.get()).data().pickPlaceMatch, undefined, 'one yes is not enough');
+  await ref.collection('members').doc(h).set({ swipes: { x: true }, updatedAt: FieldValue.serverTimestamp() });
+  const plan = await waitFor(ref, (p) => !!p.pickPlaceMatch);
+  assert.equal(plan.pickPlaceMatch.placeId, 'x');
+  assert.equal(plan.place.name, 'Place X');
+  assert.equal(plan.location, 'Place X, x Street');
+  assert.equal(plan.lat, -26.1);
+  assert.equal((await waitFor(feed(c, `pick-${ref.id}`), (n) => n.type === 'place_match')).title, "It's a match: Place X");
+
+  // A new shortlist starts over.
+  await call('startPlacePick', h, { planId: ref.id, options: [opt('y'), opt('z')] });
+  const fresh = await waitFor(ref, (p) => !p.pickPlaceMatch && p.pickPlace.options[0].placeId === 'y');
+  assert.equal(fresh.pickPlace.options.length, 2);
+  assert.equal((await ref.collection('members').doc(b).get()).data().swipes, undefined);
+});
+
 module.exports = { db, FieldValue, Timestamp, H, D, tag, waitFor, feed, call };

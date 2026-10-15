@@ -1154,6 +1154,8 @@ exports.onPlanMemberWritten = onDocumentWritten('plans/{planId}/members/{memberI
   const wasHappened = before ? before.happened : undefined;
   const nowHappened = after ? after.happened : undefined;
   if (wasHappened !== nowHappened) await retallyHappened(planId, event.params.memberId);
+  // Swipes on the shortlist → maybe a match (pick a place together).
+  if (JSON.stringify((before && before.swipes) || {}) !== JSON.stringify((after && after.swipes) || {})) await retallyPick(planId);
   // +1s and "on my way" (every few seconds while travelling) don't move the tally.
   if (sameList(before && before.availability, after && after.availability)) return;
   await retallyTimes(planId);
@@ -2089,3 +2091,81 @@ exports.weatherHeadsUp = onSchedule({ schedule: '0 16 * * *', timeZone: 'Africa/
     }
   }
 });
+
+// ── Pick a place together (Phase 4) ─────────────────────────────────────────
+// The host shortlists 2–10 places; everyone in the plan swipes yes/no (their own
+// member record: swipes {placeId: bool}); the first place to reach the yeses
+// needed becomes the plan's place. Rules in ./phase4 (pure).
+const placeOnPlan = (o) => ({
+  location: `${o.name}${o.address ? `, ${o.address}` : ''}`.slice(0, 150),
+  lat: o.lat,
+  lng: o.lng,
+  place: { placeId: o.placeId, name: o.name, address: o.address || '', lat: o.lat, lng: o.lng, photoRef: o.photoRef || null, source: 'google', featured: false },
+});
+
+exports.startPlacePick = onCall(async (req) => {
+  const uid = req.auth && req.auth.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const planId = String((req.data && req.data.planId) || '');
+  if (!planId) throw new HttpsError('invalid-argument', 'Which plan?');
+  const cancel = !!(req.data && req.data.cancel);
+  const options = cancel ? [] : p4.validPickOptions(req.data && req.data.options);
+  if (!cancel && !options) throw new HttpsError('invalid-argument', 'Pick 2 to 10 places.');
+  const planRef = db.collection('plans').doc(planId);
+  const plan = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(planRef);
+    if (!snap.exists) throw new HttpsError('not-found', 'Plan not found.');
+    const p = snap.data();
+    if (p.createdBy !== uid && !(p.admins || []).includes(uid)) throw new HttpsError('permission-denied', 'Only the host can do that.');
+    const members = await tx.get(planRef.collection('members'));
+    // A fresh shortlist starts everyone's swipes from scratch.
+    for (const m of members.docs) if (m.data().swipes) tx.update(m.ref, { swipes: FieldValue.delete() });
+    tx.update(planRef, cancel
+      ? { pickPlace: FieldValue.delete(), pickPlaceMatch: FieldValue.delete() }
+      : { pickPlace: { options, startedBy: uid, startedAt: FieldValue.serverTimestamp() }, pickPlaceMatch: FieldValue.delete() });
+    return p;
+  });
+  if (cancel) return { ok: true };
+  if (new Set(plan.participants || []).size <= 1) await retallyPick(planId);
+  const msg = p4.pickStartMessage(plan, options.length, await displayNameOf(uid));
+  await pushToUids((plan.participants || []).filter((u) => u !== uid), {
+    title: msg.title,
+    body: msg.body,
+    data: { type: 'place_pick', planId },
+    collapseId: `pick-${planId}`,
+    category: 'votes',
+    feedKey: `pick-${planId}`,
+  });
+  return { ok: true, options: options.length };
+});
+
+async function retallyPick(planId) {
+  const planRef = db.collection('plans').doc(planId);
+  try {
+    const res = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(planRef);
+      if (!snap.exists) return null;
+      const plan = snap.data();
+      const pick = plan.pickPlace;
+      if (!pick || !Array.isArray(pick.options) || plan.pickPlaceMatch) return null;
+      const members = await readMembers(tx, planRef);
+      const m = p4.placeMatch(pick.options, members, plan.participants, p4.pickNeeded(plan));
+      if (!m) return null;
+      const option = pick.options.find((o) => o.placeId === m.placeId);
+      tx.update(planRef, { ...placeOnPlan(option), pickPlaceMatch: { placeId: m.placeId, yes: m.yes, at: FieldValue.serverTimestamp() } });
+      return { plan, option, yes: m.yes };
+    });
+    if (!res) return;
+    const msg = p4.pickMatchMessage(res.plan, res.option, res.yes);
+    await pushToUids([...new Set(res.plan.participants || [])], {
+      title: msg.title,
+      body: msg.body,
+      data: { type: 'place_match', planId },
+      collapseId: `pick-${planId}`,
+      category: 'votes',
+      feedKey: `pick-${planId}`,
+    });
+  } catch (err) {
+    logger.error('pick retally failed', planId, err && err.message ? err.message : err);
+  }
+}

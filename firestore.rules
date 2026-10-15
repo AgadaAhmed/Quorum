@@ -132,7 +132,7 @@ service cloud.firestore {
         return ['waitlist', 'timeOptions', 'lockedOptionId', 'timeZone', 'reminders',
                 'oneMoreYesSent', 'startAt', 'confirmedAt',
                 'happened', 'happenedYes', 'happenedNo', 'happenedAt', 'happenedAskedAt',
-                'weatherWarnedAt'];
+                'weatherWarnedAt', 'pickPlace', 'pickPlaceMatch'];
       }
       // Chip in (host only): an amount each or to split, and how to pay — Quorum
       // never touches the money. Confirmed payments are a uid → true map.
@@ -174,7 +174,7 @@ service cloud.firestore {
         && uid() in incoming().participants
         && !incoming().keys().hasAny(['waitlist', 'lockedOptionId', 'reminders', 'oneMoreYesSent', 'startAt', 'confirmedAt',
                                       'happened', 'happenedYes', 'happenedNo', 'happenedAt', 'happenedAskedAt',
-                                      'weatherWarnedAt'])
+                                      'weatherWarnedAt', 'pickPlace', 'pickPlaceMatch'])
         && validTimeOptions(incoming());
 
       // Once anyone besides the creator has committed, the goal and deadline
@@ -299,8 +299,9 @@ service cloud.firestore {
             && t.lng is number && t.lng >= -180 && t.lng <= 180;
         }
         function validMember(d) {
-          return d.keys().hasOnly(['availability', 'plusOnes', 'onMyWay', 'happened', 'paid', 'updatedAt'])
+          return d.keys().hasOnly(['availability', 'plusOnes', 'onMyWay', 'happened', 'paid', 'swipes', 'updatedAt'])
             && (!('happened' in d) || d.happened is bool)
+            && (!('swipes' in d) || (d.swipes is map && d.swipes.size() <= 10))
             && (!('paid' in d) || d.paid is bool)
             && (!('availability' in d) || (d.availability is list && d.availability.size() <= 5))
             && (!('plusOnes' in d) || (d.plusOnes is int && d.plusOnes >= 0 && d.plusOnes <= 5))

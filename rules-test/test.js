@@ -10,7 +10,7 @@ const {
   assertFails,
   assertSucceeds,
 } = require('@firebase/rules-unit-testing');
-const { doc, setDoc, updateDoc, getDoc, getDocs, deleteDoc, collection, addDoc, query, where } = require('firebase/firestore');
+const { doc, setDoc, updateDoc, getDoc, getDocs, deleteDoc, collection, addDoc, query, where, serverTimestamp } = require('firebase/firestore');
 
 const RULES = fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8');
 
@@ -287,6 +287,28 @@ async function check(name, promise) {
   await check('another participant CANNOT take someone else\'s photo down',
     assertFails(deleteDoc(doc(dave, 'plans/priv1/moments/m1'))));
 
+  // ───────────────────────── Pick a place together (Phase 4) ─────────────────────────
+  console.log('\nPick a place together:');
+  await seed();
+  await check('people in the plan swipe on their own record',
+    assertSucceeds(setDoc(doc(bob, 'plans/priv1/members/bob'), { swipes: { p1: true, p2: false }, updatedAt: serverTimestamp() })));
+  await seed();
+  await check('at most 10 swipes',
+    assertFails(setDoc(doc(bob, 'plans/priv1/members/bob'), {
+      swipes: Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`p${i}`, true])), updatedAt: serverTimestamp(),
+    })));
+  await seed();
+  await check('nobody swipes for someone else',
+    assertFails(setDoc(doc(bob, 'plans/priv1/members/alice'), { swipes: { p1: true }, updatedAt: serverTimestamp() })));
+  await seed();
+  await check('the host CANNOT write the shortlist directly (server only)',
+    assertFails(updateDoc(doc(alice, 'plans/priv1'), { pickPlace: { options: [] } })));
+  await seed();
+  await check('nobody writes the match',
+    assertFails(updateDoc(doc(alice, 'plans/priv1'), { pickPlaceMatch: { placeId: 'p1' } })));
+  await check('a new plan CANNOT come with a shortlist',
+    assertFails(setDoc(doc(alice, 'plans/newpick'), { createdBy: 'alice', participants: ['alice'], votes: ['alice'], requiredVotes: 2, status: 'pending', title: 'x', pickPlace: { options: [] } })));
+
   // ───────────────────────── Plans: admin roster ─────────────────────────
   console.log('\nPlans — admin roster:');
   await seed();
@@ -415,7 +437,6 @@ async function check(name, promise) {
 
   // ───────────────────────── Live location ─────────────────────────
   console.log('\nLive location:');
-  const { serverTimestamp } = require('firebase/firestore');
   const loc = (extra = {}) => ({ lat: -26.1, lng: 28.05, accuracy: 12, speed: 1.4, heading: 90, moving: true, updatedAt: serverTimestamp(), viewers: ['bob'], ...extra });
   await check('user CAN share their own location',
     assertSucceeds(setDoc(doc(alice, 'liveLocations/alice'), loc())));

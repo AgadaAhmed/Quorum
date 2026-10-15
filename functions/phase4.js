@@ -126,7 +126,78 @@ function weatherHeadsUpMessage(plan, w, time) {
   return { title: `${what} likely for ${title}`, body: `Around ${time}${where}. Bring a jacket, or move it?` };
 }
 
+// ── Pick a place together (group swipe) ─────────────────────────────────────
+const PICK_MAX = 10;
+const str = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+
+/** The host's shortlist, cleaned: 2–10 distinct places with coordinates, or null. */
+function validPickOptions(raw) {
+  if (!Array.isArray(raw) || raw.length < 2 || raw.length > PICK_MAX) return null;
+  const out = [];
+  const seen = new Set();
+  for (const o of raw) {
+    if (!o || typeof o !== 'object') return null;
+    const placeId = str(o.placeId, 200);
+    const name = str(o.name, 150);
+    if (!placeId || !name || seen.has(placeId) || !Number.isFinite(o.lat) || !Number.isFinite(o.lng)) return null;
+    seen.add(placeId);
+    out.push({
+      placeId, name, address: str(o.address, 200), lat: o.lat, lng: o.lng,
+      rating: Number.isFinite(o.rating) ? o.rating : null,
+      userRatingCount: Number.isInteger(o.userRatingCount) ? o.userRatingCount : null,
+      photoRef: str(o.photoRef, 300) || null,
+      category: str(o.category, 30),
+    });
+  }
+  return out;
+}
+
+/** Yeses a place needs: the plan's quorum, capped at the people in it (you alone: 1). */
+function pickNeeded(plan) {
+  const people = new Set((plan && plan.participants) || []).size;
+  if (people <= 1) return 1;
+  return Math.max(2, Math.min(Number(plan.requiredVotes) || 2, people));
+}
+
+/** Yes counts per place and how many people in the plan have swiped at all. */
+function pickTally(options, members, participants) {
+  const inPlan = new Set(participants || []);
+  const counts = Object.fromEntries((options || []).map((o) => [o.placeId, 0]));
+  let swiped = 0;
+  for (const m of members || []) {
+    if (!inPlan.has(m.uid) || !m.swipes || typeof m.swipes !== 'object') continue;
+    let any = false;
+    for (const o of options || []) {
+      if (m.swipes[o.placeId] === true) counts[o.placeId] += 1;
+      if (Object.prototype.hasOwnProperty.call(m.swipes, o.placeId)) any = true;
+    }
+    if (any) swiped += 1;
+  }
+  return { counts, swiped };
+}
+
+/** The place that reached the yeses needed (most yeses, then the host's order), or null. */
+function placeMatch(options, members, participants, needed) {
+  const { counts } = pickTally(options, members, participants);
+  let best = null;
+  (options || []).forEach((o) => {
+    const c = counts[o.placeId];
+    if (c >= needed && (!best || c > best.yes)) best = { placeId: o.placeId, yes: c };
+  });
+  return best;
+}
+
+const pickStartMessage = (plan, n, hostName) => ({
+  title: `Where should we go? ${plan.title || 'Your plan'}`,
+  body: `${hostName} picked ${n} spots. Swipe yes or no.`,
+});
+const pickMatchMessage = (plan, option, yes) => ({
+  title: `It's a match: ${option.name}`,
+  body: `${yes} said yes. ${plan.title || 'The plan'} is at ${option.name}.`,
+});
+
 module.exports = {
   DAY, HOUR, rankSuggestions,
+  PICK_MAX, validPickOptions, pickNeeded, pickTally, placeMatch, pickStartMessage, pickMatchMessage,
   WEATHER_HORIZON_MS, trimForecast, isWet, weatherEmoji, pickForecast, planCoords, forecastable, weatherHeadsUpMessage,
 };
