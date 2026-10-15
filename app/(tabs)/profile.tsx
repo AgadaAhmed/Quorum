@@ -25,6 +25,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth, db } from '../../lib/firebase';
 import { useToast } from '../../components/Toast';
+import InterestsEditor from '../../components/profile/InterestsEditor';
+import { savedInterests } from '../../lib/interestsCore';
 import ScreenWrapper from '../../components/ScreenWrapper';
 import AnimatedButton from '../../components/AnimatedButton';
 import PlanBanner from '../../components/PlanBanner';
@@ -61,6 +63,8 @@ type UserProfile = {
   ratingAvg?: number;
   tagline?: string;
   nameColor?: string;
+  /** Picked on the profile (up to 8); until then they're guessed from your plans. */
+  interests?: string[];
 };
 
 type Plan = {
@@ -521,6 +525,23 @@ export default function ProfileScreen() {
       .map(([cat]) => cat);
     return (interests.length > 0 ? interests : DEFAULT_INTERESTS).slice(0, 8);
   }, [myPlans]);
+  // Yours once you've picked them; the guess above until then.
+  const pickedInterests = useMemo(() => savedInterests(profile?.interests), [profile?.interests]);
+  const shownInterests = pickedInterests ?? displayInterests;
+  const [editingInterests, setEditingInterests] = useState(false);
+  const saveInterests = useCallback(async (next: string[]) => {
+    setEditingInterests(false);
+    if (!uid) return;
+    const before = profile?.interests;
+    setProfile((p) => (p ? { ...p, interests: next } : p));
+    try {
+      await updateDoc(doc(db, 'users', uid), { interests: next });
+      showToast('Interests saved');
+    } catch {
+      setProfile((p) => (p ? { ...p, interests: before } : p));
+      showToast('Couldn’t save your interests', 'error');
+    }
+  }, [uid, profile?.interests, showToast]);
 
   const achievements = useMemo<Achievement[]>(
     () => [
@@ -723,9 +744,15 @@ export default function ProfileScreen() {
 
         {/* ── Social Interests ── */}
         <View style={styles.interestsSection}>
-          <Text style={styles.sectionLabel}>Social Interests</Text>
+          <View style={styles.interestsHead}>
+            <Text style={[styles.sectionLabel, styles.interestsLabel]}>Social Interests</Text>
+            <TouchableOpacity onPress={() => setEditingInterests(true)} hitSlop={10} accessibilityRole="button"
+              accessibilityLabel={pickedInterests ? 'Edit your interests' : 'Pick your interests'}>
+              <Text style={styles.interestsEdit}>{pickedInterests ? 'Edit' : 'Pick yours'}</Text>
+            </TouchableOpacity>
+          </View>
           <View style={styles.interestsTags}>
-            {displayInterests.map((tag) => (
+            {shownInterests.map((tag) => (
               <View key={tag} style={styles.interestTag}>
                 <Text style={styles.interestTagText}>{tag}</Text>
               </View>
@@ -981,6 +1008,12 @@ export default function ProfileScreen() {
           setGifTarget('banner');
         }}
         onClose={() => setShowBanners(false)}
+      />
+      <InterestsEditor
+        visible={editingInterests}
+        initial={pickedInterests ?? []}
+        onSave={saveInterests}
+        onClose={() => setEditingInterests(false)}
       />
     </ScreenWrapper>
   );
@@ -1423,6 +1456,9 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: Colors.border,
   },
+  interestsHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  interestsLabel: { paddingHorizontal: 0, paddingTop: 0, paddingBottom: 0 },
+  interestsEdit: { fontSize: FontSize.sm, fontWeight: FontWeight.heavy, color: Colors.text, textDecorationLine: 'underline' },
   interestsTags: {
     flexDirection: 'row',
     flexWrap: 'wrap',

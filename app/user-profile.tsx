@@ -1,3 +1,4 @@
+import { savedInterests } from '../lib/interestsCore';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
@@ -46,6 +47,8 @@ type Profile = {
   displayName: string;
   username?: string;
   bio?: string;
+  /** Social interests they picked on their profile. */
+  interests?: string[];
   city?: string;
   country?: string;
   friends?: string[];
@@ -509,6 +512,21 @@ export default function UserProfileScreen() {
           </AnimatedCard>
         )}
 
+        {/* Their interests (when they've picked some) */}
+        {savedInterests(profile.interests) ? (
+          <AnimatedCard index={0} style={styles.cardSpacing}>
+            <View style={styles.sectionHeader}>
+              <Ionicons name="sparkles-outline" size={16} color={Colors.primary} />
+              <Text style={styles.sectionTitle}>Into</Text>
+            </View>
+            <View style={styles.interestChips}>
+              {savedInterests(profile.interests)!.map((tag) => (
+                <View key={tag} style={styles.interestChip}><Text style={styles.interestChipText}>{tag}</Text></View>
+              ))}
+            </View>
+          </AnimatedCard>
+        ) : null}
+
         {/* Stats */}
         <AnimatedCard index={1} accentColor={Colors.gold}>
           <View style={styles.statsRow}>
@@ -756,6 +774,9 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     fontWeight: FontWeight.bold,
     color: Colors.text,
   },
+  interestChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  interestChip: { paddingHorizontal: Spacing.sm, paddingVertical: 6, borderRadius: Radius.md, borderWidth: 2, borderColor: Colors.borderStrong },
+  interestChipText: { fontSize: FontSize.xs, fontWeight: FontWeight.bold, color: Colors.text },
   bioText: {
     fontSize: FontSize.md,
     fontFamily: Fonts.body,
