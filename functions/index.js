@@ -1793,6 +1793,8 @@ exports.onMomentCreated = onDocumentCreated('plans/{planId}/moments/{momentId}',
   const planId = event.params.planId;
   // Photos picked together arrive as one batch: the first one speaks for all of them.
   if (Number(m.batchIndex) > 0) return;
+  // Moment-drop photos: everyone was told about the drop already; no "added a photo" storm.
+  if (m.drop) return;
   try {
     const snap = await db.collection('plans').doc(planId).get();
     if (!snap.exists) return;
@@ -1809,6 +1811,55 @@ exports.onMomentCreated = onDocumentCreated('plans/{planId}/moments/{momentId}',
     });
   } catch (err) {
     logger.error('album push failed', planId, err && err.message ? err.message : err);
+  }
+});
+
+// ── Moment drop (Phase 5) ───────────────────────────────────────────────────
+// Every 5 minutes: confirmed plans under way get a random drop time (20–150
+// min in); once it passes, everyone going hears "2 minutes to snap it". Picked
+// and sent in transactions, so overlapping runs never double up.
+exports.momentDrops = onSchedule('every 5 minutes', async () => {
+  const now = Date.now();
+  const snap = await db.collection('plans')
+    .where('status', '==', 'confirmed')
+    .where('startAt', '>=', Timestamp.fromMillis(now - p5.DROP_LATEST))
+    .where('startAt', '<=', Timestamp.fromMillis(now))
+    .get();
+  for (const doc of snap.docs) {
+    try {
+      const fire = await db.runTransaction(async (tx) => {
+        const fresh = await tx.get(doc.ref);
+        const plan = fresh.exists ? fresh.data() : null;
+        const t = Date.now();
+        if (!p5.dropEligible(plan, t)) return null;
+        let dropAt = co.toMs(plan.dropAt);
+        if (dropAt == null) {
+          dropAt = p5.pickDropAt(co.toMs(plan.startAt) ?? co.toMs(plan.dateTimestamp), t, Math.random());
+          if (dropAt == null) return null;
+          if (dropAt > t) {
+            tx.update(doc.ref, { dropAt: Timestamp.fromMillis(dropAt) });
+            return null;
+          }
+        }
+        if (dropAt > t) return null;
+        const dropId = `d${dropAt}`;
+        tx.update(doc.ref, { dropAt: Timestamp.fromMillis(dropAt), dropSentAt: FieldValue.serverTimestamp(), dropId });
+        return { plan, dropId };
+      });
+      if (!fire) continue;
+      const msg = p5.dropMessage(fire.plan);
+      await pushToUids(p5.dropRecipients(fire.plan), {
+        title: msg.title,
+        body: msg.body,
+        data: { type: 'moment_drop', planId: doc.id, dropId: fire.dropId },
+        collapseId: `drop-${doc.id}`,
+        category: 'drops',
+        feedKey: `drop-${doc.id}`,
+        live: true,
+      });
+    } catch (err) {
+      logger.error('moment drop failed', doc.id, err && err.message ? err.message : err);
+    }
   }
 });
 

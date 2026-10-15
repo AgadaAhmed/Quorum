@@ -101,3 +101,41 @@ test('playlists: oEmbed endpoints, and only safe titles and covers kept', () => 
   assert.deepEqual(p5.playlistMeta({ title: 5, thumbnail_url: 'javascript:alert(1)' }), { title: null, image: null });
   assert.deepEqual(p5.playlistMeta(null), { title: null, image: null });
 });
+
+test('moment drop: who gets it, and only while the plan is under way', () => {
+  const M = 60 * 1000;
+  const start = Date.UTC(2026, 9, 17, 16, 0);
+  const plan = { status: 'confirmed', participants: ['a', 'b', 'c'], votes: ['a', 'b', 'x'], dateTimestamp: new Date(start).toISOString() };
+  assert.deepEqual(p5.dropRecipients(plan), ['a', 'b']);
+  assert.deepEqual(p5.dropRecipients({ ...plan, votes: ['a'] }), []);
+  assert.equal(p5.dropEligible(plan, start + 30 * M), true);
+  assert.equal(p5.dropEligible(plan, start - M), false);
+  assert.equal(p5.dropEligible(plan, start + 151 * M), false);
+  assert.equal(p5.dropEligible({ ...plan, noDrop: true }, start + 30 * M), false);
+  assert.equal(p5.dropEligible({ ...plan, dropSentAt: 'x' }, start + 30 * M), false);
+  assert.equal(p5.dropEligible({ ...plan, status: 'pending' }, start + 30 * M), false);
+});
+
+test('moment drop: a random moment 20–150 min in, never in the past', () => {
+  const M = 60 * 1000;
+  const start = Date.UTC(2026, 9, 17, 16, 0);
+  assert.equal(p5.pickDropAt(start, start, 0), start + 20 * M);
+  assert.ok(p5.pickDropAt(start, start, 0.999) < start + 150 * M);
+  assert.equal(p5.pickDropAt(start, start + 100 * M, 0), start + 100 * M);
+  assert.equal(p5.pickDropAt(start, start + 150 * M, 0.5), null);
+  for (let i = 0; i < 50; i++) {
+    const at = p5.pickDropAt(start, start + 5 * M, Math.random());
+    assert.ok(at >= start + 20 * M && at < start + 150 * M);
+  }
+});
+
+test('moment drop: on time within 2 minutes, late up to 30', () => {
+  const M = 60 * 1000;
+  const sent = Date.UTC(2026, 9, 17, 17, 0);
+  assert.equal(p5.dropTiming(sent + 90 * 1000, sent), 'onTime');
+  assert.equal(p5.dropTiming(sent + 10 * M, sent), 'late');
+  assert.equal(p5.dropTiming(sent + 31 * M, sent), null);
+  assert.equal(p5.dropTiming(sent - 5 * M, sent), null);
+  assert.equal(p5.dropTiming(null, sent), null);
+  assert.match(p5.dropMessage({ title: 'Braai' }).body, /^2 minutes to snap Braai/);
+});

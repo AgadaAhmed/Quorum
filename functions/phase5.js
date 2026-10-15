@@ -113,7 +113,55 @@ function playlistMeta(o) {
   return { title: title || null, image };
 }
 
+// ── Moment drop ─────────────────────────────────────────────────────────────
+// Once during a plan, at a random moment, everyone going gets "2 minutes to
+// snap it"; the photos land together at the top of the album.
+const DROP_EARLIEST = 20 * MIN; // after the start
+const DROP_LATEST = 150 * MIN;
+const DROP_WINDOW = 2 * MIN; // on time
+const DROP_LATE_FOR = 30 * MIN; // late photos still count this long after
+
+const startOf = (plan) => co.toMs(plan && plan.startAt) ?? co.toMs(plan && plan.dateTimestamp);
+
+/** People who said yes and are still in the plan (a drop needs at least two). */
+function dropRecipients(plan) {
+  const inPlan = new Set((plan && plan.participants) || []);
+  const going = ((plan && plan.votes) || []).filter((u) => inPlan.has(u));
+  return going.length >= 2 ? going : [];
+}
+
+/** A confirmed plan that's under way, hasn't had its drop, and the host didn't turn it off. */
+function dropEligible(plan, nowMs) {
+  if (!plan || plan.status !== 'confirmed' || plan.noDrop === true || plan.dropSentAt) return false;
+  const start = startOf(plan);
+  if (start == null || nowMs < start || nowMs > start + DROP_LATEST) return false;
+  return dropRecipients(plan).length >= 2;
+}
+
+/** A random moment 20–150 min after the start, never in the past; null once that's gone. r in [0, 1). */
+function pickDropAt(startMs, nowMs, r) {
+  const from = Math.max(startMs + DROP_EARLIEST, nowMs);
+  const to = startMs + DROP_LATEST;
+  if (from >= to) return null;
+  return Math.round(from + (to - from) * Math.min(Math.max(Number(r) || 0, 0), 0.999));
+}
+
+const dropMessage = (plan) => ({
+  title: 'Moment drop!',
+  body: `2 minutes to snap ${String((plan && plan.title) || 'the moment').slice(0, 60)}. Everyone's doing it now.`,
+});
+
+/** A photo in the drop: 'onTime' (2 min), 'late' (30 min), or null. */
+function dropTiming(createdAtMs, dropSentAtMs) {
+  if (createdAtMs == null || dropSentAtMs == null) return null;
+  const d = createdAtMs - dropSentAtMs;
+  if (d < -MIN) return null;
+  if (d <= DROP_WINDOW) return 'onTime';
+  return d <= DROP_LATE_FOR ? 'late' : null;
+}
+
 module.exports = {
   MIN, HOUR, hhmm, inQuietHours, isMuted, isLive, voicePreview, listText, bringReminderBodies,
   playlistService, oembedUrl, playlistMeta,
+  DROP_EARLIEST, DROP_LATEST, DROP_WINDOW, DROP_LATE_FOR, dropRecipients, dropEligible, pickDropAt, dropMessage, dropTiming,
 };

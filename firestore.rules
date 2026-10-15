@@ -143,7 +143,8 @@ service cloud.firestore {
         return ['waitlist', 'timeOptions', 'lockedOptionId', 'timeZone', 'reminders',
                 'oneMoreYesSent', 'startAt', 'confirmedAt',
                 'happened', 'happenedYes', 'happenedNo', 'happenedAt', 'happenedAskedAt',
-                'weatherWarnedAt', 'pickPlace', 'pickPlaceMatch'];
+                'weatherWarnedAt', 'pickPlace', 'pickPlaceMatch',
+                'dropAt', 'dropSentAt', 'dropId'];
       }
       // Chip in (host only): an amount each or to split, and how to pay — Quorum
       // never touches the money. Confirmed payments are a uid → true map.
@@ -208,7 +209,8 @@ service cloud.firestore {
         && surpriseOk(incoming())
         && !incoming().keys().hasAny(['waitlist', 'lockedOptionId', 'reminders', 'oneMoreYesSent', 'startAt', 'confirmedAt',
                                       'happened', 'happenedYes', 'happenedNo', 'happenedAt', 'happenedAskedAt',
-                                      'weatherWarnedAt', 'pickPlace', 'pickPlaceMatch'])
+                                      'weatherWarnedAt', 'pickPlace', 'pickPlaceMatch',
+                                      'dropAt', 'dropSentAt', 'dropId'])
         && validTimeOptions(incoming());
 
       // Once anyone besides the creator has committed, the goal and deadline
@@ -231,6 +233,7 @@ service cloud.firestore {
           && (!changedKeys().hasAny(['chipIn']) || validChipIn(incoming().get('chipIn', null)))
           && (!changedKeys().hasAny(['chipInConfirmed']) || incoming().chipInConfirmed is map)
           && (!changedKeys().hasAny(['playlist']) || validPlaylist(incoming().get('playlist', null)))
+          && (!changedKeys().hasAny(['noDrop']) || incoming().noDrop is bool)
           && !(othersCommitted() && changedKeys().hasAny(['requiredVotes', 'voteDeadline']))) ||
 
         // 2. Vote: toggle only your own vote (public plans or plans you're in).
@@ -306,7 +309,10 @@ service cloud.firestore {
             && uid() in get(/databases/$(database)/documents/plans/$(planId)).data.participants;
         }
         function validMoment(d) {
-          return d.keys().hasOnly(['url', 'uploadedBy', 'createdAt', 'batchId', 'batchSize', 'batchIndex'])
+          return d.keys().hasOnly(['url', 'uploadedBy', 'createdAt', 'batchId', 'batchSize', 'batchIndex', 'drop'])
+            // A moment-drop photo names this plan's drop (the server set dropId when it went off).
+            && (!('drop' in d) || (d.drop is string && d.drop.size() <= 40
+                && d.drop == get(/databases/$(database)/documents/plans/$(planId)).data.get('dropId', '')))
             && d.url is string && d.url.size() > 0 && d.url.size() <= 2000
             && d.uploadedBy == uid()
             && (!('batchId' in d) || (d.batchId is string && d.batchId.size() <= 64))

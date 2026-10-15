@@ -1035,6 +1035,32 @@ async function check(name, promise) {
   await check('an outsider CANNOT add one',
     assertFails(updateDoc(doc(carol, 'plans/priv1'), pl('carol'))));
 
+  // ───────────────────────── Phase 5: moment drop ─────────────────────────
+  console.log('\nPhase 5 — moment drop:');
+  await seed();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await updateDoc(doc(ctx.firestore(), 'plans/priv1'), { dropId: 'd1790000000000', dropSentAt: serverTimestamp() });
+  });
+  const shot = (extra = {}) => ({ url: 'https://example.com/p.jpg', uploadedBy: 'bob', createdAt: serverTimestamp(), ...extra });
+  await check('a drop photo CAN name this plan\'s drop',
+    assertSucceeds(setDoc(doc(bob, 'plans/priv1/moments/dropshot1'), shot({ drop: 'd1790000000000' }))));
+  await check('a photo CANNOT claim a drop that didn\'t happen',
+    assertFails(setDoc(doc(bob, 'plans/priv1/moments/dropshot2'), shot({ drop: 'd1' }))));
+  await check('ordinary album photos still work',
+    assertSucceeds(setDoc(doc(bob, 'plans/priv1/moments/dropshot3'), shot())));
+  await check('nobody CAN set the drop time from the app',
+    assertFails(updateDoc(doc(alice, 'plans/priv1'), { dropAt: serverTimestamp() })));
+  await check('nobody CAN mark the drop sent from the app',
+    assertFails(updateDoc(doc(alice, 'plans/priv1'), { dropSentAt: null })));
+  await check('a new plan CANNOT arrive with a drop already set',
+    assertFails(setDoc(doc(alice, 'plans/newdrop'), { createdBy: 'alice', participants: ['alice'], votes: ['alice'], requiredVotes: 2, status: 'pending', isPublic: false, dropId: 'd1' })));
+  await check('the host CAN turn the drop off',
+    assertSucceeds(updateDoc(doc(alice, 'plans/priv1'), { noDrop: true })));
+  await check('the drop switch is a yes/no',
+    assertFails(updateDoc(doc(alice, 'plans/priv1'), { noDrop: 'please' })));
+  await check('others in the plan CANNOT turn it off',
+    assertFails(updateDoc(doc(bob, 'plans/priv1'), { noDrop: false })));
+
   await testEnv.cleanup();
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed === 0 ? 0 : 1);

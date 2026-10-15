@@ -91,6 +91,7 @@ const ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
   lift_seat: 'car-outline',
   lift_gone: 'car-outline',
   memory: 'time-outline',
+  moment_drop: 'camera-outline',
   birthday: 'gift-outline',
   wrapped: 'trophy-outline',
 };

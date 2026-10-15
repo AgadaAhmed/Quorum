@@ -39,7 +39,7 @@ const HEADER_SPACER = { width: 36 } as const;
 // Push categories people can turn off one by one (users/{uid}.notificationPrefs;
 // absent = on). The Cloud Functions check these before sending.
 type NotifCategory = 'messages' | 'votes' | 'nudges' | 'reminders' | 'waitlist' | 'oneMoreYes' | 'free' | 'weekly' | 'ideas'
-  | 'recap' | 'chipIn' | 'weather' | 'lifts' | 'birthdays';
+  | 'recap' | 'chipIn' | 'weather' | 'lifts' | 'birthdays' | 'drops';
 const NOTIF_CATEGORIES: { key: NotifCategory; label: string; description: string; icon: IconName }[] = [
   { key: 'messages', label: 'Chat messages', description: 'Direct messages and plan group chats', icon: 'chatbubbles-outline' },
   { key: 'votes', label: 'Votes on your plans', description: 'When someone in a plan says they’re in', icon: 'thumbs-up-outline' },
@@ -55,6 +55,7 @@ const NOTIF_CATEGORIES: { key: NotifCategory; label: string; description: string
   { key: 'weather', label: 'Weather heads-ups', description: 'The afternoon before, when rain’s likely for a plan you’re in', icon: 'rainy-outline' },
   { key: 'lifts', label: 'Lifts', description: 'When someone takes a seat in your car, or your lift changes', icon: 'car-outline' },
   { key: 'birthdays', label: 'Friends’ birthdays', description: 'Two weeks before a friend’s birthday, so you can plan something', icon: 'gift-outline' },
+  { key: 'drops', label: 'Moment drops', description: '“2 minutes to snap it”, once during a plan you’re at', icon: 'camera-outline' },
 ];
 
 export default function SettingsScreen() {
@@ -64,7 +65,7 @@ export default function SettingsScreen() {
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [notifPrefs, setNotifPrefs] = useState<Record<NotifCategory, boolean>>({
     messages: true, votes: true, nudges: true, reminders: true, waitlist: true, oneMoreYes: true,
-    free: true, weekly: true, ideas: true, recap: true, chipIn: true, weather: true, lifts: true, birthdays: true,
+    free: true, weekly: true, ideas: true, recap: true, chipIn: true, weather: true, lifts: true, birthdays: true, drops: true,
   });
   const [showInSearch, setShowInSearch] = useState(true);
   const [showLocation, setShowLocation] = useState(true);
@@ -110,6 +111,7 @@ export default function SettingsScreen() {
         weather: prefs.weather !== false,
         lifts: prefs.lifts !== false,
         birthdays: prefs.birthdays !== false,
+        drops: prefs.drops !== false,
       });
       setShowInSearch(data?.showInSearch !== false);
       setShowLocation(data?.showLocation ?? true);

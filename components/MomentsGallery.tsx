@@ -18,6 +18,7 @@ import { Ionicons } from '@expo/vector-icons';
 import OrbitLoader from './motion/OrbitLoader';
 import MomentViewer from './MomentViewer';
 import { useToast } from './Toast';
+import { dropHeading, dropTiming, sortForDrop } from '../lib/dropCore';
 
 const { width } = Dimensions.get('window');
 const GRID_GAP = 4;
@@ -26,6 +27,9 @@ const IMG_SIZE = (width - Spacing.md * 2 - GRID_GAP * 2) / 3;
 interface Props {
   planId: string;
   isParticipant: boolean;
+  /** The plan's moment drop (if it went off): its photos come first, under "The moment". */
+  dropId?: string | null;
+  dropSentAtMs?: number | null;
 }
 
 interface Moment {
@@ -33,6 +37,7 @@ interface Moment {
   url: string;
   uploadedBy: string;
   createdAt: { seconds: number } | null;
+  drop?: string;
 }
 
 function MomentImage({ uri, label, onPress }: { uri: string; label: string; onPress: () => void }) {
@@ -47,7 +52,7 @@ function MomentImage({ uri, label, onPress }: { uri: string; label: string; onPr
 const MemoMomentImage = memo(MomentImage);
 
 /** The plan's album: add a few photos at once, tap one to see them full screen. */
-function MomentsGallery({ planId, isParticipant }: Props) {
+function MomentsGallery({ planId, isParticipant, dropId = null, dropSentAtMs = null }: Props) {
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
   const { showToast } = useToast();
@@ -119,9 +124,19 @@ function MomentsGallery({ planId, isParticipant }: Props) {
     () => (isParticipant ? 'Be the first to add a photo' : 'No photos yet'),
     [isParticipant]
   );
+  // Drop photos first (as they came in), each marked late if it was.
+  const ordered = useMemo(
+    () => sortForDrop(moments.map((m) => ({ ...m, createdMs: m.createdAt ? m.createdAt.seconds * 1000 : null })), dropId),
+    [moments, dropId],
+  );
+  const dropCount = dropId ? ordered.filter((m) => m.drop === dropId).length : 0;
   const photos = useMemo(
-    () => moments.map((m) => ({ id: m.id, url: m.url, by: nameOf(m.uploadedBy) || undefined })),
-    [moments, nameOf],
+    () => ordered.map((m) => {
+      const late = dropId && m.drop === dropId && dropTiming(m.createdMs, dropSentAtMs) === 'late';
+      const by = nameOf(m.uploadedBy) || undefined;
+      return { id: m.id, url: m.url, by: late && by ? `${by} (late)` : by };
+    }),
+    [ordered, nameOf, dropId, dropSentAtMs],
   );
 
   return (
@@ -159,17 +174,38 @@ function MomentsGallery({ planId, isParticipant }: Props) {
         </View>
       ) : (
         <>
-          <Text style={styles.count}>{moments.length} {moments.length === 1 ? 'PHOTO' : 'PHOTOS'}</Text>
-          <View style={styles.grid}>
-            {photos.map((p, i) => (
-              <MemoMomentImage
-                key={p.id}
-                uri={p.url}
-                label={`Photo ${i + 1} of ${photos.length}${p.by ? `, added by ${p.by}` : ''}. Open full screen`}
-                onPress={() => setViewing(i)}
-              />
-            ))}
-          </View>
+          {dropCount > 0 && dropSentAtMs != null ? (
+            <>
+              <Text style={styles.count}>{dropHeading(dropSentAtMs).toUpperCase()} · {dropCount}</Text>
+              <View style={styles.grid}>
+                {photos.slice(0, dropCount).map((p, i) => (
+                  <MemoMomentImage
+                    key={p.id}
+                    uri={p.url}
+                    label={`Moment drop photo ${i + 1} of ${dropCount}${p.by ? `, by ${p.by}` : ''}. Open full screen`}
+                    onPress={() => setViewing(i)}
+                  />
+                ))}
+              </View>
+            </>
+          ) : null}
+          {photos.length > dropCount ? (
+            <>
+              <Text style={styles.count}>
+                {photos.length - dropCount} {photos.length - dropCount === 1 ? 'PHOTO' : 'PHOTOS'}{dropCount ? ' MORE' : ''}
+              </Text>
+              <View style={styles.grid}>
+                {photos.slice(dropCount).map((p, i) => (
+                  <MemoMomentImage
+                    key={p.id}
+                    uri={p.url}
+                    label={`Photo ${i + 1} of ${photos.length - dropCount}${p.by ? `, added by ${p.by}` : ''}. Open full screen`}
+                    onPress={() => setViewing(dropCount + i)}
+                  />
+                ))}
+              </View>
+            </>
+          ) : null}
         </>
       )}
       <MomentViewer photos={photos} start={viewing} onClose={() => setViewing(null)} />

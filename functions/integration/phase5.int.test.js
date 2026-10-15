@@ -179,3 +179,50 @@ test('playlistInfo: only playlist links from the services we know', async () => 
   const apple = await call('playlistInfo', `u${t}`, { url: 'https://music.apple.com/za/playlist/braai/pl.u-123' });
   assert.deepEqual(apple, { service: 'apple', title: null, image: null });
 });
+
+test('moment drop: picked during the plan, sent once to everyone going, and drop photos stay quiet', async () => {
+  const t = tag();
+  const start = Date.now() - 30 * 60 * 1000;
+  const { a, b, c, planId } = await makePlan(t, {
+    status: 'confirmed', dateTimestamp: new Date(start).toISOString(), startAt: Timestamp.fromMillis(start),
+  });
+  const ref = db.collection('plans').doc(planId);
+  await ref.update({ votes: [a, b, c] });
+
+  await fns.momentDrops.run({});
+  const picked = (await ref.get()).data();
+  const at = picked.dropAt.toMillis();
+  assert.ok(at >= start + 20 * 60 * 1000 && at < start + 150 * 60 * 1000, 'a moment 20-150 min in');
+  assert.equal(picked.dropSentAt, undefined, 'not yet');
+
+  // Its moment comes.
+  await ref.update({ dropAt: Timestamp.fromMillis(Date.now() - 60 * 1000) });
+  await fns.momentDrops.run({});
+  const sent = (await ref.get()).data();
+  assert.ok(sent.dropSentAt, 'sent');
+  assert.match(sent.dropId, /^d\d+$/);
+  for (const u of [a, b, c]) assert.equal((await pushesTo(u, 'moment_drop')).length, 1);
+  const row = await waitFor(feed(b, `drop-${planId}`), (d) => !!d.title);
+  assert.equal(row.title, 'Moment drop!');
+
+  // Once only.
+  await fns.momentDrops.run({});
+  assert.equal((await pushesTo(a, 'moment_drop')).length, 1);
+
+  // Drop photos don't set off "added a photo" for everyone.
+  await ref.collection('moments').add({ url: 'https://example.com/d.jpg', uploadedBy: a, createdAt: FieldValue.serverTimestamp(), drop: sent.dropId });
+  await ref.collection('moments').add({ url: 'https://example.com/n.jpg', uploadedBy: c, createdAt: FieldValue.serverTimestamp() });
+  await waitForPush(a, 'album');
+  assert.equal((await pushesTo(c, 'album')).length, 0, 'the drop photo told nobody');
+});
+
+test('moment drop: the host can turn it off', async () => {
+  const t = tag();
+  const start = Date.now() - 30 * 60 * 1000;
+  const { a, b, planId } = await makePlan(t, {
+    status: 'confirmed', noDrop: true, dateTimestamp: new Date(start).toISOString(), startAt: Timestamp.fromMillis(start),
+  });
+  await db.collection('plans').doc(planId).update({ votes: [a, b] });
+  await fns.momentDrops.run({});
+  assert.equal((await db.collection('plans').doc(planId).get()).data().dropAt, undefined);
+});

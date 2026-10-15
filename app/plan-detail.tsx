@@ -6,6 +6,7 @@ import {
   ScrollView,
   Share,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   TouchableOpacity,
@@ -59,6 +60,8 @@ import VenueChecks from '../components/plan-detail/VenueChecks';
 import PlaylistCard from '../components/plan-detail/PlaylistCard';
 import QrJoinModal from '../components/plan-detail/QrJoinModal';
 import { shareStoryCard } from '../lib/storyShare';
+import MomentDropBanner from '../components/plan-detail/MomentDropBanner';
+import { planStartMs } from '../lib/mapCore';
 import PollTab from '../components/plan-detail/PollTab';
 import SOSModal from '../components/plan-detail/SOSModal';
 import EditPlanModal from '../components/plan-detail/EditPlanModal';
@@ -1730,7 +1733,31 @@ export default function PlanDetailScreen() {
         </View>
       );
     }
-    return <MomentsGallery planId={plan.id} isParticipant={isParticipant} />;
+    return (
+      <>
+        {isCreator && !plan.dropSentAt ? (
+          <View style={styles.dropToggle}>
+            <View style={styles.flex1}>
+              <Text style={styles.dropToggleTitle}>Moment drop</Text>
+              <Text style={styles.dropToggleSub}>Once during the plan, everyone going gets 2 minutes to snap it.</Text>
+            </View>
+            <Switch
+              value={plan.noDrop !== true}
+              onValueChange={(on) => updateDoc(doc(db, 'plans', plan.id), { noDrop: !on }).catch(() => showToast('Couldn’t change that', 'error'))}
+              trackColor={{ false: Colors.surfaceBright, true: Colors.primary }}
+              thumbColor={Colors.background}
+              accessibilityLabel="Moment drop during the plan"
+            />
+          </View>
+        ) : null}
+        <MomentsGallery
+          planId={plan.id}
+          isParticipant={isParticipant}
+          dropId={plan.dropId ?? null}
+          dropSentAtMs={planStartMs(plan.dropSentAt)}
+        />
+      </>
+    );
   };
 
   return (
@@ -1824,6 +1851,11 @@ export default function PlanDetailScreen() {
             </View>
           );
         })()}
+
+        {/* Moment drop: "2 minutes to snap it" while it's on, then "add yours (late)". */}
+        <View style={styles.dropWrap}>
+          <MomentDropBanner plan={plan} uid={uid} onSnapped={() => setActiveTab('Moments')} />
+        </View>
 
         {/* Tab bar */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabsBar}>
@@ -2018,6 +2050,13 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   participantTouchable: { flexDirection: 'row', alignItems: 'center', flex: 1, gap: 10 },
   btnRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   // Tabs
+  dropWrap: { paddingHorizontal: Spacing.md },
+  dropToggle: {
+    flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, marginHorizontal: Spacing.md, marginBottom: Spacing.sm,
+    padding: Spacing.sm, borderWidth: 1.5, borderColor: Colors.border, borderRadius: Radius.md,
+  },
+  dropToggleTitle: { color: Colors.text, fontSize: FontSize.md, fontWeight: FontWeight.heavy },
+  dropToggleSub: { color: Colors.textSecondary, fontSize: FontSize.xs, marginTop: 2 },
   tabsBar: {
     flexDirection: 'row',
     borderBottomWidth: 1,

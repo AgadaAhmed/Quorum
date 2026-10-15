@@ -14,6 +14,8 @@ export async function addAlbumPhotos(
   uid: string,
   uris: string[],
   onProgress?: (done: number, total: number) => void,
+  /** A moment-drop photo: the plan's dropId (the rules check it). */
+  opts?: { drop?: string },
 ): Promise<{ added: number; failed: number }> {
   const picked = uris.slice(0, ALBUM_PICK_LIMIT);
   const batchId = randomId();
@@ -30,6 +32,7 @@ export async function addAlbumPhotos(
         uploadedBy: uid,
         createdAt: serverTimestamp(),
         ...(picked.length > 1 ? { batchId, batchSize: picked.length, batchIndex: added } : {}),
+        ...(opts?.drop ? { drop: opts.drop } : {}),
       });
       added++;
     } catch {
