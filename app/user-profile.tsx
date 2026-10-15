@@ -27,6 +27,7 @@ import {
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { auth, db } from '../lib/firebase';
+import { statsFromDoc, subscribeUserStats, type UserStats } from '../lib/afterplan';
 import ScreenWrapper from '../components/ScreenWrapper';
 import AnimatedCard from '../components/AnimatedCard';
 import AnimatedButton from '../components/AnimatedButton';
@@ -100,8 +101,10 @@ export default function UserProfileScreen() {
   const [actionLoading, setActionLoading] = useState(false);
   const [mutualCount, setMutualCount] = useState(0);
   const [theirPlans, setTheirPlans] = useState<PlanSummary[]>([]);
+  const [outings, setOutings] = useState<UserStats>(() => statsFromDoc(null));
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
+  useEffect(() => (userId ? subscribeUserStats(userId, setOutings) : undefined), [userId]);
 
   const avatarScale = useRef(new Animated.Value(0)).current;
   const contentOpacity = useRef(new Animated.Value(0)).current;
@@ -512,6 +515,10 @@ export default function UserProfileScreen() {
             <StatBox label="Friends" value={friendCount} />
             <View style={styles.statDivider} />
             <StatBox label="Plans" value={planCount} />
+            <View style={styles.statDivider} />
+            <StatBox label="Happened" value={outings.happened} />
+            <View style={styles.statDivider} />
+            <StatBox label="Week streak" value={outings.weekStreak >= 2 ? `🔥 ${outings.weekStreak}` : outings.weekStreak} />
           </View>
         </AnimatedCard>
 
@@ -565,7 +572,7 @@ const ProfileHeader = React.memo(function ProfileHeader({
   );
 });
 
-const StatBox = React.memo(function StatBox({ label, value }: { label: string; value: number }) {
+const StatBox = React.memo(function StatBox({ label, value }: { label: string; value: number | string }) {
   const styles = useThemedStyles(makeStyles);
   return (
     <View style={styles.statBox}>

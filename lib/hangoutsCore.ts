@@ -19,7 +19,16 @@ export type Idea = {
   planId: string | null;
   createdAtMs: number;
 };
-export type Squad = { id: string; name: string; emoji: string; members: string[]; createdBy: string; createdAtMs: number };
+export type Squad = {
+  id: string;
+  name: string;
+  emoji: string;
+  members: string[];
+  createdBy: string;
+  createdAtMs: number;
+  /** Server-kept: plans that happened and the run of them in a row. */
+  stats?: { happened: number; streak: number; bestStreak: number };
+};
 export type RecurringPlan = {
   id: string;
   squadId: string;
@@ -44,6 +53,7 @@ export const DEFAULT_THRESHOLD = 3;
 
 const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x) : []);
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
 
 // ── Free now ────────────────────────────────────────────────────────────────
 
@@ -143,6 +153,9 @@ export function squadFromDoc(id: string, data: any): Squad {
     members: strs(data?.members),
     createdBy: str(data?.createdBy),
     createdAtMs: planStartMs(data?.createdAt) ?? 0,
+    ...(data?.stats && typeof data.stats === 'object'
+      ? { stats: { happened: num(data.stats.happened), streak: num(data.stats.streak), bestStreak: num(data.stats.bestStreak) } }
+      : {}),
   };
 }
 

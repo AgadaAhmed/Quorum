@@ -17,6 +17,7 @@ import {
   WEEKDAY_SHORT, addRecurring, addSquadMembers, deleteRecurring, deleteSquad, planPrefill, recurringLabel,
   removeSquadMember, setRecurringActive, subscribeRecurring, subscribeSquad, type RecurringPlan, type Squad,
 } from '../lib/hangouts';
+import { squadStatsLabel } from '../lib/afterplanCore';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../lib/theme';
 import { useTheme, useThemedStyles } from '../lib/ThemeContext';
 
@@ -135,6 +136,14 @@ export default function SquadScreen() {
     <ScreenWrapper>
       <ScreenHeader title={`${squad.emoji ? `${squad.emoji} ` : ''}${squad.name}`} />
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        {squadStatsLabel(squad.stats) ? (
+          <View style={styles.streak}>
+            <Text style={styles.streakText}>{squadStatsLabel(squad.stats)}</Text>
+            {(squad.stats?.bestStreak ?? 0) > (squad.stats?.streak ?? 0) ? (
+              <Text style={styles.rowSub}>Best run: {squad.stats?.bestStreak} in a row</Text>
+            ) : null}
+          </View>
+        ) : null}
         <TouchableOpacity style={styles.primary} onPress={planWithSquad} accessibilityRole="button">
           <Ionicons name="add" size={18} color={Colors.background} />
           <Text style={styles.primaryText}>Plan with the squad</Text>
@@ -325,6 +334,8 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   flex1: { flex: 1 },
   pad: { padding: Spacing.container },
   content: { padding: Spacing.container, paddingBottom: Spacing.xxl },
+  streak: { marginBottom: Spacing.md, gap: 2 },
+  streakText: { color: Colors.text, fontSize: FontSize.lg, fontWeight: FontWeight.heavy },
   primary: {
     minHeight: 50,
     borderRadius: Radius.md,

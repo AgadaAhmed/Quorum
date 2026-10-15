@@ -13,8 +13,11 @@ import {
   TextInput,
   TouchableOpacity,
   View,
+  type StyleProp,
+  type ViewStyle,
 } from 'react-native';
 import { doc, getDoc, updateDoc, collection, query, where, getDocs, orderBy, limit, onSnapshot } from 'firebase/firestore';
+import { statsFromDoc, subscribeUserStats, type UserStats } from '../../lib/afterplan';
 import { getPrivateProfile, setPrivateProfile, type PrivateProfile } from '../../lib/privateProfile';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -101,6 +104,25 @@ const ProfileStatItem = React.memo(function ProfileStatItem({
     </View>
   );
 });
+
+/** Plans that actually happened: all time, this year, and the week streak. */
+function OutingStats({ stats, rowStyle, dividerStyle }: {
+  stats: UserStats; rowStyle: StyleProp<ViewStyle>; dividerStyle: StyleProp<ViewStyle>;
+}) {
+  return (
+    <View style={rowStyle}>
+      <ProfileStatItem label="Happened" value={stats.happened} />
+      <View style={dividerStyle} />
+      <ProfileStatItem label="This year" value={stats.thisYear} />
+      <View style={dividerStyle} />
+      <ProfileStatItem
+        label="Week streak"
+        value={stats.weekStreak >= 2 ? `🔥 ${stats.weekStreak}` : stats.weekStreak}
+        sub={stats.bestWeekStreak > stats.weekStreak ? `best ${stats.bestWeekStreak}` : undefined}
+      />
+    </View>
+  );
+}
 
 const makeProfileStatStyles = (Colors: ThemePalette) => StyleSheet.create({
   badge: { flex: 1, alignItems: 'center', paddingVertical: Spacing.sm },
@@ -197,10 +219,12 @@ export default function ProfileScreen() {
   const [showBanners, setShowBanners] = useState(false);
   const avatarScale = useRef(new Animated.Value(0)).current;
   const [uid, setUid] = useState(auth.currentUser?.uid || '');
+  const [outings, setOutings] = useState<UserStats>(() => statsFromDoc(null));
 
   useEffect(() => {
     return onAuthStateChanged(auth, (u) => setUid(u?.uid || ''));
   }, []);
+  useEffect(() => (uid ? subscribeUserStats(uid, setOutings) : undefined), [uid]);
 
   const loadProfile = useCallback(async () => {
     if (!uid) return;
@@ -544,6 +568,7 @@ export default function ProfileScreen() {
           <View style={styles.statDivider} />
           <ProfileStatItem label="Confirmed" value={confirmedCount} />
         </View>
+        <OutingStats stats={outings} rowStyle={styles.statsContainerNoTop} dividerStyle={styles.statDivider} />
 
         {/* ── Hero ── */}
         <View style={[styles.heroContainer, styles.heroClip]}>

@@ -10,6 +10,7 @@ import { useToast } from '../components/Toast';
 import { useMyCircle } from '../hooks/useMyCircle';
 import { useUsers } from '../hooks/useUsers';
 import { SQUAD_EMOJIS, createSquad, planPrefill, subscribeSquads, type Squad } from '../lib/hangouts';
+import { squadStatsLabel } from '../lib/afterplanCore';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../lib/theme';
 import { useTheme, useThemedStyles } from '../lib/ThemeContext';
 
@@ -158,7 +159,10 @@ export default function SquadsScreen() {
             <Text style={styles.bigEmoji}>{s.emoji || '👥'}</Text>
             <View style={styles.flex1}>
               <Text style={styles.squadName} numberOfLines={1}>{s.name}</Text>
-              <Text style={styles.hint}>{s.members.length} {s.members.length === 1 ? 'person' : 'people'}</Text>
+              <Text style={styles.hint}>
+                {s.members.length} {s.members.length === 1 ? 'person' : 'people'}
+                {squadStatsLabel(s.stats) ? ` · ${squadStatsLabel(s.stats)}` : ''}
+              </Text>
             </View>
             <TouchableOpacity
               style={styles.planBtn}

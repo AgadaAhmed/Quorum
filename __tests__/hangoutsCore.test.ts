@@ -86,6 +86,9 @@ describe('squads and weekly plans', () => {
   it('parses squads', () => {
     expect(squadFromDoc('s', { name: '5-a-side', emoji: '⚽', members: ['a', 2, 'b'], createdBy: 'a' }))
       .toMatchObject({ id: 's', name: '5-a-side', emoji: '⚽', members: ['a', 'b'], createdBy: 'a' });
+    expect(squadFromDoc('s', { name: 'x' }).stats).toBeUndefined();
+    expect(squadFromDoc('s', { name: 'x', stats: { happened: 14, streak: 6, bestStreak: 'x' } }).stats)
+      .toEqual({ happened: 14, streak: 6, bestStreak: 0 });
   });
 
   it('labels a weekly plan', () => {
