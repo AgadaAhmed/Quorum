@@ -60,10 +60,16 @@ function skip(name) {
   await check('cannot write someone else\'s avatar',
     assertFails(uploadBytes(ref(bob, 'avatars/alice'), DATA)));
 
-  // ── Verifiable locally: plan covers are retired (static `allow write: if false`,
-  //    no Firestore lookup) — covers are now generated client-side (PlanBanner). ──
-  await check('plan-cover writes are always denied (covers retired)',
-    assertFails(uploadBytes(ref(alice, 'plan-covers/plan1'), DATA)));
+  // ── Verifiable locally: plan covers (no Firestore lookup — the cover is uploaded
+  //    at create time, before the plan doc exists, so any signed-in user may upload
+  //    one, up to 10 MB; covers came back 2026-09-20 with custom GIF/photo covers). ──
+  const anon = testEnv.unauthenticatedContext().storage();
+  await check('signed-in user can upload a plan cover',
+    assertSucceeds(uploadBytes(ref(alice, 'plan-covers/plan1.jpg'), DATA)));
+  await check('signed-out user cannot upload a plan cover',
+    assertFails(uploadBytes(ref(anon, 'plan-covers/plan2.jpg'), DATA)));
+  await check('plan covers over 10 MB are refused',
+    assertFails(uploadBytes(ref(alice, 'plan-covers/plan3.jpg'), new Uint8Array(10 * 1024 * 1024 + 1))));
 
   // ── Cross-service branches: cannot be exercised here (see SCOPE NOTE) ──
   console.log('\nStorage — cross-service participant rules (deploy-verified, see #6803):');
