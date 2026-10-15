@@ -135,3 +135,77 @@ their own records (plus host-owned plan fields). App and website get each featur
 - Trips, contact matching, languages, event feeds, AI suggestions, paid designs.
 - Calendar on the website (it would need Google sign-in for Calendar).
 - Recording voice notes longer than 2 minutes.
+
+## As built (2026-10-15/16)
+Server (functions, Firestore + Storage rules) and website deployed. The app parts need the next app
+build. That build must run `expo prebuild --clean` again, because Phase 5 added native modules:
+expo-audio, react-native-svg, react-native-qrcode-svg, expo-file-system and expo-document-picker.
+
+**Commits:** Quorum `feat/phase5` 3997730…e808bb2; quorum-web main 504f33a…6e27dcf.
+
+- **Quiet hours / mute**
+  - As designed. Pushes that get through quiet hours ("live"):
+    - "It's on" and reminders for plans within 12 h;
+    - losing a lift;
+    - the SOS all-clear;
+    - moment drops, ticket reminders and stop moves.
+  - The global chat has no mute (it never pushes).
+  - The emulator writes every push it would send to `_pushLog`, so the end-to-end tests can see
+    pushes that were held back.
+- **Pins** — as designed.
+- **Voice notes**
+  - expo-audio runs with background playback and recording off. Its default foreground service
+    would need another Play declaration.
+  - No voice notes in the global chat: audio can't be screened like text.
+  - Website: MediaRecorder, MP4/AAC where the browser has it.
+- **Bring list**
+  - Replaces the Checklist on both app and website.
+  - `scripts/migrate-checklist-to-bring.mjs` copied 8 items across 5 live plans.
+  - The day-before reminder lists items in the order they were added.
+- **Venue checks / filters**
+  - As designed. Live check (Rosebank restaurants): 23 of 24 have hours, 14 are bookable, but only
+    12 have a Google price level. The budget filter hides places without one.
+- **Calendar clashes**
+  - App only, on the phone only.
+  - Pre-ticking is an explicit "Tick the times my calendar's free" button. It never answers for
+    you.
+- **Playlist**
+  - oEmbed gives the title and cover (Spotify, YouTube, Deezer). Apple Music shows the link only.
+  - `service` is a reserved word in the rules language: use `pl.get('service', '')`.
+- **Moment drop**
+  - Scheduler every 5 min, at a random moment 20–150 min after the start.
+  - Drop photos skip the "added a photo" pushes.
+  - The host's on/off switch is in the Moments tab (app) and on the album (website).
+- **QR codes** — always dark on white.
+- **Story cards** — 1080×1920, checked live.
+- **Tickets**
+  - The Storage rule reads the plan once.
+  - Checked live with three throwaway accounts (7/7):
+    - an upload for someone in the plan works;
+    - outsiders, tickets for outsiders and forged "uploaded by" are refused;
+    - only the owner and the uploader can download.
+  - Live-testing note: build REST uploads the way the SDK does (`X-Goog-Upload-Protocol: multipart`),
+    or the metadata is dropped.
+- **Multi-stop nights**
+  - Change from the design: no route line drawn on our maps. "Route" opens the whole trip in Google
+    Maps (walking when every hop is under 1.5 km).
+- **Balances** — as designed. Settling up uses the existing chip-in writes.
+
+**Tests at ship time:**
+
+| Suite | Result |
+|---|---|
+| Functions unit | 90 |
+| Emulator end-to-end | 35 (10 for Phase 5) |
+| Firestore rules | 341 |
+| Storage rules | 9, plus 8 cross-service tests skipped; tickets verified live |
+| App jest | 436 (65 suites) |
+| Web vitest | 97 (20 files) |
+
+tsc is clean in both repos, and the web build passes.
+
+**Still to do:**
+1. The app build: prebuild --clean, low-memory gradle.properties, versionCode 18.
+2. Device test.
+3. Play upload.
+4. Merge the branch chain into main.
