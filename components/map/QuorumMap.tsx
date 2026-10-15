@@ -236,7 +236,9 @@ const makeStyles = (Colors: ThemePalette) =>
       borderWidth: 2,
       borderColor: Colors.background,
     },
-    pinOn: { backgroundColor: Colors.background, borderColor: Colors.text, transform: [{ scale: 1.2 }] },
+    // Grow by size, not transform: Android snapshots the pin at its layout size, so a
+    // scaled pin gets its outline clipped off.
+    pinOn: { width: 34, height: 34, backgroundColor: Colors.background, borderColor: Colors.text },
     pinText: { color: Colors.background, fontSize: 11, fontWeight: FontWeight.heavy },
     pinTextOn: { color: Colors.text },
     friend: {
@@ -270,7 +272,7 @@ const makeStyles = (Colors: ThemePalette) =>
     planPin: { minWidth: 34, paddingHorizontal: 6, height: 24, alignItems: 'center', justifyContent: 'center', borderWidth: 2 },
     planPinMine: { backgroundColor: Colors.primary, borderColor: Colors.background },
     planPinPublic: { backgroundColor: Colors.background, borderColor: Colors.primary },
-    planPinOn: { transform: [{ scale: 1.2 }] },
+    planPinOn: { minWidth: 40, height: 29, paddingHorizontal: 8 },
     planPinText: { color: Colors.primary, fontSize: 11, fontWeight: FontWeight.heavy },
     planPinTextMine: { color: Colors.background },
     planPinTail: { alignSelf: 'center', width: 2, height: 8, backgroundColor: Colors.primary },
