@@ -77,3 +77,26 @@ remindChipIn limits.
 
 ## Out of scope
 Real payments or payment-provider integrations; per-photo comments/likes; public leaderboards.
+
+## As built (2026-10-15)
+
+- **Server — deployed 2026-10-15** (29 functions; rules). `askDidItHappen` hourly, outcome tally +
+  stats recompute in `onPlanMemberWritten`, `onMomentCreated`, chip-in notice in `onPlanUpdate`,
+  `remindChipIn`. Album pushes are batch-aware: photos picked together carry
+  `batchId`/`batchSize`/`batchIndex` and only index 0 pushes ("Kea added 3 photos"). Album rules
+  tightened: add only your own photo (keys + url shape, batch ≤ 20), no edits, delete by whoever added
+  it or the host.
+- **App** (`feat/coordination-phase3`, needs a vc18+ build): DidItHappenCard, ChipInCard, LastTime on
+  the plan screen; album adds up to 10 photos at once with progress, full-screen MomentViewer (swipe,
+  "Added by"); stats on Profile (happened / this year / week streak + best) and other profiles; squad
+  streak line on Squads + Squad; Settings "Recaps & photos" + "Chip in"; taps: streak → squad, album →
+  plan's Moments tab (`tab` param), the rest → plan; Activity icons/targets for the five new types.
+- **Website** (main `9febdd4`, deployed): the same — did it happen/recap, chip in (copy pay details),
+  Last time…, album multi-upload (≤10) + viewer (←/→/Esc, fixed dark in both themes), `#moments`
+  deep link, profile + squad stats, settings, Activity links (streak → `/app/squads/:id`).
+- **Verified:** functions 44 unit + 18 emulator e2e, rules 250, app jest 376 + tsc, web vitest 40 +
+  tsc + build. Live check in headless Chrome against production with a throwaway account: "It
+  happened" → server settled `happened: 'yes'` → recap card; chip in (R450 split, copy, host view);
+  2-photo batch upload → "Added 2 photos" → viewer 1/2 → → 2/2 → Esc. Test data and account deleted.
+- Also shipped alongside: website map pins fixed (marker CSS overrode MapLibre's absolute
+  positioning; web `62a3be0`), and the app's selected map pins keep their outline (`03eb219`).
