@@ -155,9 +155,11 @@ describe('member records from Firestore', () => {
     expect(rows[0]).toEqual({
       uid: 'a', availability: ['o1'], plusOnes: 5,
       onMyWay: { mode: 'drive', lat: -26, lng: 28, etaMinutes: 9, arrived: false, startedAtMs: null, updatedAtMs: 99 },
-      happened: null, paid: false,
+      happened: null, paid: false, swipes: {},
     });
-    expect(rows[1]).toEqual({ uid: 'b', availability: [], plusOnes: 0, onMyWay: null, happened: null, paid: false });
+    expect(rows[1]).toEqual({ uid: 'b', availability: [], plusOnes: 0, onMyWay: null, happened: null, paid: false, swipes: {} });
+    const [c] = membersFromDocs([{ id: 'c', data: { swipes: { p1: true, p2: 'yes', p3: false } } }]);
+    expect(c.swipes).toEqual({ p1: true, p3: false });
   });
 });
 
