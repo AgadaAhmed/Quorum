@@ -226,3 +226,23 @@ test('moment drop: the host can turn it off', async () => {
   await fns.momentDrops.run({});
   assert.equal((await db.collection('plans').doc(planId).get()).data().dropAt, undefined);
 });
+
+test('tickets: about an hour before, each ticket holder hears it (once)', async () => {
+  const t = tag();
+  const start = Date.now() + 70 * 60 * 1000;
+  const { a, b, c, planId } = await makePlan(t, {
+    status: 'confirmed', dateTimestamp: new Date(start).toISOString(), startAt: Timestamp.fromMillis(start),
+  });
+  const tickets = db.collection('plans').doc(planId).collection('tickets');
+  for (const [forUid, n] of [[b, 1], [b, 2], [c, 1]]) {
+    await tickets.add({ forUid, uploadedBy: a, name: `T${n}.pdf`, path: `tickets/${planId}/${forUid}/t${n}.pdf`, contentType: 'application/pdf', createdAt: FieldValue.serverTimestamp() });
+  }
+  await fns.sendPlanReminders.run({});
+  const rowB = await waitFor(feed(b, `ticket-${planId}`), (d) => !!d.title);
+  assert.match(rowB.title, /^Your tickets for /);
+  const rowC = await waitFor(feed(c, `ticket-${planId}`), (d) => !!d.title);
+  assert.match(rowC.title, /^Your ticket for /);
+  assert.equal((await pushesTo(a, 'ticket')).length, 0, 'no ticket, no push');
+  await fns.sendPlanReminders.run({});
+  assert.equal((await pushesTo(b, 'ticket')).length, 1, 'once');
+});

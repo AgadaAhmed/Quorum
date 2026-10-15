@@ -1424,6 +1424,27 @@ exports.sendPlanReminders = onSchedule('every 15 minutes', async () => {
           });
         }
       }
+      // Tickets: about an hour before, each ticket holder hears it's in the plan (once).
+      if (p5.ticketReminderDue(doc.data(), Date.now())) {
+        const tickets = (await doc.ref.collection('tickets').get()).docs.map((d) => d.data());
+        const go = await db.runTransaction(async (tx) => {
+          const fresh = await tx.get(doc.ref);
+          if (!fresh.exists || !p5.ticketReminderDue(fresh.data(), Date.now())) return false;
+          tx.update(doc.ref, { ticketsRemindedAt: FieldValue.serverTimestamp() });
+          return true;
+        });
+        if (go) {
+          const holders = new Map();
+          for (const t of tickets) if (t.forUid) holders.set(t.forUid, (holders.get(t.forUid) || 0) + 1);
+          for (const [uid, count] of holders) {
+            const msg = p5.ticketMessage(doc.data(), count);
+            await pushToUids([uid], {
+              title: msg.title, body: msg.body, data: { type: 'ticket', planId: doc.id },
+              collapseId: `ticket-${doc.id}`, category: 'reminders', feedKey: `ticket-${doc.id}`, live: true,
+            });
+          }
+        }
+      }
     } catch (err) {
       logger.error('reminder failed', doc.id, err && err.message ? err.message : err);
     }

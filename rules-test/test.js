@@ -1061,6 +1061,42 @@ async function check(name, promise) {
   await check('others in the plan CANNOT turn it off',
     assertFails(updateDoc(doc(bob, 'plans/priv1'), { noDrop: false })));
 
+  // ───────────────────────── Phase 5: tickets ─────────────────────────
+  console.log('\nPhase 5 — tickets:');
+  await seed();
+  const ticket = (by, forUid, extra = {}) => ({
+    forUid, uploadedBy: by, name: 'Ticket.pdf', path: `tickets/priv1/${forUid}/t1.pdf`, contentType: 'application/pdf', createdAt: serverTimestamp(), ...extra,
+  });
+  await check('someone in the plan CAN add a ticket for someone in it',
+    assertSucceeds(setDoc(doc(alice, 'plans/priv1/tickets/t1'), ticket('alice', 'bob'))));
+  await check('the person it\'s for CAN see it',
+    assertSucceeds(getDoc(doc(bob, 'plans/priv1/tickets/t1'))));
+  await check('whoever added it CAN see it',
+    assertSucceeds(getDoc(doc(alice, 'plans/priv1/tickets/t1'))));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await updateDoc(doc(ctx.firestore(), 'plans/priv1'), { participants: ['alice', 'bob', 'dave'] });
+  });
+  await check('others in the plan CANNOT see someone else\'s ticket',
+    assertFails(getDoc(doc(dave, 'plans/priv1/tickets/t1'))));
+  await check('a ticket CANNOT be for someone outside the plan',
+    assertFails(setDoc(doc(alice, 'plans/priv1/tickets/t2'), ticket('alice', 'carol'))));
+  await check('a ticket CANNOT point at someone else\'s folder',
+    assertFails(setDoc(doc(alice, 'plans/priv1/tickets/t3'), ticket('alice', 'bob', { path: 'tickets/priv1/dave/t1.pdf' }))));
+  await check('a ticket CANNOT point at another plan',
+    assertFails(setDoc(doc(alice, 'plans/priv1/tickets/t4'), ticket('alice', 'bob', { path: 'tickets/other/bob/t1.pdf' }))));
+  await check('tickets are PDFs or images',
+    assertFails(setDoc(doc(alice, 'plans/priv1/tickets/t5'), ticket('alice', 'bob', { contentType: 'text/html' }))));
+  await check('a ticket CANNOT be added as someone else',
+    assertFails(setDoc(doc(bob, 'plans/priv1/tickets/t6'), ticket('alice', 'bob'))));
+  await check('an outsider CANNOT add tickets',
+    assertFails(setDoc(doc(carol, 'plans/priv1/tickets/t7'), ticket('carol', 'bob'))));
+  await check('nobody CAN set the ticket reminder from the app',
+    assertFails(updateDoc(doc(alice, 'plans/priv1'), { ticketsRemindedAt: serverTimestamp() })));
+  await check('someone else in the plan CANNOT remove it',
+    assertFails(deleteDoc(doc(dave, 'plans/priv1/tickets/t1'))));
+  await check('the person it\'s for CAN remove it',
+    assertSucceeds(deleteDoc(doc(bob, 'plans/priv1/tickets/t1'))));
+
   await testEnv.cleanup();
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed === 0 ? 0 : 1);

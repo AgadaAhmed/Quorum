@@ -160,8 +160,28 @@ function dropTiming(createdAtMs, dropSentAtMs) {
   return d <= DROP_LATE_FOR ? 'late' : null;
 }
 
+// ── Tickets ─────────────────────────────────────────────────────────────────
+// About an hour before a confirmed plan, everyone with a ticket on it hears so.
+const TICKET_LEAD = 75 * MIN; // the scheduler runs every 15 min: lands 60-75 min before
+
+function ticketReminderDue(plan, nowMs) {
+  if (!plan || plan.status !== 'confirmed' || plan.ticketsRemindedAt) return false;
+  const start = startOf(plan);
+  return start != null && start > nowMs && start - nowMs <= TICKET_LEAD;
+}
+
+function ticketMessage(plan, count) {
+  const title = String((plan && plan.title) || 'your plan').slice(0, 60);
+  const time = co.formatTime(startOf(plan), plan && plan.timeZone);
+  return {
+    title: count > 1 ? `Your tickets for ${title}` : `Your ticket for ${title}`,
+    body: `Starts at ${time}. Tap to open ${count > 1 ? 'them' : 'it'}.`,
+  };
+}
+
 module.exports = {
   MIN, HOUR, hhmm, inQuietHours, isMuted, isLive, voicePreview, listText, bringReminderBodies,
   playlistService, oembedUrl, playlistMeta,
   DROP_EARLIEST, DROP_LATEST, DROP_WINDOW, DROP_LATE_FOR, dropRecipients, dropEligible, pickDropAt, dropMessage, dropTiming,
+  TICKET_LEAD, ticketReminderDue, ticketMessage,
 };

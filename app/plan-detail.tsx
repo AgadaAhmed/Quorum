@@ -61,6 +61,7 @@ import PlaylistCard from '../components/plan-detail/PlaylistCard';
 import QrJoinModal from '../components/plan-detail/QrJoinModal';
 import { shareStoryCard } from '../lib/storyShare';
 import MomentDropBanner from '../components/plan-detail/MomentDropBanner';
+import TicketsCard from '../components/plan-detail/TicketsCard';
 import { planStartMs } from '../lib/mapCore';
 import PollTab from '../components/plan-detail/PollTab';
 import SOSModal from '../components/plan-detail/SOSModal';
@@ -1575,6 +1576,18 @@ export default function PlanDetailScreen() {
       {(isParticipant || isCreator) && (
         <AnimatedCard index={4} style={{ marginBottom: Spacing.md }}>
           <PlaylistCard planId={plan.id} playlist={plan.playlist} uid={uid} isHost={isCreator} />
+        </AnimatedCard>
+      )}
+
+      {/* Tickets (each person sees only their own) */}
+      {isParticipant && (
+        <AnimatedCard index={4} style={{ marginBottom: Spacing.md }}>
+          <TicketsCard
+            planId={plan.id}
+            uid={uid}
+            participants={plan.participants || []}
+            nameOf={(id) => participantNames[id] || 'Someone'}
+          />
         </AnimatedCard>
       )}
 

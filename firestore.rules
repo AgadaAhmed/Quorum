@@ -144,7 +144,7 @@ service cloud.firestore {
                 'oneMoreYesSent', 'startAt', 'confirmedAt',
                 'happened', 'happenedYes', 'happenedNo', 'happenedAt', 'happenedAskedAt',
                 'weatherWarnedAt', 'pickPlace', 'pickPlaceMatch',
-                'dropAt', 'dropSentAt', 'dropId'];
+                'dropAt', 'dropSentAt', 'dropId', 'ticketsRemindedAt'];
       }
       // Chip in (host only): an amount each or to split, and how to pay — Quorum
       // never touches the money. Confirmed payments are a uid → true map.
@@ -210,7 +210,7 @@ service cloud.firestore {
         && !incoming().keys().hasAny(['waitlist', 'lockedOptionId', 'reminders', 'oneMoreYesSent', 'startAt', 'confirmedAt',
                                       'happened', 'happenedYes', 'happenedNo', 'happenedAt', 'happenedAskedAt',
                                       'weatherWarnedAt', 'pickPlace', 'pickPlaceMatch',
-                                      'dropAt', 'dropSentAt', 'dropId'])
+                                      'dropAt', 'dropSentAt', 'dropId', 'ticketsRemindedAt'])
         && validTimeOptions(incoming());
 
       // Once anyone besides the creator has committed, the goal and deadline
@@ -324,6 +324,27 @@ service cloud.firestore {
         allow delete: if planParticipant()
           && (resource.data.uploadedBy == uid()
             || get(/databases/$(database)/documents/plans/$(planId)).data.createdBy == uid());
+      }
+
+      // Tickets (Phase 5): someone in the plan adds a ticket for someone in the
+      // plan (the file sits at tickets/{planId}/{forUid}/… in Storage). Only that
+      // person and whoever added it see it, or can take it down.
+      match /tickets/{ticketId} {
+        function ticketPlan() { return get(/databases/$(database)/documents/plans/$(planId)).data; }
+        allow read, delete: if isAuth()
+          && (resource.data.forUid == request.auth.uid || resource.data.uploadedBy == request.auth.uid);
+        allow create: if isAuth()
+          && exists(/databases/$(database)/documents/plans/$(planId))
+          && request.auth.uid in ticketPlan().participants
+          && request.resource.data.keys().hasOnly(['forUid', 'uploadedBy', 'name', 'path', 'contentType', 'createdAt'])
+          && request.resource.data.uploadedBy == request.auth.uid
+          && request.resource.data.forUid is string
+          && request.resource.data.forUid in ticketPlan().participants
+          && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 80
+          && request.resource.data.path is string && request.resource.data.path.size() <= 300
+          && request.resource.data.path.matches('tickets/' + planId + '/' + request.resource.data.forUid + '/[A-Za-z0-9_.-]+')
+          && (request.resource.data.contentType == 'application/pdf' || request.resource.data.contentType.matches('image/[a-z0-9.+-]+'))
+          && request.resource.data.createdAt == request.time;
       }
 
       // The bring list: who's bringing what. People in the plan add things (as

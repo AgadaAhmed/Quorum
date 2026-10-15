@@ -139,3 +139,16 @@ test('moment drop: on time within 2 minutes, late up to 30', () => {
   assert.equal(p5.dropTiming(null, sent), null);
   assert.match(p5.dropMessage({ title: 'Braai' }).body, /^2 minutes to snap Braai/);
 });
+
+test('tickets: the reminder is due about an hour before a confirmed plan, once', () => {
+  const M = 60 * 1000;
+  const start = Date.UTC(2026, 9, 17, 17, 0);
+  const plan = { status: 'confirmed', title: 'Kings of Leon', timeZone: 'Africa/Johannesburg', dateTimestamp: new Date(start).toISOString() };
+  assert.equal(p5.ticketReminderDue(plan, start - 70 * M), true);
+  assert.equal(p5.ticketReminderDue(plan, start - 80 * M), false);
+  assert.equal(p5.ticketReminderDue(plan, start + M), false);
+  assert.equal(p5.ticketReminderDue({ ...plan, ticketsRemindedAt: 'x' }, start - 70 * M), false);
+  assert.equal(p5.ticketReminderDue({ ...plan, status: 'pending' }, start - 70 * M), false);
+  assert.deepEqual(p5.ticketMessage(plan, 1), { title: 'Your ticket for Kings of Leon', body: 'Starts at 19:00. Tap to open it.' });
+  assert.equal(p5.ticketMessage(plan, 2).title, 'Your tickets for Kings of Leon');
+});

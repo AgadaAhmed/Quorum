@@ -22,7 +22,7 @@ const {
   assertFails,
   assertSucceeds,
 } = require('@firebase/rules-unit-testing');
-const { ref, uploadBytes } = require('firebase/storage');
+const { ref, uploadBytes, getBytes } = require('firebase/storage');
 
 const DATA = new Uint8Array([1, 2, 3, 4]);
 
@@ -71,6 +71,17 @@ function skip(name) {
   await check('plan covers over 10 MB are refused',
     assertFails(uploadBytes(ref(alice, 'plan-covers/plan3.jpg'), new Uint8Array(10 * 1024 * 1024 + 1))));
 
+  // ── Verifiable locally: who can open a ticket (the upload rule is cross-service) ──
+  console.log('\nStorage — tickets (reading is locally verifiable):');
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await uploadBytes(ref(ctx.storage(), 'tickets/plan1/bob/t1.pdf'), DATA, { contentType: 'application/pdf', customMetadata: { uploadedBy: 'alice' } });
+  });
+  const carol = testEnv.authenticatedContext('carol').storage();
+  await check('the person a ticket is for can open it', assertSucceeds(getBytes(ref(bob, 'tickets/plan1/bob/t1.pdf'))));
+  await check('whoever uploaded it can open it', assertSucceeds(getBytes(ref(alice, 'tickets/plan1/bob/t1.pdf'))));
+  await check('nobody else can open it', assertFails(getBytes(ref(carol, 'tickets/plan1/bob/t1.pdf'))));
+  await check('signed out, nobody can', assertFails(getBytes(ref(testEnv.unauthenticatedContext().storage(), 'tickets/plan1/bob/t1.pdf'))));
+
   // ── Cross-service branches: cannot be exercised here (see SCOPE NOTE) ──
   console.log('\nStorage — cross-service participant rules (deploy-verified, see #6803):');
   skip('participant can upload plan-photos/{planId}/{photoId}');
@@ -79,6 +90,8 @@ function skip(name) {
   skip('outsider cannot upload moments to a plan they are not in');
   skip('participant can upload chat-media/{roomId}/{file}');
   skip('outsider cannot upload chat-media to a plan they are not in');
+  skip('participant can upload a ticket for someone in the plan (tickets/{planId}/{forUid}/…)');
+  skip('nobody can upload a ticket for someone outside the plan');
 
   await testEnv.cleanup();
   console.log(`\n${passed} passed, ${failed} failed, ${skipped} skipped (cross-service)`);
