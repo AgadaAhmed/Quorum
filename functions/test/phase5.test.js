@@ -55,3 +55,25 @@ test('voice note previews', () => {
   assert.equal(p5.voicePreview(75400), 'Voice note (1:15)');
   assert.equal(p5.voicePreview(undefined), 'Voice note (0:00)');
 });
+
+test('bring list: lists read naturally', () => {
+  assert.equal(p5.listText(['ice']), 'ice');
+  assert.equal(p5.listText(['ice', 'charcoal']), 'ice and charcoal');
+  assert.equal(p5.listText(['ice', 'charcoal', 'meat']), 'ice, charcoal and meat');
+  assert.equal(p5.listText(['a', 'b', 'c', 'd', 'e', 'f']), 'a, b, c, d +2 more');
+});
+
+test('bring list: the day-before reminder says what you are bringing; the host hears the gaps', () => {
+  const items = [
+    { text: 'Ice', bringer: 'kea' }, { text: 'Charcoal', bringer: 'kea' }, { text: 'Meat', bringer: 'host' },
+    { text: 'Speaker', bringer: null }, { text: '  ', bringer: null },
+  ];
+  const out = p5.bringReminderBodies('Starts at 14:00.', items, ['host', 'kea', 'sipho'], 'host');
+  const bodyOf = (u) => out.find((g) => g.uids.includes(u)).body;
+  assert.equal(bodyOf('kea'), "Starts at 14:00. You're bringing Ice and Charcoal.");
+  assert.equal(bodyOf('host'), "Starts at 14:00. You're bringing Meat. Nobody's bringing Speaker yet.");
+  assert.equal(bodyOf('sipho'), 'Starts at 14:00.');
+  assert.equal(out.length, 3);
+  // No list: everyone shares the plain reminder.
+  assert.deepEqual(p5.bringReminderBodies('Hi.', [], ['a', 'b'], 'a'), [{ body: 'Hi.', uids: ['a', 'b'] }]);
+});

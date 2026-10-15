@@ -4,6 +4,10 @@
 // Pushes are seen through _pushLog, which pushToUids writes only on the emulator.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+// The functions, loaded here too so the tests can run a scheduler on demand
+// (`fns.x.run()`); their pushes land in _pushLog like the emulator's.
+process.env.FUNCTIONS_EMULATOR = 'true';
+const fns = require('../index.js');
 const admin = require('firebase-admin');
 
 if (!admin.apps.length) admin.initializeApp({ projectId: process.env.GCLOUD_PROJECT || 'demo-quorum' });
@@ -104,4 +108,44 @@ test('quiet hours hold back chat pushes but let "it\'s on" for tonight through',
   await waitForPush(b, 'plan_confirmed');
 });
 
-module.exports = { db, FieldValue, Timestamp, H, tag, waitFor, feed, call, pushesTo, waitForPush, priv, makePlan };
+/**
+ * A zone where it's 18:MM right now (fixed offset), so a plan "tomorrow" there
+ * has its day-before reminder due now. Returns the zone and that plan's start.
+ */
+function zoneAtSixPm() {
+  const now = Date.now();
+  let k = 18 - new Date(now).getUTCHours();
+  if (k > 14) k -= 24;
+  if (k < -12) k += 24;
+  const tz = k >= 0 ? `Etc/GMT-${k}` : `Etc/GMT+${-k}`;
+  const local = new Date(now + k * H);
+  const start = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + 1, 14, 0) - k * H;
+  return { tz, start };
+}
+
+test('the day-before reminder says what you are bringing, and tells the host the gaps', async () => {
+  const t = tag();
+  const { tz, start } = zoneAtSixPm();
+  const { a, b, c, planId } = await makePlan(t, {
+    status: 'confirmed', timeZone: tz, dateTimestamp: new Date(start).toISOString(), startAt: Timestamp.fromMillis(start),
+  });
+  await db.collection('plans').doc(planId).update({ votes: [a, b, c] });
+  const bring = db.collection('plans').doc(planId).collection('bring');
+  await bring.add({ text: 'Ice', addedBy: a, bringer: b, createdAt: FieldValue.serverTimestamp() });
+  await bring.add({ text: 'Charcoal', addedBy: a, bringer: b, createdAt: FieldValue.serverTimestamp() });
+  await bring.add({ text: 'Speaker', addedBy: a, bringer: null, createdAt: FieldValue.serverTimestamp() });
+
+  await fns.sendPlanReminders.run({});
+  const forB = await waitFor(feed(b, `remind-${planId}`), (d) => !!d.body);
+  assert.match(forB.body, /You're bringing Ice and Charcoal\.$/);
+  const forA = await waitFor(feed(a, `remind-${planId}`), (d) => !!d.body);
+  assert.match(forA.body, /Nobody's bringing Speaker yet\.$/);
+  const forC = await waitFor(feed(c, `remind-${planId}`), (d) => !!d.body);
+  assert.doesNotMatch(forC.body, /bringing/);
+  assert.ok((await pushesTo(b, 'plan_reminder_day')).length >= 1);
+  // Sent once: running again changes nothing.
+  await fns.sendPlanReminders.run({});
+  assert.equal((await feed(b, `remind-${planId}`).get()).data().count, 1);
+});
+
+module.exports = { db, FieldValue, Timestamp, H, tag, waitFor, feed, call, pushesTo, waitForPush, priv, makePlan, fns, zoneAtSixPm };

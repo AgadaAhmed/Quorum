@@ -972,6 +972,46 @@ async function check(name, promise) {
   await check('an outsider CANNOT pin in a DM',
     assertFails(setDoc(doc(carol, 'chats/dm__alice__bob'), { pinned: { id: 'm9', text: 'x', by: 'carol', byName: 'C', at: serverTimestamp() } }, { merge: true })));
 
+  // ───────────────────────── Phase 5: bring list ─────────────────────────
+  console.log('\nPhase 5 — bring list:');
+  await seed();
+  const item = (by, extra = {}) => ({ text: 'Ice', addedBy: by, bringer: null, createdAt: serverTimestamp(), ...extra });
+  await check('someone in the plan CAN add something to bring',
+    assertSucceeds(setDoc(doc(bob, 'plans/priv1/bring/ice'), item('bob'))));
+  await check('they CAN add it already claimed by themselves',
+    assertSucceeds(setDoc(doc(bob, 'plans/priv1/bring/meat'), item('bob', { text: 'Meat', bringer: 'bob', claimedAt: serverTimestamp() }))));
+  await check('they CANNOT add it claimed by someone else',
+    assertFails(setDoc(doc(bob, 'plans/priv1/bring/x1'), item('bob', { bringer: 'alice' }))));
+  await check('they CANNOT add it as someone else',
+    assertFails(setDoc(doc(bob, 'plans/priv1/bring/x2'), item('alice'))));
+  await check('items CANNOT be empty or longer than 80 characters',
+    assertFails(setDoc(doc(bob, 'plans/priv1/bring/x3'), item('bob', { text: 'x'.repeat(81) }))));
+  await check('an outsider CANNOT add or read the list',
+    assertFails(setDoc(doc(carol, 'plans/priv1/bring/x4'), item('carol'))));
+  await check('an outsider CANNOT read the list',
+    assertFails(getDoc(doc(carol, 'plans/priv1/bring/ice'))));
+  await check('someone in the plan CAN claim what nobody is bringing',
+    assertSucceeds(updateDoc(doc(alice, 'plans/priv1/bring/ice'), { bringer: 'alice', claimedAt: serverTimestamp() })));
+  await check('nobody CAN take over someone else\'s claim',
+    assertFails(updateDoc(doc(bob, 'plans/priv1/bring/ice'), { bringer: 'bob', claimedAt: serverTimestamp() })));
+  await check('you CANNOT put someone else down for it',
+    assertFails(updateDoc(doc(bob, 'plans/priv1/bring/ice'), { bringer: 'carol', claimedAt: serverTimestamp() })));
+  await check('you CAN let go of your own',
+    assertSucceeds(updateDoc(doc(bob, 'plans/priv1/bring/meat'), { bringer: null, claimedAt: null })));
+  await check('someone else CANNOT free your claim',
+    assertFails(updateDoc(doc(bob, 'plans/priv1/bring/ice'), { bringer: null, claimedAt: null })));
+  await check('the host CAN free anyone\'s claim',
+    assertSucceeds(updateDoc(doc(alice, 'plans/priv1/bring/meat'), { bringer: null, claimedAt: null })));
+  await check('whoever added it CAN reword it',
+    assertSucceeds(updateDoc(doc(bob, 'plans/priv1/bring/ice'), { text: '2 bags of ice' })));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'plans/priv1/bring/hostitem'), { text: 'Speaker', addedBy: 'alice', bringer: null });
+  });
+  await check('others CANNOT reword or remove what someone else added',
+    assertFails(deleteDoc(doc(bob, 'plans/priv1/bring/hostitem'))));
+  await check('the host CAN remove anything',
+    assertSucceeds(deleteDoc(doc(alice, 'plans/priv1/bring/ice'))));
+
   await testEnv.cleanup();
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed === 0 ? 0 : 1);

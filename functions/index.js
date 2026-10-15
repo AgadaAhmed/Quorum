@@ -1369,15 +1369,22 @@ exports.sendPlanReminders = onSchedule('every 15 minutes', async () => {
         });
         if (!plan) continue;
         const msg = co.reminderMessage(kind, plan);
-        await pushToUids(co.reminderRecipients(plan), {
-          title: msg.title,
-          body: msg.body,
-          data: { type: msg.type, planId: doc.id },
-          collapseId: `remind-${doc.id}`,
-          category: 'reminders',
-          feedKey: `remind-${doc.id}`,
-          live: p5.isLive(plan, Date.now()),
-        });
+        // The day before also says what each person is bringing (and tells the
+        // host what nobody is yet), one push per wording.
+        const items = kind === 'dayBefore'
+          ? (await doc.ref.collection('bring').get()).docs.map((d) => d.data())
+          : [];
+        for (const group of p5.bringReminderBodies(msg.body, items, co.reminderRecipients(plan), plan.createdBy)) {
+          await pushToUids(group.uids, {
+            title: msg.title,
+            body: group.body,
+            data: { type: msg.type, planId: doc.id },
+            collapseId: `remind-${doc.id}`,
+            category: 'reminders',
+            feedKey: `remind-${doc.id}`,
+            live: p5.isLive(plan, Date.now()),
+          });
+        }
       }
     } catch (err) {
       logger.error('reminder failed', doc.id, err && err.message ? err.message : err);

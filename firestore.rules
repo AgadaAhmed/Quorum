@@ -303,6 +303,47 @@ service cloud.firestore {
             || get(/databases/$(database)/documents/plans/$(planId)).data.createdBy == uid());
       }
 
+      // The bring list: who's bringing what. People in the plan add things (as
+      // themselves, unclaimed or claimed by them), claim something nobody's
+      // bringing, or let go of their own; the host can free anyone's claim;
+      // whoever added an item, or the host, rewords or removes it.
+      match /bring/{itemId} {
+        function bringPlan() { return get(/databases/$(database)/documents/plans/$(planId)).data; }
+        function inBringPlan() {
+          return isAuth()
+            && exists(/databases/$(database)/documents/plans/$(planId))
+            && (request.auth.uid in bringPlan().participants || bringPlan().createdBy == request.auth.uid);
+        }
+        function bringHost() {
+          return bringPlan().createdBy == request.auth.uid || request.auth.uid in bringPlan().get('admins', []);
+        }
+        function validBringText(t) { return t is string && t.size() >= 1 && t.size() <= 80; }
+        function bringChanged() { return request.resource.data.diff(resource.data).affectedKeys(); }
+        allow read: if inBringPlan();
+        allow create: if inBringPlan()
+          && request.resource.data.keys().hasOnly(['text', 'addedBy', 'bringer', 'createdAt', 'claimedAt'])
+          && validBringText(request.resource.data.text)
+          && request.resource.data.addedBy == request.auth.uid
+          && request.resource.data.createdAt == request.time
+          && (request.resource.data.get('bringer', null) == null || request.resource.data.bringer == request.auth.uid);
+        allow update: if inBringPlan() && (
+          // Claim it: nobody's bringing it → you are.
+          (bringChanged().hasOnly(['bringer', 'claimedAt'])
+            && resource.data.get('bringer', null) == null
+            && request.resource.data.get('bringer', null) == request.auth.uid
+            && request.resource.data.get('claimedAt', null) == request.time)
+          // Let go of yours (the host can free anyone's).
+          || (bringChanged().hasOnly(['bringer', 'claimedAt'])
+            && request.resource.data.get('bringer', null) == null
+            && (resource.data.get('bringer', null) == request.auth.uid || bringHost()))
+          // Reword it: whoever added it, or the host.
+          || (bringChanged().hasOnly(['text'])
+            && validBringText(request.resource.data.text)
+            && (resource.data.addedBy == request.auth.uid || bringHost()))
+        );
+        allow delete: if inBringPlan() && (resource.data.addedBy == request.auth.uid || bringHost());
+      }
+
       // Each person's own record in a plan: the times they can make, their
       // +1s, and "on my way" (live position + ETA). Only they write it; the
       // people in the plan read it. Cloud Functions tally the times.

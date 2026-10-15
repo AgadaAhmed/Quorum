@@ -43,4 +43,34 @@ function voicePreview(durationMs) {
   return `Voice note (${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')})`;
 }
 
-module.exports = { MIN, HOUR, hhmm, inQuietHours, isMuted, isLive, voicePreview };
+// ── Bring list ─────────────────────────────────────────────────────────────
+
+/** "ice, charcoal and meat" (at most `max` named, then "+2 more"). */
+function listText(items, max = 4) {
+  const shown = items.slice(0, max);
+  const more = items.length - shown.length;
+  if (more > 0) return `${shown.join(', ')} +${more} more`;
+  return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}` : shown.join('');
+}
+
+/**
+ * The day-before reminder, per person: what they're bringing, and for the host
+ * what nobody is. Grouped so people with the same words share one push.
+ * items: [{ text, bringer }]. Returns [{ body, uids }].
+ */
+function bringReminderBodies(baseBody, items, recipients, hostUid) {
+  const list = (items || []).filter((i) => i && typeof i.text === 'string' && i.text.trim());
+  const groups = new Map();
+  for (const uid of recipients || []) {
+    const mine = list.filter((i) => i.bringer === uid).map((i) => i.text.trim());
+    const open = uid === hostUid ? list.filter((i) => !i.bringer).map((i) => i.text.trim()) : [];
+    let body = baseBody;
+    if (mine.length) body += ` You're bringing ${listText(mine)}.`;
+    if (open.length) body += ` Nobody's bringing ${listText(open)} yet.`;
+    if (!groups.has(body)) groups.set(body, []);
+    groups.get(body).push(uid);
+  }
+  return [...groups].map(([body, uids]) => ({ body, uids }));
+}
+
+module.exports = { MIN, HOUR, hhmm, inQuietHours, isMuted, isLive, voicePreview, listText, bringReminderBodies };

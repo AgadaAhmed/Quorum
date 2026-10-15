@@ -54,7 +54,7 @@ import SosSheet from '../components/sos/SosSheet';
 
 import StickerPicker from '../components/StickerPicker';
 import StickerMessage, { type StickerRef } from '../components/chat/StickerMessage';
-import ChecklistRow from '../components/plan-detail/ChecklistRow';
+import BringList from '../components/plan-detail/BringList';
 import PollTab from '../components/plan-detail/PollTab';
 import SOSModal from '../components/plan-detail/SOSModal';
 import EditPlanModal from '../components/plan-detail/EditPlanModal';
@@ -65,7 +65,6 @@ import {
   DetailTab,
   VisibleTab,
   Friend,
-  ChecklistItem,
   CommentEntry,
   ONE_DAY_MS,
   AVATAR_OVERLAP,
@@ -131,7 +130,6 @@ export default function PlanDetailScreen() {
   const [showEdit, setShowEdit] = useState(false);
   const [voting, setVoting] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
-  const [newChecklistItem, setNewChecklistItem] = useState('');
   const [newComment, setNewComment] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [showReport, setShowReport] = useState(false);
@@ -726,46 +724,6 @@ export default function PlanDetailScreen() {
     }
   };
 
-  const handleAddChecklistItem = async () => {
-    if (!newChecklistItem.trim() || !plan) return;
-    Haptics.selectionAsync();
-    const itemId = `${uid}_${Date.now()}`;
-    const text = newChecklistItem.trim().slice(0, 200);
-    setNewChecklistItem('');
-    try {
-      await updateDoc(doc(db, 'plans', plan.id), {
-        [`checklist.${itemId}`]: { text, completedBy: null, addedBy: uid },
-      });
-    } catch {
-      setNewChecklistItem(text);
-      showToast('Failed to add item', 'error');
-    }
-  };
-
-  const handleToggleChecklistItem = useCallback(async (itemId: string, completedBy: string | null) => {
-    if (!plan) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    try {
-      await updateDoc(doc(db, 'plans', plan.id), {
-        [`checklist.${itemId}.completedBy`]: completedBy ? null : uid,
-      });
-    } catch {
-      showToast('Failed to update item', 'error');
-    }
-  }, [plan, uid, showToast]);
-
-  const handleDeleteChecklistItem = useCallback(async (itemId: string) => {
-    if (!plan) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    try {
-      await updateDoc(doc(db, 'plans', plan.id), {
-        [`checklist.${itemId}`]: deleteField(),
-      });
-    } catch {
-      showToast('Failed to delete item', 'error');
-    }
-  }, [plan, showToast]);
-
   const handleAddComment = async () => {
     if (!newComment.trim() || !plan) return;
     Haptics.selectionAsync();
@@ -863,15 +821,6 @@ export default function PlanDetailScreen() {
   );
   const planDateMs = plan?.date ? new Date(plan.date).getTime() : NaN;
   const planDateNotPassed = !isNaN(planDateMs) && planDateMs > Date.now();
-
-  const checklistEntries = useMemo(() => {
-    const map: Record<string, ChecklistItem> = plan?.checklist || {};
-    return Object.entries(map).map(([cid, item]) => ({ id: cid, ...item }));
-  }, [plan?.checklist]);
-  const checklistDoneCount = useMemo(
-    () => checklistEntries.filter((i) => !!i.completedBy).length,
-    [checklistEntries]
-  );
 
   const commentEntries = useMemo(() => {
     const map: Record<string, CommentEntry> = plan?.comments || {};
@@ -1577,58 +1526,17 @@ export default function PlanDetailScreen() {
         </AnimatedCard>
       )}
 
-      {/* Checklist */}
-      <AnimatedCard index={4} style={{ marginBottom: Spacing.md }}>
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Checklist</Text>
-          {checklistEntries.length > 0 && (
-            <Text style={styles.countLabel}>
-              {checklistDoneCount}/{checklistEntries.length} done
-            </Text>
-          )}
-        </View>
-
-        <View style={styles.checklistInputRow}>
-          <TextInput
-            style={styles.checklistInput}
-            value={newChecklistItem}
-            onChangeText={setNewChecklistItem}
-            placeholder="Add an item..."
-            placeholderTextColor={Colors.textMuted}
-            onSubmitEditing={handleAddChecklistItem}
-            returnKeyType="done"
-            maxLength={200}
+      {/* Bring list (who's bringing what) */}
+      {(isParticipant || isCreator) && (
+        <AnimatedCard index={4} style={{ marginBottom: Spacing.md }}>
+          <BringList
+            planId={plan.id}
+            uid={uid}
+            isHost={isCreator}
+            nameOf={(id) => participantNames[id] || 'Someone'}
           />
-          <TouchableOpacity
-            onPress={handleAddChecklistItem}
-            style={[styles.checklistAddBtn, !newChecklistItem.trim() && styles.dim]}
-            disabled={!newChecklistItem.trim()}
-            accessibilityRole="button"
-            accessibilityLabel="Add checklist item"
-          >
-            <Ionicons name="add" size={22} color={Colors.text} />
-          </TouchableOpacity>
-        </View>
-
-        {checklistEntries.length === 0 ? (
-          <View style={styles.checklistEmpty}>
-            <Ionicons name="checkbox-outline" size={32} color={Colors.textMuted} style={styles.mb6} />
-            <Text style={styles.checklistEmptyText}>No items yet. Add something above!</Text>
-          </View>
-        ) : (
-          checklistEntries.map((item, idx) => (
-            <ChecklistRow
-              key={item.id}
-              item={item}
-              isLast={idx === checklistEntries.length - 1}
-              completerName={item.completedBy ? (participantNames[item.completedBy] || 'Someone') : null}
-              canDelete={item.addedBy === uid || isCreator}
-              onToggle={handleToggleChecklistItem}
-              onDelete={handleDeleteChecklistItem}
-            />
-          ))
-        )}
-      </AnimatedCard>
+        </AnimatedCard>
+      )}
 
       {/* Comments */}
       <AnimatedCard index={5} style={{ marginBottom: Spacing.md }}>

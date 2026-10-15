@@ -41,7 +41,6 @@ export const ONE_DAY_MS = 24 * ONE_HOUR_MS;
 export const AVATAR_OVERLAP = -8;
 export const MAX_VISIBLE_AVATARS = 10;
 
-export type ChecklistItem = { text: string; completedBy: string | null; addedBy: string };
 export type CommentEntry = {
   text: string;
   authorId: string;
