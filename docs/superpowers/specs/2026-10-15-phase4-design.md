@@ -139,3 +139,90 @@ tsc; widget + everything on the emulator with the vc18 build.
 
 ## Out of scope
 "Home safe?", ticketing feeds, AI suggestions, paid invite designs; iOS widget (Android-only app).
+
+## As built (2026-10-15)
+Server (functions + Firestore rules) and website deployed 2026-10-15; production was checked against
+the code afterwards (live rules == local, all 41 functions deployed, live web bundle == local build).
+The app ships in **1.1.0 (versionCode 18)**. Quorum `feat/phase4` 9f4be89…44f6dc0; quorum-web
+main 3d5061f…f4a496b.
+
+- **Categories** — `functions/places.js` (category → Places API types/queries; `placesSearch` cache
+  key v7). Every Google type was checked against the live API, because one unknown type fails the
+  whole request (400). "All" blends two eat/drink places per thing to do. Things that aren't
+  hangouts are dropped (country clubs etc.). Arcades rank before escape rooms filed as amusement
+  centres. 28 filters: app `lib/placeFilters.ts`, web `PLACE_FILTERS` (a scrolling pill row on
+  phones). New plan category "Movies".
+- **Link previews** — `sharePage` and `ogImage` behind Hosting rewrites: `/join/**`, `/wrapped/**`,
+  `/og/**`.
+  - Cards are drawn with satori + resvg, using the site's own fonts bundled in
+    `functions/assets/fonts` (OFL).
+  - The SPA shell is fetched from `/spa`, and its Open Graph tags are swapped in.
+  - Surprise plans get the generic preview.
+  - Caching: browsers re-check every time (`max-age=0`); the CDN keeps pages for an hour
+    (`s-maxage=3600`).
+- **Do it again** — from the recap, on both the app and the website. Plans made from a place keep
+  its coordinates.
+- **People you may know** — `suggestFriends` callable. Scoring: 3 per shared plan, 1 per mutual
+  friend. To show up at all: one shared plan, or two mutual friends. Blocked people, pending
+  requests and dismissed suggestions are left out.
+- **Weather** — `planWeather` callable; MET Norway compact forecast, cached in `weatherCache`.
+  - Covers plans up to 9 days ahead; uses the forecast point within 3 h of the start.
+  - Wet means a rain, sleet, snow or thunder symbol, or at least 0.5 mm.
+  - `weatherHeadsUp` runs at 16:00 SAST and warns once per plan (`weatherWarnedAt`).
+  - Push category `weather`.
+- **Pick a place together** — `startPlacePick` sets the host's shortlist of 2–10 places with
+  coordinates. Votes go in `swipes` on member records.
+  - When people swipe, `retallyPick` (in `onPlanMemberWritten`) checks for a winner. A place needs
+    as many yeses as the plan's quorum, capped at the number of people in it.
+  - A winner gives `pickPlaceMatch` and the plan's place. Ties go to the most yeses, then the
+    host's order.
+- **Lift club** — a driver's `ride` (1–7 seats, plus where they're leaving from) sits on their
+  member record.
+  - `claimSeat` and `leaveSeat` run as transactions; `rideWith` and `rideWithAt` are server-only.
+  - If a driver cuts seats or leaves, `reconcileRides` bumps the latest claims.
+  - The Uber button opens Uber with the venue as the destination. **Bolt has no destination deep
+    link**, so its button copies the venue and opens Bolt.
+  - Push category `lifts`.
+- **On this day** — `sendMemories` runs at 09:00 SAST. It finds plans that happened on this date
+  1–5 years ago (in each plan's own time zone) and sends a push plus a feed row that opens the
+  album.
+- **Birthdays + surprise plans**
+  - `birthdays/{uid}` is owner-only.
+  - `birthdayNudges` runs at 08:00 SAST and gives friends 14 days' notice. In non-leap years,
+    29 Feb birthdays come on 28 Feb.
+  - `surpriseFor` is set when the plan is made. It hides the plan from that person in the rules,
+    in join links and in previews.
+- **Wrapped** — `myWrapped` callable, cached for 6 h in `wrapped/{uid}_{year}` with a random
+  share id.
+  - `wrappedReady` sends a push on 1 Dec at 10:00 SAST.
+  - The public card at `/wrapped/<shareId>` shows only the sharer's own numbers.
+  - App: `app/wrapped.tsx` plus a Home banner. Web: `/app/wrapped`, `/wrapped/:shareId`.
+- **Home-screen widget** — react-native-android-widget 0.22.1.
+  - Code: `widgets/` (`nextPlanCore`, `NextPlanWidget`, `widgetTaskHandler`), the
+    `hooks/useNextPlanWidget.ts` hook on Home, and a root `index.ts` entry (expo-router plus the
+    widget's background task, Android only).
+  - Change from the design: Home saves your **next 5 plans**, not one. The widget moves on to the
+    next plan by itself 3 h after each one starts, so it stays right while the app is closed.
+  - Refreshes every 30 min.
+  - The picker preview (`assets/images/widget-preview.png`) is rendered with the same satori
+    pipeline.
+
+**Tests at ship time:**
+
+| Suite | Result |
+|---|---|
+| Functions unit | 72 |
+| Emulator end-to-end | 25 (7 for Phase 4) |
+| Firestore rules | 274 |
+| Storage rules | 5, plus 6 cross-service tests skipped by design |
+| App jest | 392; the GifPicker UI test can time out under load and passes alone |
+| Web vitest | 53 |
+
+Type checks are clean in both repos, and the web build passes.
+
+**Live production checks:** categories, previews (with a WhatsApp user agent), pick a place and
+lifts (two accounts in a browser), and Wrapped (by script). All QA accounts and data were deleted
+afterwards.
+
+**Still to do:** device-test the 1.1.0 build (Phases 1–4 and the widget), upload it to Play, then
+merge the branch chain (`feat/art-v2` → phases 1–4) into main.
