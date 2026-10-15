@@ -156,3 +156,11 @@ test('memories: 29 February only looks back to leap years', () => {
   const w = p4.memoryWindows(Date.UTC(2028, 1, 29, 7, 0), 'Africa/Johannesburg');
   assert.deepEqual(w.map((x) => x.years), [4]);
 });
+
+test('birthdays: two weeks ahead, 29 Feb on non-leap years, the nudge', () => {
+  assert.deepEqual(p4.birthdayTarget(Date.UTC(2026, 9, 14, 6), 'Africa/Johannesburg'), { y: 2026, m: 10, d: 28, alsoFeb29: false });
+  assert.deepEqual(p4.birthdayTarget(Date.UTC(2026, 11, 25, 6), 'Africa/Johannesburg'), { y: 2027, m: 1, d: 8, alsoFeb29: false });
+  assert.deepEqual(p4.birthdayTarget(Date.UTC(2027, 1, 14, 6), 'Africa/Johannesburg'), { y: 2027, m: 2, d: 28, alsoFeb29: true });
+  assert.deepEqual(p4.birthdayTarget(Date.UTC(2028, 1, 14, 6), 'Africa/Johannesburg'), { y: 2028, m: 2, d: 28, alsoFeb29: false });
+  assert.deepEqual(p4.birthdayMessage('Kea Molefe', 10, 28), { title: 'Kea’s birthday is on 28 Oct 🎂', body: 'Plan something? They won’t see it.' });
+});

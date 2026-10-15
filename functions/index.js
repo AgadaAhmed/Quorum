@@ -192,6 +192,8 @@ async function addToFeed(uids, { key, title, body, data }) {
         roomId: d.roomId || null,
         ideaId: d.ideaId || null,
         squadId: d.squadId || null,
+        // Birthday nudges: whose birthday (opens a surprise plan for them).
+        birthdayUid: d.birthdayUid || null,
         read: false,
         count: FieldValue.increment(1),
         updatedAt: FieldValue.serverTimestamp(),
@@ -336,6 +338,8 @@ exports.joinPlanByCode = onCall(async (request) => {
  * invite-code join and joinWaitlist.
  */
 function applyJoin(tx, planRef, plan, uid, allowWaitlist) {
+  // A surprise for this person: behave exactly like a wrong code.
+  if (plan.surpriseFor && plan.surpriseFor === uid) throw new HttpsError('not-found', 'Invalid code — plan not found.');
   const d = co.joinDecision(plan, uid, { allowWaitlist });
   const planId = planRef.id;
   switch (d.action) {
@@ -1927,8 +1931,8 @@ exports.sharePage = onRequest({ memory: '256MiB', maxInstances: 10 }, async (req
       const plan = await planByInviteCode(code);
       if (plan) {
         const p = og.planPreview(plan);
-        const v = `${p.card.yes}-${p.card.needed}-${p.card.on ? 1 : 0}`;
-        meta = { title: p.title, description: p.description, url: `${og.SITE}/join/${code}`, image: `${og.SITE}/og/join/${code}.png?v=${v}` };
+        const v = p.card ? `${p.card.yes}-${p.card.needed}-${p.card.on ? 1 : 0}` : '';
+        meta = { title: p.title, description: p.description, url: `${og.SITE}/join/${code}`, ...(p.card ? { image: `${og.SITE}/og/join/${code}.png?v=${v}` } : {}) };
       }
     }
   } catch (err) {
@@ -1951,7 +1955,7 @@ exports.ogImage = onRequest({ memory: '512MiB', maxInstances: 10 }, async (req, 
   const m = String(req.path || '').match(/^\/og\/join\/([A-Za-z0-9]{4,16})\.png$/);
   try {
     const plan = m ? await planByInviteCode(og.cleanCode(m[1])) : null;
-    if (!plan) {
+    if (!plan || plan.surpriseFor) {
       res.redirect(302, og.GENERIC.image);
       return;
     }
@@ -2291,6 +2295,36 @@ exports.sendMemories = onSchedule({ schedule: '0 9 * * *', timeZone: 'Africa/Joh
         });
       } catch (err) {
         logger.error('memory failed', d.id, err && err.message ? err.message : err);
+      }
+    }
+  }
+});
+
+// ── Birthday nudges (Phase 4) ───────────────────────────────────────────────
+// 08:00 SAST: two weeks before someone's birthday (if they let friends know),
+// each friend hears "Kea's birthday is on 28 Oct 🎂 — plan something?". The
+// birthday itself stays private (birthdays/{uid} is owner-only).
+exports.birthdayNudges = onSchedule({ schedule: '0 8 * * *', timeZone: 'Africa/Johannesburg' }, async () => {
+  const t = p4.birthdayTarget(Date.now(), co.DEFAULT_TZ, p4.BIRTHDAY_LEAD_DAYS);
+  const days = t.alsoFeb29 ? [t.d, 29] : [t.d];
+  for (const day of days) {
+    const snap = await db.collection('birthdays').where('month', '==', t.m).where('day', '==', day).get();
+    for (const b of snap.docs) {
+      if (b.data().tellFriends === false) continue;
+      try {
+        const me = (await db.collection('users').doc(b.id).get()).data() || {};
+        const blocked = new Set(me.blockedUsers || []);
+        const friends = (me.friends || []).filter((f) => !blocked.has(f)).slice(0, 300);
+        if (!friends.length) continue;
+        const friendDocs = await db.getAll(...friends.map((f) => db.collection('users').doc(f)));
+        const tell = friendDocs.filter((d) => d.exists && !(d.data().blockedUsers || []).includes(b.id)).map((d) => d.id);
+        const msg = p4.birthdayMessage(me.displayName || me.username || 'A friend', t.m, t.d);
+        await pushToUids(tell, {
+          title: msg.title, body: msg.body, data: { type: 'birthday', birthdayUid: b.id },
+          collapseId: `bday-${b.id}`, category: 'birthdays', feedKey: `bday-${b.id}-${t.y}`,
+        });
+      } catch (err) {
+        logger.error('birthday nudge failed', b.id, err && err.message ? err.message : err);
       }
     }
   }

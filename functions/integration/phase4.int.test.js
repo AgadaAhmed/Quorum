@@ -161,4 +161,19 @@ test('lift club: seats are first come first served; cutting seats lets the lates
   await waitFor(feed(d, `lift-${ref.id}`), (n) => n.count >= 2);
 });
 
+test("the birthday person can't join their own surprise (it looks like a wrong code)", async () => {
+  const t = tag();
+  const code = `SP${t}`.slice(0, 8).padEnd(8, 'X');
+  await db.collection('plans').doc(`sp${t}`).set({
+    title: "Kea's birthday", inviteCode: code, createdBy: `h${t}`, participants: [`h${t}`], votes: [`h${t}`], requiredVotes: 2,
+    status: 'pending', isPublic: false, surpriseFor: `k${t}`,
+  });
+  assert.equal((await call('joinPlanByCode', `k${t}`, { code })).error, 'NOT_FOUND');
+  const ok = await call('joinPlanByCode', `x${t}`, { code });
+  assert.equal(ok.planId, `sp${t}`);
+  const html = await (await fetch(fnUrl('sharePage', `/join/${code}`))).text();
+  assert.match(html, /<meta property="og:title" content="A plan on Quorum" \/>/);
+  assert.ok(!html.includes('birthday'));
+});
+
 module.exports = { db, FieldValue, Timestamp, H, D, tag, waitFor, feed, call };

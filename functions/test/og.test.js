@@ -61,3 +61,10 @@ test('the card renders to a PNG', async () => {
   assert.ok(png.length > 5000 && png.length < 300000, `size ${png.length}`);
   require('fs').writeFileSync(require('path').join(require('os').tmpdir(), 'quorum-og-test.png'), png);
 });
+
+test('surprise plans say nothing in previews', () => {
+  const p = og.planPreview({ ...plan, title: "Kea's birthday", surpriseFor: 'kea' });
+  assert.equal(p.title, 'A plan on Quorum');
+  assert.equal(p.card, null);
+  assert.ok(!p.description.includes('birthday'));
+});

@@ -45,6 +45,10 @@ function whereLabel(plan) {
 /** Everything the preview needs from a plan doc. */
 function planPreview(plan) {
   const p = plan || {};
+  // A surprise plan's link could reach the person it's for: say nothing.
+  if (p.surpriseFor) {
+    return { title: 'A plan on Quorum', description: 'Tap to see it on Quorum.', card: null };
+  }
   const title = clip(p.title || 'A plan on Quorum', 80);
   const unlocked = Array.isArray(p.timeOptions) && p.timeOptions.length >= 2 && !p.lockedOptionId;
   const start = toMs(p.dateTimestamp);

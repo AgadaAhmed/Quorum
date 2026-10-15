@@ -332,6 +332,36 @@ async function check(name, promise) {
   await check('…but not move their seat',
     assertFails(setDoc(doc(bob, 'plans/priv1/members/bob'), { rideWith: 'someone', updatedAt: serverTimestamp() }, { merge: true })));
 
+  // ───────────────────────── Birthdays + surprise plans (Phase 4) ─────────────────────────
+  console.log('\nBirthdays and surprise plans:');
+  await check('you save your own birthday',
+    assertSucceeds(setDoc(doc(bob, 'birthdays/bob'), { month: 10, day: 28, tellFriends: true, updatedAt: serverTimestamp() })));
+  await check('nobody else reads it',
+    assertFails(getDoc(doc(alice, 'birthdays/bob'))));
+  await check('nobody writes someone else\'s',
+    assertFails(setDoc(doc(alice, 'birthdays/bob'), { month: 1, day: 1 })));
+  await check('real dates only',
+    assertFails(setDoc(doc(bob, 'birthdays/bob'), { month: 13, day: 1 })));
+  const surprise = (extra = {}) => ({ createdBy: 'alice', participants: ['alice', 'bob'], votes: ['alice'], requiredVotes: 2,
+    status: 'pending', title: 'Carol\'s birthday', isPublic: false, surpriseFor: 'carol', ...extra });
+  await check('a surprise plan for someone not in it',
+    assertSucceeds(setDoc(doc(alice, 'plans/surp1'), surprise())));
+  await check('…can\'t include them',
+    assertFails(setDoc(doc(alice, 'plans/surp2'), surprise({ participants: ['alice', 'carol'] }))));
+  await check('…can\'t be public',
+    assertFails(setDoc(doc(alice, 'plans/surp3'), surprise({ isPublic: true }))));
+  await check('…and can\'t be for yourself',
+    assertFails(setDoc(doc(alice, 'plans/surp4'), surprise({ surpriseFor: 'alice' }))));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'plans/surp1'), surprise()); });
+  await check('the host CANNOT add the birthday person later',
+    assertFails(updateDoc(doc(alice, 'plans/surp1'), { participants: ['alice', 'bob', 'carol'] })));
+  await check('…or change who it\'s for',
+    assertFails(updateDoc(doc(alice, 'plans/surp1'), { surpriseFor: 'dave' })));
+  await check('…but can still edit the details',
+    assertSucceeds(updateDoc(doc(alice, 'plans/surp1'), { description: 'Shh' })));
+  await check('the birthday person can\'t read it',
+    assertFails(getDoc(doc(carol, 'plans/surp1'))));
+
   // ───────────────────────── Plans: admin roster ─────────────────────────
   console.log('\nPlans — admin roster:');
   await seed();

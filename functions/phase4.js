@@ -274,8 +274,30 @@ const memoryMessage = (plan, years) => ({
   body: `${plan.title || 'Your plan'}${plan.place && plan.place.name ? ` at ${plan.place.name}` : ''}. See the photos, and plan the next one?`,
 });
 
+// ── Birthdays ───────────────────────────────────────────────────────────────
+const BIRTHDAY_LEAD_DAYS = 14;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** The local date `lead` days from now; on 28 Feb of a non-leap year, 29 Feb birthdays come too. */
+function birthdayTarget(now, tz = co.DEFAULT_TZ, lead = BIRTHDAY_LEAD_DAYS) {
+  const today = co.zonedParts(now, tz);
+  const target = new Date(Date.UTC(today.y, today.m - 1, today.d + lead));
+  const y = target.getUTCFullYear();
+  const m = target.getUTCMonth() + 1;
+  const d = target.getUTCDate();
+  const leap = new Date(Date.UTC(y, 1, 29)).getUTCMonth() === 1;
+  return { y, m, d, alsoFeb29: m === 2 && d === 28 && !leap };
+}
+
+const birthdayLabel = (m, d) => `${d} ${MONTHS[m - 1]}`;
+function birthdayMessage(name, m, d) {
+  const first = String(name || 'A friend').trim().split(/\s+/)[0];
+  return { title: `${first}’s birthday is on ${birthdayLabel(m, d)} 🎂`, body: 'Plan something? They won’t see it.' };
+}
+
 module.exports = {
   DAY, HOUR, rankSuggestions,
+  BIRTHDAY_LEAD_DAYS, birthdayTarget, birthdayLabel, birthdayMessage,
   MEMORY_YEARS, memoryWindows, isMemory, memoryMessage,
   MAX_SEATS, rideOffer, passengersOf, seatsLeft, bumpedPassengers, seatTakenMessage, seatGoneMessage,
   PICK_MAX, validPickOptions, pickNeeded, pickTally, placeMatch, pickStartMessage, pickMatchMessage,

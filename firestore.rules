@@ -93,6 +93,17 @@ service cloud.firestore {
     }
 
     // ── Plans ────────────────────────────────────────────────────────────────
+    // Your birthday (day + month), private: only you read or write it. Cloud
+    // Functions use it to tell your friends two weeks before (if you let them).
+    match /birthdays/{uid} {
+      allow read, delete: if isAuth() && request.auth.uid == uid;
+      allow create, update: if isAuth() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['month', 'day', 'tellFriends', 'updatedAt'])
+        && request.resource.data.month is int && request.resource.data.month >= 1 && request.resource.data.month <= 12
+        && request.resource.data.day is int && request.resource.data.day >= 1 && request.resource.data.day <= 31
+        && (!('tellFriends' in request.resource.data) || request.resource.data.tellFriends is bool);
+    }
+
     match /plans/{planId} {
       function uid() { return request.auth.uid; }
       function existing() { return resource.data; }
@@ -168,10 +179,21 @@ service cloud.firestore {
         isWaitlisted()
       );
 
+      // Surprise plans (a friend's birthday): never public, and the person it's
+      // for is never in it and can't be added; who it's for never changes.
+      function surpriseOk(d) {
+        return d.get('surpriseFor', null) == null
+          || (d.surpriseFor is string && d.surpriseFor.size() <= 128
+              && d.surpriseFor != d.createdBy
+              && !(d.surpriseFor in d.participants)
+              && d.get('isPublic', false) == false);
+      }
+
       // Creator creates the plan, sets themselves as creator AND seeds participants with self.
       allow create: if isAuth()
         && incoming().createdBy == uid()
         && uid() in incoming().participants
+        && surpriseOk(incoming())
         && !incoming().keys().hasAny(['waitlist', 'lockedOptionId', 'reminders', 'oneMoreYesSent', 'startAt', 'confirmedAt',
                                       'happened', 'happenedYes', 'happenedNo', 'happenedAt', 'happenedAskedAt',
                                       'weatherWarnedAt', 'pickPlace', 'pickPlaceMatch'])
@@ -253,7 +275,7 @@ service cloud.firestore {
           && existing().createdBy in incoming().participants
           && existing().votes.hasAll(incoming().votes)
           && !existing().votes.removeAll(incoming().votes).hasAny(incoming().participants))
-      );
+      ) && surpriseOk(incoming()) && !changedKeys().hasAny(['surpriseFor']);
 
       allow delete: if isAuth() && isCreator();
 
