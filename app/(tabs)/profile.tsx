@@ -571,6 +571,10 @@ export default function ProfileScreen() {
         </View>
         <OutingStats stats={outings} rowStyle={styles.statsContainerNoTop} dividerStyle={styles.statDivider} />
         {uid ? <BirthdayRow uid={uid} /> : null}
+        <TouchableOpacity style={styles.statsContainerNoTop} onPress={() => router.push('/wrapped' as any)} accessibilityRole="button" accessibilityLabel="Your year in plans">
+          <Text style={{ flex: 1, color: Colors.text, fontSize: FontSize.md, fontWeight: FontWeight.bold }}>🎉 Your {new Date().getFullYear()} in plans</Text>
+          <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
+        </TouchableOpacity>
 
         {/* ── Hero ── */}
         <View style={[styles.heroContainer, styles.heroClip]}>

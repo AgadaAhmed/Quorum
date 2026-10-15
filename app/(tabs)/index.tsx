@@ -39,6 +39,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import CategoryPillRow from '../../components/CategoryPill';
 import FriendPlanCard from '../../components/home/FriendPlanCard';
 import FreeNowBar from '../../components/home/FreeNowBar';
+import WrappedBanner from '../../components/home/WrappedBanner';
 import PlanCardSkeleton from '../../components/home/PlanCardSkeleton';
 import SwipeablePlanCard from '../../components/home/SwipeablePlanCard';
 import ContextSheet from '../../components/home/ContextSheet';
@@ -568,6 +569,9 @@ export default function HomeScreen() {
           </TouchableOpacity>
         </View>
       </View>
+
+      {/* December: your year in plans */}
+      <WrappedBanner />
 
       {/* Free tonight / this weekend + who else is (→ planner) */}
       <FreeNowBar />

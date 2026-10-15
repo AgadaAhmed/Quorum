@@ -58,6 +58,7 @@ export function feedTarget(item: FeedItem): Target | null {
     return { pathname: '/plan-detail', params: { id: item.planId, onMyWay: '1' } };
   }
   if (item.type === 'streak' && item.squadId) return { pathname: '/squad', params: { id: item.squadId } };
+  if (item.type === 'wrapped') return { pathname: '/wrapped', params: {} };
   if (item.type === 'birthday' && item.birthdayUid) return { pathname: '/create-plan', params: { surpriseFor: item.birthdayUid } };
   if ((item.type === 'album' || item.type === 'memory') && item.planId) return { pathname: '/plan-detail', params: { id: item.planId, tab: 'Moments' } };
   if (item.planId) return { pathname: '/plan-detail', params: { id: item.planId } };
@@ -91,6 +92,7 @@ const ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
   lift_gone: 'car-outline',
   memory: 'time-outline',
   birthday: 'gift-outline',
+  wrapped: 'trophy-outline',
 };
 
 export const feedIcon = (type: string): keyof typeof Ionicons.glyphMap => ICONS[type] ?? 'notifications-outline';
