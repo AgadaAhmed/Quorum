@@ -931,6 +931,20 @@ exports.onPlanUpdate = onDocumentUpdated('plans/{planId}', async (event) => {
     });
   }
 
+  // Night out with stops: the host moved everyone on → the people going hear where.
+  const moved = p5.stopMoved(before, after);
+  if (moved != null) {
+    const msg = p5.stopMovedMessage(after, moved);
+    await pushToUids(co.reminderRecipients(after).filter((u) => u !== after.createdBy), {
+      title: msg.title,
+      body: msg.body,
+      data: { type: 'stop_moved', planId },
+      collapseId: `stop-${planId}`,
+      feedKey: `stop-${planId}`,
+      live: true,
+    });
+  }
+
   // Someone said yes → the others in the plan hear about it (one collapsing
   // notification per plan). Not when that vote reached the quorum ("Quorum
   // reached!" follows), and not on an open find-a-time plan, whose votes the

@@ -93,6 +93,7 @@ const ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
   memory: 'time-outline',
   moment_drop: 'camera-outline',
   ticket: 'ticket-outline',
+  stop_moved: 'git-commit-outline',
   birthday: 'gift-outline',
   wrapped: 'trophy-outline',
 };

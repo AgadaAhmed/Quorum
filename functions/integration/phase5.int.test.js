@@ -246,3 +246,19 @@ test('tickets: about an hour before, each ticket holder hears it (once)', async 
   await fns.sendPlanReminders.run({});
   assert.equal((await pushesTo(b, 'ticket')).length, 1, 'once');
 });
+
+test('multi-stop nights: when the host moves on, everyone going hears where', async () => {
+  const t = tag();
+  const { a, b, c, planId } = await makePlan(t, { status: 'confirmed' });
+  const ref = db.collection('plans').doc(planId);
+  await ref.update({
+    votes: [a, b, c],
+    stops: [{ name: 'Marble', lat: -26.1, lng: 28.0 }, { name: 'Kitchen Bar', lat: -26.2, lng: 28.1 }],
+    currentStop: 0,
+  });
+  await ref.update({ currentStop: 1 });
+  const row = await waitFor(feed(b, `stop-${planId}`), (d) => !!d.title);
+  assert.equal(row.title, 'Moving on: Kitchen Bar');
+  await waitForPush(c, 'stop_moved');
+  assert.equal((await pushesTo(a, 'stop_moved')).length, 0, 'the host moved it; no push to them');
+});

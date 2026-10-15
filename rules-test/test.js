@@ -1097,6 +1097,31 @@ async function check(name, promise) {
   await check('the person it\'s for CAN remove it',
     assertSucceeds(deleteDoc(doc(bob, 'plans/priv1/tickets/t1'))));
 
+  // ───────────────────────── Phase 5: multi-stop nights ─────────────────────────
+  console.log('\nPhase 5 — multi-stop nights:');
+  await seed();
+  const stop = (name, extra = {}) => ({ name, lat: -26.14, lng: 28.04, placeId: null, at: null, ...extra });
+  await check('the host CAN set 2–6 stops',
+    assertSucceeds(updateDoc(doc(alice, 'plans/priv1'), { stops: [stop('Marble'), stop('Kitchen Bar', { at: '2026-10-17T19:30:00.000Z' })], currentStop: 0 })));
+  await check('the host CAN move everyone on',
+    assertSucceeds(updateDoc(doc(alice, 'plans/priv1'), { currentStop: 1 })));
+  await check('the current stop CANNOT be past the last one',
+    assertFails(updateDoc(doc(alice, 'plans/priv1'), { currentStop: 2 })));
+  await check('one stop CANNOT be a night out (2 at least)',
+    assertFails(updateDoc(doc(alice, 'plans/priv1'), { stops: [stop('Solo')], currentStop: 0 })));
+  await check('seven stops is too many',
+    assertFails(updateDoc(doc(alice, 'plans/priv1'), { stops: [1, 2, 3, 4, 5, 6, 7].map((n) => stop(`S${n}`)), currentStop: 0 })));
+  await check('a stop needs a name and coordinates',
+    assertFails(updateDoc(doc(alice, 'plans/priv1'), { stops: [stop('A'), { name: 'B' }] })));
+  await check('a stop CANNOT carry extra fields',
+    assertFails(updateDoc(doc(alice, 'plans/priv1'), { stops: [stop('A'), stop('B', { colour: 'red' })] })));
+  await check('the host CAN clear the stops',
+    assertSucceeds(updateDoc(doc(alice, 'plans/priv1'), { stops: null })));
+  await check('others in the plan CANNOT change the stops',
+    assertFails(updateDoc(doc(bob, 'plans/priv1'), { stops: [stop('X'), stop('Y')] })));
+  await check('others in the plan CANNOT move everyone on',
+    assertFails(updateDoc(doc(bob, 'plans/priv1'), { currentStop: 0 })));
+
   await testEnv.cleanup();
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed === 0 ? 0 : 1);

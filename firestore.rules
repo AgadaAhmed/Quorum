@@ -168,6 +168,24 @@ service cloud.firestore {
           && (!('image' in pl) || pl.image == null || (pl.image is string && pl.image.size() <= 500 && pl.image.matches('https://.*')))
           && pl.addedBy == request.auth.uid);
       }
+      // A night out with stops (Phase 5): 2–6 places in order, host-edited, and
+      // which one everyone's at now (the server tells people when it moves on).
+      function validStop(x) {
+        return x is map && x.keys().hasOnly(['name', 'lat', 'lng', 'placeId', 'at'])
+          && x.name is string && x.name.size() >= 1 && x.name.size() <= 80
+          && x.lat is number && x.lng is number
+          && (!('placeId' in x) || x.placeId == null || (x.placeId is string && x.placeId.size() <= 300))
+          && (!('at' in x) || x.at == null || (x.at is string && x.at.size() <= 40));
+      }
+      function validStops(st) {
+        return st == null || (st is list && (st.size() == 0 || (st.size() >= 2 && st.size() <= 6))
+          && (st.size() <= 0 || validStop(st[0]))
+          && (st.size() <= 1 || validStop(st[1]))
+          && (st.size() <= 2 || validStop(st[2]))
+          && (st.size() <= 3 || validStop(st[3]))
+          && (st.size() <= 4 || validStop(st[4]))
+          && (st.size() <= 5 || validStop(st[5])));
+      }
       // A find-a-time plan before its time locks: the server owns votes and status.
       function timeUnlocked() {
         return existing().get('timeOptions', null) != null
@@ -234,6 +252,9 @@ service cloud.firestore {
           && (!changedKeys().hasAny(['chipInConfirmed']) || incoming().chipInConfirmed is map)
           && (!changedKeys().hasAny(['playlist']) || validPlaylist(incoming().get('playlist', null)))
           && (!changedKeys().hasAny(['noDrop']) || incoming().noDrop is bool)
+          && (!changedKeys().hasAny(['stops']) || validStops(incoming().get('stops', null)))
+          && (!changedKeys().hasAny(['currentStop']) || (incoming().currentStop is int && incoming().currentStop >= 0
+              && incoming().currentStop < incoming().get('stops', []).size()))
           && !(othersCommitted() && changedKeys().hasAny(['requiredVotes', 'voteDeadline']))) ||
 
         // 2. Vote: toggle only your own vote (public plans or plans you're in).

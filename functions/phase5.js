@@ -179,9 +179,32 @@ function ticketMessage(plan, count) {
   };
 }
 
+// ── Multi-stop nights ───────────────────────────────────────────────────────
+
+/** The stop the host just moved everyone to (index), or null (no move, first set, or nonsense). */
+function stopMoved(before, after) {
+  const stops = Array.isArray(after && after.stops) ? after.stops : [];
+  const now = after && after.currentStop;
+  if (!Number.isInteger(now) || now <= 0 || now >= stops.length) return null;
+  return now !== (before && before.currentStop) ? now : null;
+}
+
+function stopMovedMessage(plan, index) {
+  const stops = plan.stops || [];
+  const stop = stops[index] || {};
+  const name = String(stop.name || 'the next stop').slice(0, 60);
+  const at = typeof stop.at === 'string' && Number.isFinite(Date.parse(stop.at))
+    ? ` · ${co.formatTime(Date.parse(stop.at), plan.timeZone)}` : '';
+  return {
+    title: `Moving on: ${name}`,
+    body: `Stop ${index + 1} of ${stops.length}${at}. ${String(plan.title || 'The plan').slice(0, 50)}`,
+  };
+}
+
 module.exports = {
   MIN, HOUR, hhmm, inQuietHours, isMuted, isLive, voicePreview, listText, bringReminderBodies,
   playlistService, oembedUrl, playlistMeta,
   DROP_EARLIEST, DROP_LATEST, DROP_WINDOW, DROP_LATE_FOR, dropRecipients, dropEligible, pickDropAt, dropMessage, dropTiming,
   TICKET_LEAD, ticketReminderDue, ticketMessage,
+  stopMoved, stopMovedMessage,
 };

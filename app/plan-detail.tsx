@@ -62,6 +62,7 @@ import QrJoinModal from '../components/plan-detail/QrJoinModal';
 import { shareStoryCard } from '../lib/storyShare';
 import MomentDropBanner from '../components/plan-detail/MomentDropBanner';
 import TicketsCard from '../components/plan-detail/TicketsCard';
+import StopsCard from '../components/plan-detail/StopsCard';
 import { planStartMs } from '../lib/mapCore';
 import PollTab from '../components/plan-detail/PollTab';
 import SOSModal from '../components/plan-detail/SOSModal';
@@ -1569,6 +1570,13 @@ export default function PlanDetailScreen() {
               <Text style={styles.photoEmptyText}>No photos yet. Be the first to add one!</Text>
             </View>
           )}
+        </AnimatedCard>
+      )}
+
+      {/* A night out with stops (shows for everyone once it has them; the host can start one) */}
+      {(isParticipant || isCreator) && (isCreator || (plan.stops?.length ?? 0) >= 2) && (
+        <AnimatedCard index={4} style={{ marginBottom: Spacing.md }}>
+          <StopsCard plan={plan} isHost={isCreator} />
         </AnimatedCard>
       )}
 

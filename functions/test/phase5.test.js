@@ -152,3 +152,14 @@ test('tickets: the reminder is due about an hour before a confirmed plan, once',
   assert.deepEqual(p5.ticketMessage(plan, 1), { title: 'Your ticket for Kings of Leon', body: 'Starts at 19:00. Tap to open it.' });
   assert.equal(p5.ticketMessage(plan, 2).title, 'Your tickets for Kings of Leon');
 });
+
+test('multi-stop nights: a move is the host going to a later stop, and it says where', () => {
+  const stops = [{ name: 'Marble' }, { name: 'Kitchen Bar', at: '2026-10-17T19:30:00.000Z' }, { name: 'Truth' }];
+  const plan = { title: 'Rosebank crawl', timeZone: 'Africa/Johannesburg', stops, currentStop: 1 };
+  assert.equal(p5.stopMoved({ currentStop: 0 }, plan), 1);
+  assert.equal(p5.stopMoved({ currentStop: 1 }, plan), null, 'no change');
+  assert.equal(p5.stopMoved({}, { stops, currentStop: 0 }), null, 'setting the first stop is not a move');
+  assert.equal(p5.stopMoved({ currentStop: 1 }, { stops, currentStop: 7 }), null, 'past the end');
+  assert.deepEqual(p5.stopMovedMessage(plan, 1), { title: 'Moving on: Kitchen Bar', body: 'Stop 2 of 3 · 21:30. Rosebank crawl' });
+  assert.deepEqual(p5.stopMovedMessage(plan, 2), { title: 'Moving on: Truth', body: 'Stop 3 of 3. Rosebank crawl' });
+});
