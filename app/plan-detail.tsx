@@ -88,6 +88,7 @@ import DidItHappenCard from '../components/plan-detail/DidItHappenCard';
 import WeatherChip from '../components/plan-detail/WeatherChip';
 import PickPlaceCard from '../components/plan-detail/PickPlaceCard';
 import LiftsCard from '../components/plan-detail/LiftsCard';
+import SurpriseBanner from '../components/plan-detail/SurpriseBanner';
 import ChipInCard from '../components/plan-detail/ChipInCard';
 import LastTime from '../components/plan-detail/LastTime';
 import {
@@ -1249,6 +1250,7 @@ export default function PlanDetailScreen() {
       </AnimatedCard>
 
       {/* After the plan: "Did it happen?", then the recap */}
+      <SurpriseBanner forUid={plan.surpriseFor} isHost={isHost} />
       <DidItHappenCard plan={plan} uid={uid} members={members} onAddPhotos={() => setActiveTab('Moments')} />
       <PickPlaceCard plan={plan} uid={uid} members={members} isHost={isHost} />
 
