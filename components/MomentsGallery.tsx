@@ -8,13 +8,16 @@ import {
   View,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { addDoc, collection, FirestoreError, onSnapshot, serverTimestamp } from 'firebase/firestore';
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
-import { auth, db, storage } from '../lib/firebase';
+import { collection, FirestoreError, onSnapshot } from 'firebase/firestore';
+import { auth, db } from '../lib/firebase';
+import { ALBUM_PICK_LIMIT, addAlbumPhotos } from '../lib/album';
+import { useUsers } from '../hooks/useUsers';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../lib/theme';
 import { useTheme, useThemedStyles } from '../lib/ThemeContext';
 import { Ionicons } from '@expo/vector-icons';
 import OrbitLoader from './motion/OrbitLoader';
+import MomentViewer from './MomentViewer';
+import { useToast } from './Toast';
 
 const { width } = Dimensions.get('window');
 const GRID_GAP = 4;
@@ -32,18 +35,26 @@ interface Moment {
   createdAt: { seconds: number } | null;
 }
 
-function MomentImage({ uri }: { uri: string }) {
+function MomentImage({ uri, label, onPress }: { uri: string; label: string; onPress: () => void }) {
   const styles = useThemedStyles(makeStyles);
-  return <Image source={{ uri }} style={styles.img} resizeMode="cover" accessibilityIgnoresInvertColors />;
+  return (
+    <TouchableOpacity onPress={onPress} activeOpacity={0.85} accessibilityRole="imagebutton" accessibilityLabel={label}>
+      <Image source={{ uri }} style={styles.img} resizeMode="cover" accessibilityIgnoresInvertColors />
+    </TouchableOpacity>
+  );
 }
 
 const MemoMomentImage = memo(MomentImage);
 
+/** The plan's album: add a few photos at once, tap one to see them full screen. */
 function MomentsGallery({ planId, isParticipant }: Props) {
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
+  const { showToast } = useToast();
   const [moments, setMoments] = useState<Moment[]>([]);
-  const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [viewing, setViewing] = useState<number | null>(null);
+  const uploading = progress != null;
 
   useEffect(() => {
     if (!planId) return;
@@ -62,6 +73,12 @@ function MomentsGallery({ planId, isParticipant }: Props) {
     return unsub;
   }, [planId]);
 
+  const users = useUsers(moments.map((m) => m.uploadedBy));
+  const nameOf = useCallback(
+    (uid: string) => (uid === auth.currentUser?.uid ? 'you' : users[uid]?.displayName?.split(' ')[0] || users[uid]?.username || ''),
+    [users],
+  );
+
   const handleUpload = useCallback(async () => {
     if (uploading) return;
 
@@ -72,42 +89,39 @@ function MomentsGallery({ planId, isParticipant }: Props) {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       quality: 0.8,
-      allowsMultipleSelection: false,
+      allowsMultipleSelection: true,
+      selectionLimit: ALBUM_PICK_LIMIT,
+      orderedSelection: true,
     });
-    if (result.canceled || !result.assets?.[0]) return;
+    if (result.canceled || !result.assets?.length) return;
 
     const uid = auth.currentUser?.uid;
     if (!uid) return;
 
-    setUploading(true);
+    setProgress({ done: 0, total: Math.min(result.assets.length, ALBUM_PICK_LIMIT) });
     try {
-      const uri = result.assets[0].uri;
-      const resp = await fetch(uri);
-      const blob = await resp.blob();
-      const storageRef = ref(
-        storage,
-        `moments/${planId}/${Math.random().toString(36).slice(2) + Date.now().toString(36)}.jpg`
+      const { added, failed } = await addAlbumPhotos(
+        planId,
+        uid,
+        result.assets.map((a) => a.uri),
+        (done, total) => setProgress({ done, total }),
       );
-      await uploadBytes(storageRef, blob);
-      const url = await getDownloadURL(storageRef);
-      await addDoc(collection(db, 'plans', planId, 'moments'), {
-        url,
-        uploadedBy: uid,
-        createdAt: serverTimestamp(),
-      });
-    } catch (err) {
-      // Upload errors don't block the UI.
-      if (__DEV__) console.warn('[MomentsGallery] upload failed:', err);
+      if (failed) showToast(`Couldn’t add ${failed} ${failed === 1 ? 'photo' : 'photos'}`, 'error');
+      else if (added > 1) showToast(`Added ${added} photos`);
     } finally {
-      setUploading(false);
+      setProgress(null);
     }
-  }, [planId, uploading]);
+  }, [planId, uploading, showToast]);
 
   const isEmpty = moments.length === 0;
 
   const emptyText = useMemo(
-    () => (isParticipant ? 'Be the first to share a moment' : 'No moments yet'),
+    () => (isParticipant ? 'Be the first to add a photo' : 'No photos yet'),
     [isParticipant]
+  );
+  const photos = useMemo(
+    () => moments.map((m) => ({ id: m.id, url: m.url, by: nameOf(m.uploadedBy) || undefined })),
+    [moments, nameOf],
   );
 
   return (
@@ -120,14 +134,19 @@ function MomentsGallery({ planId, isParticipant }: Props) {
           activeOpacity={0.8}
           accessibilityRole="button"
           accessibilityState={{ disabled: uploading, busy: uploading }}
-          accessibilityLabel="Add a moment"
+          accessibilityLabel="Add photos"
         >
-          {uploading ? (
-            <OrbitLoader size="small" color={Colors.primary} />
+          {progress ? (
+            <>
+              <OrbitLoader size="small" color={Colors.primary} />
+              {progress.total > 1 ? (
+                <Text style={styles.uploadLabel}>Adding {Math.min(progress.done + 1, progress.total)} of {progress.total}…</Text>
+              ) : null}
+            </>
           ) : (
             <>
-              <Ionicons name="camera-outline" size={18} color={Colors.primary} />
-              <Text style={styles.uploadLabel}>Add a Moment</Text>
+              <Ionicons name="images-outline" size={18} color={Colors.primary} />
+              <Text style={styles.uploadLabel}>Add photos</Text>
             </>
           )}
         </TouchableOpacity>
@@ -139,12 +158,21 @@ function MomentsGallery({ planId, isParticipant }: Props) {
           <Text style={styles.emptyText}>{emptyText}</Text>
         </View>
       ) : (
-        <View style={styles.grid}>
-          {moments.map((m) => (
-            <MemoMomentImage key={m.id} uri={m.url} />
-          ))}
-        </View>
+        <>
+          <Text style={styles.count}>{moments.length} {moments.length === 1 ? 'PHOTO' : 'PHOTOS'}</Text>
+          <View style={styles.grid}>
+            {photos.map((p, i) => (
+              <MemoMomentImage
+                key={p.id}
+                uri={p.url}
+                label={`Photo ${i + 1} of ${photos.length}${p.by ? `, added by ${p.by}` : ''}. Open full screen`}
+                onPress={() => setViewing(i)}
+              />
+            ))}
+          </View>
+        </>
       )}
+      <MomentViewer photos={photos} start={viewing} onClose={() => setViewing(null)} />
     </View>
   );
 }
@@ -180,6 +208,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     fontSize: FontSize.sm,
     textAlign: 'center',
   },
+  count: { color: Colors.textMuted, fontSize: FontSize.xs, fontWeight: FontWeight.heavy, letterSpacing: 1.5 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GRID_GAP },
   img: { width: IMG_SIZE, height: IMG_SIZE, borderRadius: Radius.sm, backgroundColor: Colors.surfaceRaised },
 });
