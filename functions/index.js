@@ -1887,3 +1887,74 @@ exports.onChatMessage = onDocumentCreated(
     });
   }
 );
+
+// ── Link previews (Phase 4) ─────────────────────────────────────────────────
+// quorums.co.za/join/<code> goes through sharePage (Hosting rewrite): the site's
+// own HTML shell with this plan's Open Graph tags, so WhatsApp & co. show a card
+// ("Braai at Zoo Lake · Sat 18 Oct · 4 of 6 in") instead of a bare link. The
+// image is ogImage: a 1200×630 PNG drawn with the site's fonts. Text + layout
+// live in ./og (pure); Hosting's CDN serves repeats.
+const og = require('./og');
+
+// Fetched fresh each time (Hosting serves it from its CDN): a cached shell could
+// point at the previous deploy's script files and load a blank page.
+async function siteShell() {
+  const resp = await fetch(`${og.SITE}/spa`, { headers: { 'User-Agent': 'quorum-share-preview' } });
+  if (!resp.ok) throw new Error(`shell ${resp.status}`);
+  const html = await resp.text();
+  if (!html.includes('id="root"')) throw new Error('shell without root');
+  return html;
+}
+
+async function planByInviteCode(code) {
+  if (!code) return null;
+  const snap = await db.collection('plans').where('inviteCode', '==', code).limit(1).get();
+  return snap.empty ? null : { id: snap.docs[0].id, ...snap.docs[0].data() };
+}
+
+exports.sharePage = onRequest({ memory: '256MiB', maxInstances: 10 }, async (req, res) => {
+  const parts = String(req.path || '').split('/').filter(Boolean);
+  let meta = {};
+  try {
+    if (parts[0] === 'join') {
+      const code = og.cleanCode(parts[1]);
+      const plan = await planByInviteCode(code);
+      if (plan) {
+        const p = og.planPreview(plan);
+        const v = `${p.card.yes}-${p.card.needed}-${p.card.on ? 1 : 0}`;
+        meta = { title: p.title, description: p.description, url: `${og.SITE}/join/${code}`, image: `${og.SITE}/og/join/${code}.png?v=${v}` };
+      }
+    }
+  } catch (err) {
+    logger.warn('sharePage meta', err && err.message ? err.message : err);
+  }
+  let shell;
+  try {
+    shell = await siteShell();
+  } catch (err) {
+    logger.error('sharePage shell', err && err.message ? err.message : err);
+    res.redirect(302, `${og.SITE}/`);
+    return;
+  }
+  // CDN only (cleared on every deploy); browsers always re-check.
+  res.set('Cache-Control', 'public, max-age=0, s-maxage=3600');
+  res.status(200).type('html').send(og.injectMeta(shell, meta));
+});
+
+exports.ogImage = onRequest({ memory: '512MiB', maxInstances: 10 }, async (req, res) => {
+  const m = String(req.path || '').match(/^\/og\/join\/([A-Za-z0-9]{4,16})\.png$/);
+  try {
+    const plan = m ? await planByInviteCode(og.cleanCode(m[1])) : null;
+    if (!plan) {
+      res.redirect(302, og.GENERIC.image);
+      return;
+    }
+    const { renderPng } = require('./ogRender');
+    const png = await renderPng(og.planCard(og.planPreview(plan).card));
+    res.set('Cache-Control', 'public, max-age=600, s-maxage=3600');
+    res.status(200).type('png').send(png);
+  } catch (err) {
+    logger.error('ogImage', err && err.message ? err.message : err);
+    res.redirect(302, og.GENERIC.image);
+  }
+});
