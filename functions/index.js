@@ -387,67 +387,14 @@ exports.checkUsername = onCall(async (request) => {
 const PLACES_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days (Google allows <=30)
 const PLACES_DAILY_CAP = 300;                        // per-user Google calls/day
 
-// App category -> how to ask Google (Places API New) for it.
-//   primary: match on the place's PRIMARY type only. Accurate: a supermarket that
-//            also lists "bakery" or "art_gallery" as a side type is not returned.
-//   types:   match on any type (restaurants use dozens of cuisine primaries like
-//            italian_restaurant, so Food needs this), then post-filtered by
-//            primaryType against FOOD_PRIMARY.
-// Every type here was checked against the live API (an unsupported type 400s the
-// whole request).
-const CATEGORY_QUERY = {
-  Food:   { types: ['restaurant', 'cafe', 'coffee_shop', 'bakery', 'ice_cream_shop', 'dessert_shop', 'brunch_restaurant', 'fast_food_restaurant'] },
-  Party:  { primary: ['bar', 'night_club', 'pub', 'wine_bar', 'cocktail_bar', 'lounge_bar', 'bar_and_grill', 'karaoke', 'comedy_club', 'beer_garden', 'brewpub'] },
-  Music:  { primary: ['live_music_venue', 'concert_hall', 'night_club', 'karaoke', 'opera_house', 'amphitheatre', 'philharmonic_hall'] },
-  Art:    { primary: ['art_gallery', 'museum', 'art_studio', 'cultural_center', 'performing_arts_theater', 'history_museum'] },
-  Gaming: { primary: ['video_arcade', 'amusement_center', 'bowling_alley', 'amusement_park', 'go_karting_venue', 'paintball_center', 'miniature_golf_course'] },
-  Sports: { primary: ['gym', 'fitness_center', 'stadium', 'sports_complex', 'sports_club', 'golf_course', 'swimming_pool', 'ice_skating_rink', 'athletic_field', 'sports_activity_location'] },
-  Study:  { primary: ['library', 'book_store', 'coffee_shop', 'cafe'] },
-  Travel: { primary: ['tourist_attraction', 'park', 'national_park', 'zoo', 'aquarium', 'hiking_area', 'botanical_garden', 'observation_deck', 'beach', 'historical_landmark'] },
-};
-
-// "All" (no category): the curated primary types plus the core food ones, so the
-// default feed is social venues only. Google caps a list at 50 types, so the
-// everyday utility ones (gyms, pools, libraries) stay under their own filters.
-const NOT_IN_ALL = ['gym', 'fitness_center', 'swimming_pool', 'athletic_field', 'sports_activity_location',
-  'library', 'book_store', 'philharmonic_hall', 'opera_house'];
-const ALL_PRIMARY = [...new Set(Object.values(CATEGORY_QUERY).flatMap((c) => c.primary || []).concat(
-  ['restaurant', 'cafe', 'coffee_shop', 'bakery', 'brunch_restaurant']))].filter((t) => !NOT_IN_ALL.includes(t));
-
-// Never a hangout: groceries, retail, fuel, services. Excluded at the source and
-// checked again after (a place can carry these as side types).
-const NOT_A_HANGOUT = [
-  'supermarket', 'grocery_store', 'convenience_store', 'department_store', 'shopping_mall', 'gas_station',
-  'hypermarket', 'food_store', 'liquor_store', 'pharmacy', 'drugstore', 'discount_store', 'warehouse_store',
-  'wholesaler', 'store', 'butcher_shop', 'market', 'asian_grocery_store', 'car_repair', 'lodging', 'hotel',
-];
-const FOOD_PRIMARY = /(restaurant|cafe|coffee|bakery|dessert|ice_cream|steak_house|diner|bistro|brasserie|food_court|tea_house|juice|pizza|sandwich|bagel|donut|chocolate|confectionery|deli|bar_and_grill|meal_takeaway)/;
-
-// Too few reviews usually means a registered business, not a place people go.
-const MIN_RATINGS = 8;
-// Search radius, widened once when a niche category comes back thin.
+// Place filters (how to ask Google for each), the "All" blend and the hangout
+// filter live in ./places (pure, unit-tested).
+const pl = require('./places');
+const { NOT_A_HANGOUT } = pl;
+// Search radius, widened once when a niche filter comes back thin.
 const RADIUS_M = 5000;
 const WIDE_RADIUS_M = 15000;
 const THIN_RESULTS = 6;
-
-// Dietary filters. Google Places (New) has no structured "halal" attribute and
-// Nearby Search takes no keyword, so these route to Text Search instead, using
-// the mapped query. Keyed like a category so they flow through the same param.
-const DIETARY_QUERY = {
-  Halal: 'halal restaurant',
-  Vegan: 'vegan restaurant',
-  Vegetarian: 'vegetarian restaurant',
-};
-
-/** True when a Google place is a real hangout for this category. */
-function isHangout(p, category) {
-  const primary = p.primaryType || '';
-  if (NOT_A_HANGOUT.includes(primary)) return false;
-  if ((p.types || []).some((t) => t === 'supermarket' || t === 'grocery_store' || t === 'gas_station')) return false;
-  if ((p.userRatingCount || 0) < MIN_RATINGS) return false;
-  if ((category === 'Food' || DIETARY_QUERY[category]) && !FOOD_PRIMARY.test(primary)) return false;
-  return true;
-}
 
 const PLACE_FIELD_MASK =
   'places.id,places.displayName,places.formattedAddress,places.addressComponents,places.location,places.types,places.primaryType,places.rating,places.userRatingCount,places.reviews,places.photos';
@@ -554,7 +501,9 @@ function placesCacheKey(lat, lng, category) {
   // v3: cache entries now carry all (up to 5) Google reviews at fuller length.
   // v4: curated primary-type queries + hangout filter (no supermarkets).
   // v5: + area/city/region tags.
-  return `v5_${r(lat)}_${r(lng)}_${category || 'all'}`;
+  // v6: new filters (Movies, Arcades…) and "All" = eat & drink blended with things to do.
+  // v7: All's eat & drink half keeps food/drink places only; arcades first.
+  return `v7_${r(lat)}_${r(lng)}_${category || 'all'}`;
 }
 
 /**
@@ -571,9 +520,9 @@ exports.placesSearch = onCall({ secrets: [PLACES_API_KEY] }, async (req) => {
   if (!isFinite(lat) || !isFinite(lng)) {
     throw new HttpsError('invalid-argument', 'lat and lng are required numbers.');
   }
-  // Clamp to a known category (or '') BEFORE it reaches the cache key: category
+  // Clamp to a known filter (or '' = All) BEFORE it reaches the cache key: it
   // flows into the Firestore doc path, where a stray '/' would corrupt the path.
-  category = (CATEGORY_QUERY[category] || DIETARY_QUERY[category]) ? category : '';
+  category = pl.normaliseCategory(category);
 
   const cacheRef = db.doc(`venuesCache/${placesCacheKey(lat, lng, category)}`);
   const cached = await cacheRef.get();
@@ -595,37 +544,36 @@ exports.placesSearch = onCall({ secrets: [PLACES_API_KEY] }, async (req) => {
     return { places: [], cached: false, capped: true };
   }
 
-  // Dietary filters (e.g. Halal) can't be expressed as Nearby-Search types, so
-  // they use Text Search with a keyword; everything else is a type-based Nearby
-  // Search ("all" = the curated union, so we never do an unfiltered search).
-  const dietaryQuery = DIETARY_QUERY[category];
-  const spec = CATEGORY_QUERY[category] || { primary: ALL_PRIMARY };
-  const endpoint = dietaryQuery
-    ? 'https://places.googleapis.com/v1/places:searchText'
-    : 'https://places.googleapis.com/v1/places:searchNearby';
-  const bodyFor = (radius) => {
-    const circle = { center: { latitude: lat, longitude: lng }, radius };
-    if (dietaryQuery) return { textQuery: dietaryQuery, maxResultCount: 20, locationBias: { circle } };
-    const body = { maxResultCount: 20, locationRestriction: { circle }, excludedPrimaryTypes: NOT_A_HANGOUT };
-    if (spec.primary) body.includedPrimaryTypes = spec.primary;
-    else body.includedTypes = spec.types;
-    return body;
+  // Type filters use Nearby Search; text filters (escape rooms, Halal…) use Text
+  // Search. "All" runs eat & drink and things to do together and blends them.
+  let calls = 0;
+  const run = async (spec) => {
+    const endpoint = spec.text
+      ? 'https://places.googleapis.com/v1/places:searchText'
+      : 'https://places.googleapis.com/v1/places:searchNearby';
+    calls += 1;
+    let rows = (await googlePlaces(endpoint, pl.searchBody(spec, lat, lng, spec.text ? WIDE_RADIUS_M : RADIUS_M)))
+      .filter((p) => pl.isHangout(p, spec));
+    // Niche filters (bowling, comedy) can be sparse nearby: widen once.
+    if (rows.length < THIN_RESULTS && !spec.text) {
+      calls += 1;
+      const seen = new Set(rows.map((p) => p.id));
+      const wide = (await googlePlaces(endpoint, pl.searchBody(spec, lat, lng, WIDE_RADIUS_M)))
+        .filter((p) => pl.isHangout(p, spec) && !seen.has(p.id));
+      rows = rows.concat(wide);
+    }
+    return rows;
   };
-
-  const google = (body) => googlePlaces(endpoint, body);
 
   // Any failure talking to Google — thrown fetch (timeout/DNS/reset), a non-OK
   // status, or a JSON parse error — routes through the same stale-cache fallback.
   let raw;
-  let calls = 1;
   try {
-    raw = (await google(bodyFor(RADIUS_M))).filter((p) => isHangout(p, category));
-    // Niche categories (Gaming, Music) can be sparse nearby: widen once.
-    if (raw.length < THIN_RESULTS && !dietaryQuery) {
-      calls += 1;
-      const seen = new Set(raw.map((p) => p.id));
-      const wide = (await google(bodyFor(WIDE_RADIUS_M))).filter((p) => isHangout(p, category) && !seen.has(p.id));
-      raw = raw.concat(wide);
+    if (category) {
+      raw = pl.preferFirst(await run(pl.CATEGORY_QUERY[category]), pl.CATEGORY_QUERY[category]);
+    } else {
+      const [eatDrink, thingsToDo] = await Promise.all([run(pl.ALL_EAT_DRINK), run(pl.ALL_THINGS_TO_DO)]);
+      raw = pl.blendAll(eatDrink, thingsToDo);
     }
   } catch (err) {
     logger.error('placesSearch google error', err && err.message ? err.message : err);

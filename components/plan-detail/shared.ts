@@ -26,7 +26,7 @@ export const REACTION_ICON: Record<string, 'heart' | 'flame' | 'happy' | 'sparkl
   Wow: 'sparkles',
   No: 'thumbs-down',
 };
-export const CATEGORIES = ['Music', 'Food', 'Sports', 'Art', 'Gaming', 'Travel', 'Party', 'Study'] as const;
+export const CATEGORIES = ['Music', 'Food', 'Sports', 'Art', 'Gaming', 'Travel', 'Party', 'Study', 'Movies'] as const;
 
 export type DetailTab = 'Overview' | 'Poll' | 'Chat' | 'Moments';
 export type VisibleTab = { key: DetailTab; label: string };

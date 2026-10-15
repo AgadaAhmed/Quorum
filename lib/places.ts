@@ -50,15 +50,20 @@ export function titleForTime(venueName: string, when: Date): string {
 
 /** Map Google Places (New) type strings to Quorum's plan categories.
  *  Returns '' when nothing matches (plan category then left blank). */
+const GAMES = ['video_arcade', 'amusement_center', 'bowling_alley', 'go_karting_venue', 'miniature_golf_course',
+  'indoor_golf_course', 'paintball_center', 'adventure_sports_center', 'indoor_playground', 'ice_skating_rink'];
 export function mapGoogleTypesToCategory(types: string[] = []): string {
   const t = new Set(types || []);
-  if (t.has('bar') || t.has('night_club')) return 'Party';
+  const any = (list: string[]) => list.some((x) => t.has(x));
+  if (t.has('movie_theater')) return 'Movies';
+  if (any(GAMES)) return 'Gaming';
+  if (any(['live_music_venue', 'concert_hall', 'philharmonic_hall', 'opera_house'])) return 'Music';
+  if (any(['bar', 'night_club', 'pub', 'karaoke', 'comedy_club', 'wine_bar', 'cocktail_bar'])) return 'Party';
   if (t.has('restaurant') || t.has('cafe') || t.has('bakery') || t.has('meal_takeaway') || t.has('food')) return 'Food';
   if (t.has('gym') || t.has('stadium') || t.has('sports_complex')) return 'Sports';
-  if (t.has('art_gallery') || t.has('museum')) return 'Art';
-  if (t.has('movie_theater') || t.has('amusement_park') || t.has('bowling_alley')) return 'Party';
+  if (any(['art_gallery', 'museum', 'performing_arts_theater'])) return 'Art';
   if (t.has('library') || t.has('university') || t.has('book_store')) return 'Study';
-  if (t.has('tourist_attraction') || t.has('park') || t.has('lodging')) return 'Travel';
+  if (any(['tourist_attraction', 'park', 'zoo', 'aquarium', 'amusement_park', 'water_park', 'lodging'])) return 'Travel';
   return '';
 }
 

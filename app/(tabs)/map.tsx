@@ -32,21 +32,15 @@ import { openInMaps } from '../../lib/openInMaps';
 import { distanceKm, searchPlaces, type LatLng, type Place } from '../../lib/places';
 import { midpoint as middleOf, planPinLabel, travelLabel, whenLabel, worstTripKm, type MapPlan } from '../../lib/mapCore';
 import { regionFor } from '../../lib/region';
-import { CATEGORIES as PLAN_CATEGORIES } from '../../components/create-plan/shared';
+import { PLACE_FILTERS } from '../../lib/placeFilters';
 import { FontSize, FontWeight, Spacing, blockShadow, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 
 // Johannesburg — the fallback when GPS is denied or unavailable (ZA-only for now).
 const DEFAULT_CENTER: LatLng = { lat: -26.2041, lng: 28.0473 };
 
-const CATEGORY_PILLS = [
-  { label: 'All', value: '' },
-  ...PLAN_CATEGORIES.map((c) => ({ label: c, value: c })),
-  // Dietary filters route to a keyword search server-side (DIETARY_QUERY).
-  { label: 'Halal', value: 'Halal' },
-  { label: 'Vegan', value: 'Vegan' },
-  { label: 'Vegetarian', value: 'Vegetarian' },
-];
+// Place filters (cinemas, arcades, escape rooms…); '' = All.
+const CATEGORY_PILLS = PLACE_FILTERS;
 
 type Layers = { places: boolean; plans: boolean; friends: boolean };
 type Middle = { point: LatLng; who: string[]; worstKm: number };

@@ -131,6 +131,7 @@ const CATEGORIES = [
   { label: 'Travel', value: 'Travel' },
   { label: 'Party', value: 'Party' },
   { label: 'Study', value: 'Study' },
+  { label: 'Movies', value: 'Movies' },
 ];
 
 // ── Card (memoized) ──────────────────────────────────────────────────────────

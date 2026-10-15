@@ -55,6 +55,14 @@ describe('mapGoogleTypesToCategory', () => {
     expect(mapGoogleTypesToCategory(['library'])).toBe('Study');
     expect(mapGoogleTypesToCategory(['park'])).toBe('Travel');
   });
+  it('cinemas are Movies; arcades, bowling and the like are Gaming', () => {
+    expect(mapGoogleTypesToCategory(['movie_theater', 'point_of_interest'])).toBe('Movies');
+    expect(mapGoogleTypesToCategory(['video_arcade'])).toBe('Gaming');
+    expect(mapGoogleTypesToCategory(['bowling_alley', 'bar'])).toBe('Gaming');
+    expect(mapGoogleTypesToCategory(['karaoke'])).toBe('Party');
+    expect(mapGoogleTypesToCategory(['live_music_venue', 'bar'])).toBe('Music');
+    expect(mapGoogleTypesToCategory(['zoo'])).toBe('Travel');
+  });
   it('returns empty string for unknown/empty', () => {
     expect(mapGoogleTypesToCategory(['plumber'])).toBe('');
     expect(mapGoogleTypesToCategory([])).toBe('');

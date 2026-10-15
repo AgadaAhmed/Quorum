@@ -15,6 +15,7 @@ const CATEGORY_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
   Travel: 'airplane',
   Party: 'sparkles',
   Study: 'book',
+  Movies: 'film',
 };
 const DEFAULT_ICON: keyof typeof Ionicons.glyphMap = 'calendar';
 
