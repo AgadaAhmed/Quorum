@@ -53,6 +53,9 @@ export type ThemeDesign = {
   wobble?: boolean;
   /** Multiplier for borders 1px and thicker (hairlines are left alone). */
   borderScale: number;
+  /** Multiplier for padding, margins and gaps. Bigger type and thicker
+   *  borders need more room, or everything ends up jammed together. */
+  space?: number;
   fonts?: ThemeFonts;
   /** Shadow under blocks (filled, bordered boxes) and in place of the app's
    *  existing hard ink shadows. */
@@ -76,6 +79,7 @@ export const DEFAULT_DESIGN: ThemeDesign = { radius: 0, borderScale: 1 };
 const arcade: ThemeDesign = {
   radius: 0,
   borderScale: 2,
+  space: 1.3,
   fonts: {
     body: { family: 'VT323_400Regular', scale: 1.35 },
     bold: { family: 'VT323_400Regular', scale: 1.35, tracking: 0.5 },
@@ -95,6 +99,7 @@ const arcade: ThemeDesign = {
 const pinkDream: ThemeDesign = {
   radius: 22,
   borderScale: 1.5,
+  space: 1.15,
   fonts: {
     body: { family: 'Fredoka_400Regular' },
     medium: { family: 'Fredoka_500Medium' },
@@ -115,6 +120,7 @@ const pinkDream: ThemeDesign = {
 const comicPop: ThemeDesign = {
   radius: 4,
   borderScale: 2,
+  space: 1.25,
   fonts: {
     body: { family: 'ComicNeue_400Regular', scale: 1.05 },
     bold: { family: 'ComicNeue_700Bold', scale: 1.05 },
@@ -133,6 +139,7 @@ const comicPop: ThemeDesign = {
 const y2kChrome: ThemeDesign = {
   radius: 24,
   borderScale: 1.5,
+  space: 1.15,
   fonts: {
     body: { family: 'Exo2_400Regular' },
     medium: { family: 'Exo2_500Medium' },
@@ -155,6 +162,7 @@ const notebook: ThemeDesign = {
   radius: 10,
   wobble: true,
   borderScale: 1.5,
+  space: 1.15,
   fonts: {
     body: { family: 'Kalam_400Regular', scale: 1.05 },
     bold: { family: 'Kalam_700Bold', scale: 1.05 },
@@ -173,6 +181,7 @@ const notebook: ThemeDesign = {
 const artDeco: ThemeDesign = {
   radius: 0,
   borderScale: 0.5,
+  space: 1.1,
   fonts: {
     body: { family: 'JosefinSans_400Regular', scale: 1.05 },
     semibold: { family: 'JosefinSans_600SemiBold', scale: 1.05, tracking: 0.3 },
@@ -247,6 +256,15 @@ export function designFor(name: string): ThemeDesign {
 
 type Style = Record<string, unknown>;
 
+// Padding, margins and gaps a design gives more room (see ThemeDesign.space).
+const SPACE_KEYS = [
+  'padding', 'paddingTop', 'paddingBottom', 'paddingLeft', 'paddingRight', 'paddingHorizontal', 'paddingVertical',
+  'paddingStart', 'paddingEnd',
+  'margin', 'marginTop', 'marginBottom', 'marginLeft', 'marginRight', 'marginHorizontal', 'marginVertical',
+  'marginStart', 'marginEnd',
+  'gap', 'rowGap', 'columnGap',
+] as const;
+
 const BORDER_WIDTH_KEYS = [
   'borderWidth', 'borderTopWidth', 'borderBottomWidth', 'borderLeftWidth', 'borderRightWidth',
   'borderStartWidth', 'borderEndWidth',
@@ -314,6 +332,15 @@ export function designStyle(s: Style, d: ThemeDesign, fontsReady: boolean, textC
     }
   }
 
+  // More room around bigger type and heavier borders. Negative margins (a
+  // header pulling back a list's padding) scale the same way, so they still cancel.
+  if (d.space && d.space !== 1) {
+    for (const k of SPACE_KEYS) {
+      const v = s[k];
+      if (typeof v === 'number' && v !== 0) out[k] = Math.round(v * d.space);
+    }
+  }
+
   if (d.borderScale !== 1) {
     for (const k of BORDER_WIDTH_KEYS) {
       const v = s[k];
@@ -365,7 +392,7 @@ export function designStyle(s: Style, d: ThemeDesign, fontsReady: boolean, textC
 }
 
 const isDefault = (d: ThemeDesign) =>
-  d.radius === 0 && d.borderScale === 1 && !d.fonts && !d.shadow;
+  d.radius === 0 && d.borderScale === 1 && !d.fonts && !d.shadow && (!d.space || d.space === 1);
 
 /** Run a makeStyles() result through a design. Returns the input as-is for
  *  themes without one, so classic themes pay nothing. */

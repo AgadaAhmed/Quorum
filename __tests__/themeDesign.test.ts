@@ -166,3 +166,21 @@ describe('the six design themes', () => {
     }
   });
 });
+
+describe('spacing', () => {
+  const roomy: ThemeDesign = { ...DEFAULT_DESIGN, space: 1.25 };
+  it('gives padding, margins and gaps more room', () => {
+    const out = designStyle({ padding: 8, marginHorizontal: 16, gap: 4, rowGap: 6, paddingVertical: 10 }, roomy, true);
+    expect(out).toMatchObject({ padding: 10, marginHorizontal: 20, gap: 5, rowGap: 8, paddingVertical: 13 });
+  });
+  it('leaves zero and percentages alone, and keeps negative margins cancelling', () => {
+    const out = designStyle({ margin: 0, paddingLeft: '10%', marginHorizontal: -16 }, roomy, true);
+    expect(out.margin).toBe(0);
+    expect(out.paddingLeft).toBe('10%');
+    expect(out.marginHorizontal).toBe(-20);
+  });
+  it('every design theme breathes; classic themes are untouched', () => {
+    for (const d of Object.values(DESIGNS)) expect(d.space).toBeGreaterThan(1);
+    expect(applyDesign({ a: { padding: 8 } }, DEFAULT_DESIGN, true)).toEqual({ a: { padding: 8 } });
+  });
+});
