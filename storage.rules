@@ -69,11 +69,17 @@ service firebase.storage {
     // Tickets (path: tickets/{planId}/{forUid}/{file}): someone in the plan uploads
     // a ticket (PDF or image, <=10MB) for someone in the plan, stamped with who
     // uploaded it. Only that person and the uploader can open or remove it.
+    // One read of the plan for both checks: Storage caps how many Firestore
+    // lookups a rule may make (exists + get + get was refused live).
+    function ticketPeopleOk(planId, forUid) {
+      let people = firestore.get(/databases/(default)/documents/plans/$(planId)).data.participants;
+      return request.auth.uid in people && forUid in people;
+    }
     match /tickets/{planId}/{forUid}/{file} {
       allow read, delete: if isAuth()
         && (request.auth.uid == forUid || resource.metadata.uploadedBy == request.auth.uid);
-      allow create: if planParticipant(planId)
-        && forUid in firestore.get(/databases/(default)/documents/plans/$(planId)).data.participants
+      allow create: if isAuth()
+        && ticketPeopleOk(planId, forUid)
         && request.resource.metadata.uploadedBy == request.auth.uid
         && request.resource.size <= 10 * 1024 * 1024
         && (request.resource.contentType == 'application/pdf' || request.resource.contentType.matches('image/.*'));
