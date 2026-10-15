@@ -149,7 +149,7 @@ export default function ChipInCard({
         )}
       </View>
       {ci.mode === 'split' && (
-        <Text style={styles.sub}>{formatRand(ci.amount)} split {going.length} ways</Text>
+        <Text style={styles.sub}>{formatRand(ci.amount)} split {going.length} {going.length === 1 ? 'way' : 'ways'}</Text>
       )}
       {!!ci.payTo && (
         <TouchableOpacity
@@ -164,7 +164,9 @@ export default function ChipInCard({
       )}
       <Text style={styles.sub}>Quorum doesn’t handle money. Pay {isHost ? 'you' : hostName} directly.</Text>
 
-      <Text style={styles.progress}>{paidCount} of {goingNotHost.length} paid</Text>
+      <Text style={styles.progress}>
+        {goingNotHost.length ? `${paidCount} of ${goingNotHost.length} paid` : 'Nobody else is going yet'}
+      </Text>
       {goingNotHost.map((u) => {
         const st = paidStatus(plan, members, u);
         return (
