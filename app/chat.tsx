@@ -80,6 +80,8 @@ import StickerMessage, { type StickerRef } from '../components/chat/StickerMessa
 import StickerPicker from '../components/StickerPicker';
 import ReactionsSheet from '../components/chat/ReactionsSheet';
 import MuteSheet from '../components/chat/MuteSheet';
+import VoiceRecorderBar, { type RecorderEnd } from '../components/chat/VoiceRecorderBar';
+import VoiceMessage, { VoicePlayerContext, useVoicePlayer } from '../components/chat/VoiceMessage';
 import { subscribePrivateProfile } from '../lib/privateProfile';
 import { muteChat } from '../lib/quiet';
 import { muteLabel, type MuteOption } from '../lib/quietCore';
@@ -114,8 +116,11 @@ type PinnedRef = { id: string; text: string; by: string; byName: string };
 type Message = {
   id: string;
   text?: string;
-  type?: 'text' | 'image' | 'gif' | 'place' | 'location' | 'sticker';
+  type?: 'text' | 'image' | 'gif' | 'place' | 'location' | 'sticker' | 'voice';
   sticker?: StickerRef;
+  /** Voice notes: the recording (chat-media/…) and its length. */
+  audioUrl?: string;
+  durationMs?: number;
   imageUrl?: string;
   gifUrl?: string;
   place?: SharedPlace;
@@ -345,6 +350,8 @@ const ChatBubble = memo(function ChatBubble({
                 autoplay
                 accessibilityIgnoresInvertColors
               />
+            ) : message.type === 'voice' && message.audioUrl ? (
+              <VoiceMessage id={message.id} url={message.audioUrl} durationMs={message.durationMs} isOwn={isOwn} />
             ) : message.type === 'image' && message.imageUrl ? (
               <Image source={{ uri: message.imageUrl }} style={styles.chatImage} resizeMode="cover" />
             ) : message.type === 'place' && message.place ? (
@@ -444,6 +451,9 @@ export default function ChatScreen({
   const [mutedChats, setMutedChats] = useState<Record<string, number>>({});
   const [showMute, setShowMute] = useState(false);
   const [pinned, setPinned] = useState<PinnedRef | null>(null);
+  // Voice notes: one player for the chat; the recorder replaces the composer.
+  const voicePlayer = useVoicePlayer();
+  const [recording, setRecording] = useState(false);
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
   const [typingNames, setTypingNames] = useState<Record<string, string>>({});
   const flatListRef = useRef<FlatList<Message>>(null);
@@ -943,6 +953,49 @@ export default function ChatScreen({
     }
   }, [ROOM_ID, senderName, showToast, uid, uploading, touchRoom]);
 
+  // A recorded voice note → chat-media/{room}/… → a 'voice' message.
+  const sendVoice = useCallback(
+    async (uri: string, durationMs: number) => {
+      setRecording(false);
+      if (!uid) return;
+      const reply = replyDraft;
+      setReplyDraft(null);
+      setUploading(true);
+      try {
+        const blob = await (await fetch(uri)).blob();
+        const randomId = Math.random().toString(36).slice(2) + Date.now().toString(36);
+        const storageRef = ref(storage, `chat-media/${ROOM_ID}/${randomId}.m4a`);
+        await uploadBytes(storageRef, blob, { contentType: 'audio/mp4' });
+        const audioUrl = await getDownloadURL(storageRef);
+        await addDoc(collection(db, 'chats', ROOM_ID, 'messages'), {
+          type: 'voice',
+          audioUrl,
+          durationMs: Math.round(durationMs),
+          senderId: uid,
+          senderName: senderName || auth.currentUser?.displayName || 'User',
+          timestamp: serverTimestamp(),
+          ...(reply ? { replyTo: reply } : {}),
+        });
+        touchRoom(previewOf({ type: 'voice', durationMs }));
+      } catch {
+        setReplyDraft(reply);
+        showToast('Voice note not sent. Try again.', 'error');
+      } finally {
+        setUploading(false);
+      }
+    },
+    [uid, replyDraft, ROOM_ID, senderName, touchRoom, showToast]
+  );
+  const endRecording = useCallback(
+    (why: RecorderEnd) => {
+      setRecording(false);
+      if (why === 'denied') showToast('Allow the microphone for Quorum in your phone settings to send voice notes', 'error');
+      else if (why === 'short') showToast('Too short. Tap the mic, talk, then send.', 'info');
+      else if (why === 'error') showToast('Couldn’t start recording. Try again.', 'error');
+    },
+    [showToast]
+  );
+
   const handleGifSelected = useCallback(
     async (gif: GifResult) => {
       setShowGifPicker(false);
@@ -1288,6 +1341,7 @@ export default function ChatScreen({
             <SkeletonChatBubble own={true} />
           </View>
         ) : (
+          <VoicePlayerContext.Provider value={voicePlayer}>
           <FlatList
             ref={flatListRef}
             data={reversedMessages}
@@ -1318,6 +1372,7 @@ export default function ChatScreen({
               </View>
             }
           />
+          </VoicePlayerContext.Provider>
         )}
 
         {/* Scrolled up reading history → a way back down, with how many arrived. */}
@@ -1390,7 +1445,11 @@ export default function ChatScreen({
           </View>
         ) : null}
 
+        {recording ? (
+          <VoiceRecorderBar onSend={sendVoice} onEnd={endRecording} />
+        ) : (
         <Composer
+          onVoice={chatKind === 'global' ? undefined : () => setRecording(true)}
           value={input}
           onChangeText={handleInputChange}
           onSend={sendMessage}
@@ -1403,6 +1462,7 @@ export default function ChatScreen({
           onPlace={() => setShowPlacePicker(true)}
           onLocation={() => handleShareLocation()}
         />
+        )}
       </KeyboardAvoidingView>
 
       {/* Reaction picker modal */}

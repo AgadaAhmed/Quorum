@@ -39,11 +39,13 @@ type Props = {
   onSticker: () => void;
   onPlace: () => void;
   onLocation: () => void;
+  /** Shows a mic (record a voice note) while there's nothing typed. */
+  onVoice?: () => void;
 };
 
 export default function Composer({
   value, onChangeText, onSend, canSend, uploading, placeholder = 'Message',
-  onPhoto, onGif, onSticker, onPlace, onLocation,
+  onPhoto, onGif, onSticker, onPlace, onLocation, onVoice,
 }: Props) {
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
@@ -118,6 +120,24 @@ export default function Composer({
             textAlignVertical="center"
             accessibilityLabel="Message"
           />
+          {onVoice && !canSend ? (
+            <View style={styles.sendSlot}>
+              <PressableScale
+                style={styles.micBtn}
+                pressedScale={0.9}
+                onPress={() => {
+                  setTrayOpen(false);
+                  onVoice();
+                }}
+                disabled={uploading}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel="Record a voice note"
+              >
+                <Ionicons name="mic-outline" size={21} color={Colors.text} />
+              </PressableScale>
+            </View>
+          ) : (
           <Animated.View style={[styles.sendSlot, sendStyle]} pointerEvents={canSend ? 'auto' : 'none'}>
             <PressableScale
               style={styles.sendBtn}
@@ -132,6 +152,7 @@ export default function Composer({
               <Ionicons name="arrow-up" size={20} color={Colors.background} />
             </PressableScale>
           </Animated.View>
+          )}
         </View>
       </View>
     </View>
@@ -231,6 +252,13 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     lineHeight: 21,
   },
   sendSlot: { paddingBottom: 3 },
+  micBtn: {
+    width: SEND,
+    height: SEND,
+    borderRadius: SEND / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   sendBtn: {
     width: SEND,
     height: SEND,
