@@ -12,6 +12,7 @@ export type FeedItem = {
   planId: string | null;
   roomId: string | null;
   ideaId: string | null;
+  squadId: string | null;
   read: boolean;
   count: number;
   updatedAtMs: number;
@@ -29,6 +30,7 @@ export function feedFromDocs(docs: { id: string; data: any }[]): FeedItem[] {
       planId: str(data?.planId) || null,
       roomId: str(data?.roomId) || null,
       ideaId: str(data?.ideaId) || null,
+      squadId: str(data?.squadId) || null,
       read: data?.read !== false,
       count: Math.max(0, Math.floor(Number(data?.count)) || 0),
       updatedAtMs: planStartMs(data?.updatedAt) ?? 0,
@@ -53,6 +55,8 @@ export function feedTarget(item: FeedItem): Target | null {
   if (item.type === 'plan_reminder_2h' && item.planId) {
     return { pathname: '/plan-detail', params: { id: item.planId, onMyWay: '1' } };
   }
+  if (item.type === 'streak' && item.squadId) return { pathname: '/squad', params: { id: item.squadId } };
+  if (item.type === 'album' && item.planId) return { pathname: '/plan-detail', params: { id: item.planId, tab: 'Moments' } };
   if (item.planId) return { pathname: '/plan-detail', params: { id: item.planId } };
   return null;
 }
@@ -72,6 +76,11 @@ const ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
   free_match: 'sunny-outline',
   weekly: 'calendar-outline',
   idea_ready: 'bulb-outline',
+  did_it_happen: 'help-circle-outline',
+  happened: 'sparkles-outline',
+  album: 'images-outline',
+  chip_in: 'cash-outline',
+  streak: 'flame-outline',
 };
 
 export const feedIcon = (type: string): keyof typeof Ionicons.glyphMap => ICONS[type] ?? 'notifications-outline';

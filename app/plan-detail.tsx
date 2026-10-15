@@ -114,7 +114,7 @@ const ALL_REACTIONS = '__all__';
 
 export default function PlanDetailScreen() {
   const router = useRouter();
-  const { id, onMyWay: onMyWayParam } = useLocalSearchParams<{ id: string; onMyWay?: string }>();
+  const { id, onMyWay: onMyWayParam, tab: tabParam } = useLocalSearchParams<{ id: string; onMyWay?: string; tab?: string }>();
   const { showToast } = useToast();
   const [plan, setPlan] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -155,6 +155,17 @@ export default function PlanDetailScreen() {
       setActiveTab('Overview');
     }
   }, [visibleTabs, activeTab]);
+  // Opened from a notification for one tab (e.g. new album photos): switch once
+  // the plan has loaded and the tab exists.
+  const tabParamApplied = useRef(false);
+  useEffect(() => {
+    if (tabParamApplied.current || !tabParam) return;
+    const wanted = visibleTabs.find((t) => t.key === tabParam);
+    if (wanted) {
+      tabParamApplied.current = true;
+      setActiveTab(wanted.key as DetailTab);
+    }
+  }, [tabParam, visibleTabs]);
 
   // Safety features
   const [timerActive, setTimerActive] = useState(false);

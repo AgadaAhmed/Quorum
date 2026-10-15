@@ -214,6 +214,10 @@ function RootNavigator() {
       } else if (type === 'plan_reminder_2h' && planId) {
         // "2 hours to go. Tap if you're on your way." → straight to On my way.
         router.push({ pathname: '/plan-detail', params: { id: planId, onMyWay: '1' } });
+      } else if (type === 'streak' && data.squadId) {
+        router.push({ pathname: '/squad', params: { id: String(data.squadId) } } as any);
+      } else if (type === 'album' && planId) {
+        router.push({ pathname: '/plan-detail', params: { id: planId, tab: 'Moments' } });
       } else if (planId) {
         router.push({ pathname: '/plan-detail', params: { id: planId } });
       } else if (type === 'friend_request' || type === 'friend_accepted') {

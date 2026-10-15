@@ -11,7 +11,7 @@ describe('notification list', () => {
     ]);
     expect(items.map((i) => i.id)).toEqual(['dm-dm__a__b', 'chat-p1', 'weird']);
     expect(items[1]).toEqual({
-      id: 'chat-p1', type: 'chat', title: 'Braai', body: 'Ann: hi', planId: 'p1', roomId: null, ideaId: null, read: false, count: 3, updatedAtMs: 200,
+      id: 'chat-p1', type: 'chat', title: 'Braai', body: 'Ann: hi', planId: 'p1', roomId: null, ideaId: null, squadId: null, read: false, count: 3, updatedAtMs: 200,
     });
     expect(items[2]).toMatchObject({ type: 'other', title: '', body: '', read: true, count: 0, updatedAtMs: 0 });
   });
@@ -50,6 +50,21 @@ describe('notification list', () => {
     expect(feedTarget(weekly)).toEqual({ pathname: '/planner', params: {} });
     expect(feedTarget(idea)).toEqual({ pathname: '/ideas', params: { focus: 'i9' } });
     expect(feedIcon('idea_ready')).toBe('bulb-outline');
+  });
+
+  it('opens the squad for a streak and the album for new photos', () => {
+    const [streak, album, recap, chipIn] = feedFromDocs([
+      row('1', { type: 'streak', squadId: 's1', updatedAt: { toMillis: () => 4 } }),
+      row('2', { type: 'album', planId: 'p1', updatedAt: { toMillis: () => 3 } }),
+      row('3', { type: 'did_it_happen', planId: 'p2', updatedAt: { toMillis: () => 2 } }),
+      row('4', { type: 'chip_in', planId: 'p3', updatedAt: { toMillis: () => 1 } }),
+    ]);
+    expect(feedTarget(streak)).toEqual({ pathname: '/squad', params: { id: 's1' } });
+    expect(feedTarget(album)).toEqual({ pathname: '/plan-detail', params: { id: 'p1', tab: 'Moments' } });
+    expect(feedTarget(recap)).toEqual({ pathname: '/plan-detail', params: { id: 'p2' } });
+    expect(feedTarget(chipIn)).toEqual({ pathname: '/plan-detail', params: { id: 'p3' } });
+    expect(feedIcon('streak')).toBe('flame-outline');
+    expect(feedIcon('chip_in')).toBe('cash-outline');
   });
 
   it('has an icon for every kind', () => {
