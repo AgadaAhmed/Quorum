@@ -1,3 +1,5 @@
+import { useBusy } from '../../lib/calendarBusy';
+import { tonightHint } from '../../lib/calendarCore';
 import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -36,6 +38,8 @@ export default function FreeNowBar() {
   const live = useMemo(() => liveFree(friends), [friends]);
   const people = useUsers(live.slice(0, MAX_FACES).map((f) => f.uid));
   const myLive = mine && mine.untilMs > Date.now() ? mine : null;
+  // Calendar clashes on: "Your calendar's clear tonight" before you say so.
+  const hint = tonightHint(useBusy());
 
   const toggle = async (kind: FreeWindow) => {
     if (!circle.uid || busy) return;
@@ -57,6 +61,7 @@ export default function FreeNowBar() {
 
   if (!circle.uid) return null;
   return (
+    <View>
     <View style={styles.bar}>
       <Text style={styles.label}>FREE?</Text>
       {(['tonight', 'weekend'] as const).map((kind) => {
@@ -102,10 +107,13 @@ export default function FreeNowBar() {
         <Ionicons name="chevron-forward" size={14} color={Colors.textMuted} />
       </TouchableOpacity>
     </View>
+    {hint && !myLive ? <Text style={styles.hint}>{hint}</Text> : null}
+    </View>
   );
 }
 
 const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
+  hint: { color: Colors.textSecondary, fontSize: FontSize.xs, marginHorizontal: Spacing.container, marginTop: -4, marginBottom: Spacing.sm },
   bar: {
     flexDirection: 'row',
     alignItems: 'center',

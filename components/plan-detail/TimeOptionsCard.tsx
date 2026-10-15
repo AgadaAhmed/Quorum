@@ -38,6 +38,8 @@ export default function TimeOptionsCard({
   onLock,
   onJoin,
   busy,
+  clashFor,
+  onTickFree,
 }: {
   plan: CoordinationPlan & { requiredVotes?: number };
   uid: string;
@@ -50,6 +52,10 @@ export default function TimeOptionsCard({
   /** Public plan with room, viewer not in it: join so they can pick times. */
   onJoin?: () => void;
   busy: boolean;
+  /** Calendar clashes on: "Busy 14:00–16:00 in your calendar" for a time, else null. */
+  clashFor?: (startMs: number) => string | null;
+  /** Calendar clashes on and nothing ticked yet: tick the times your calendar's free. */
+  onTickFree?: () => void;
 }) {
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
@@ -80,8 +86,17 @@ export default function TimeOptionsCard({
           : `People in the plan are picking a time. The first to reach ${required} locks in.`}
       </Text>
 
+      {isParticipant && onTickFree && mine.size === 0 ? (
+        <TouchableOpacity style={styles.tickFree} onPress={onTickFree} disabled={busy} accessibilityRole="button"
+          accessibilityLabel="Tick the times your calendar is free">
+          <Ionicons name="calendar-clear-outline" size={16} color={Colors.text} />
+          <Text style={styles.tickFreeText}>Tick the times my calendar’s free</Text>
+        </TouchableOpacity>
+      ) : null}
       {rows.map((o) => {
         const label = optionLabel(o.start);
+        const startMs = planStartMs(o.start);
+        const clash = clashFor && startMs != null ? clashFor(startMs) : null;
         const past = (planStartMs(o.start) ?? 0) <= now;
         const lead = o.id === leadId;
         const ticked = mine.has(o.id);
@@ -111,6 +126,7 @@ export default function TimeOptionsCard({
               <Text style={styles.count}>
                 {o.count} of {required} can make it
               </Text>
+              {clash && !past ? <Text style={styles.clash}>{clash}</Text> : null}
               <View style={styles.bar}>
                 <View style={[styles.barFill, { width: `${pct * 100}%` }]} />
               </View>
@@ -194,6 +210,12 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   tickOn: { backgroundColor: Colors.primary, borderColor: Colors.primary },
   body: { flex: 1 },
   labelRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
+  clash: { color: Colors.text, fontSize: FontSize.xs, fontWeight: FontWeight.heavy, marginTop: 2 },
+  tickFree: {
+    flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', marginBottom: Spacing.sm,
+    paddingHorizontal: 12, paddingVertical: 8, borderWidth: 2, borderColor: Colors.borderStrong, borderRadius: Radius.md,
+  },
+  tickFreeText: { color: Colors.text, fontSize: FontSize.sm, fontWeight: FontWeight.heavy },
   label: { color: Colors.text, fontSize: FontSize.md, fontWeight: FontWeight.bold },
   leadTag: {
     color: Colors.primary,

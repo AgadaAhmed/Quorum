@@ -63,6 +63,8 @@ import { shareStoryCard } from '../lib/storyShare';
 import MomentDropBanner from '../components/plan-detail/MomentDropBanner';
 import TicketsCard from '../components/plan-detail/TicketsCard';
 import StopsCard from '../components/plan-detail/StopsCard';
+import { useBusy } from '../lib/calendarBusy';
+import { clashLine, clashWith, freeOptionIds } from '../lib/calendarCore';
 import { planStartMs } from '../lib/mapCore';
 import PollTab from '../components/plan-detail/PollTab';
 import SOSModal from '../components/plan-detail/SOSModal';
@@ -551,6 +553,27 @@ export default function PlanDetailScreen() {
     }
   };
 
+  // Calendar clashes (on this phone only, when turned on in Settings).
+  const busyBlocks = useBusy();
+  const clashFor = useMemo(
+    () => (busyBlocks ? (startMs: number) => { const c = clashWith(busyBlocks, startMs); return c ? clashLine(c) : null; } : undefined),
+    [busyBlocks],
+  );
+  const handleTickFree = async () => {
+    if (!plan || !uid || !busyBlocks) return;
+    const free = freeOptionIds((plan.timeOptions || []).map((o: any) => ({ id: o.id, startMs: planStartMs(o.start) })), busyBlocks);
+    if (!free.length) return showToast('Your calendar’s busy for all of these', 'info');
+    setTimeBusy(true);
+    try {
+      await setAvailability(plan.id, uid, free);
+      showToast(`Ticked ${free.length} ${free.length === 1 ? 'time' : 'times'}. Change any you like`);
+    } catch {
+      showToast('Couldn\'t save your times', 'error');
+    } finally {
+      setTimeBusy(false);
+    }
+  };
+
   const handleLockTime = (optionId: string, label: string) => {
     if (!plan) return;
     Alert.alert(`Lock ${label}?`, 'Everyone in the plan is told it\'s on. People who can\'t make it stay in the plan.', [
@@ -976,6 +999,16 @@ export default function PlanDetailScreen() {
           )}
           <WeatherChip plan={plan} />
           <VenueChecks plan={plan} />
+          {(() => {
+            const start = planStartMs(plan.startAt) ?? planStartMs(plan.dateTimestamp);
+            const c = clashFor && start != null && start > Date.now() ? clashFor(start) : null;
+            return c ? (
+              <View style={styles.clashRow} accessible accessibilityLabel={`Heads up: ${c}`}>
+                <Ionicons name="calendar-clear-outline" size={14} color={Colors.text} />
+                <Text style={styles.clashText}>{c}</Text>
+              </View>
+            ) : null;
+          })()}
           <View style={styles.metaItem}>
             <Ionicons name={plan.isPublic ? 'globe-outline' : 'lock-closed-outline'} size={14} color={Colors.textMuted} />
             <Text style={styles.metaText}>{plan.isPublic ? 'Public' : 'Private'}</Text>
@@ -1276,6 +1309,8 @@ export default function PlanDetailScreen() {
             onLock={handleLockTime}
             onJoin={plan.isPublic && !isParticipant && !showWaitlist ? handleJoinWaitlist : undefined}
             busy={timeBusy || waitBusy}
+            clashFor={clashFor}
+            onTickFree={busyBlocks ? handleTickFree : undefined}
           />
         </AnimatedCard>
       ) : (
@@ -2072,6 +2107,8 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   btnRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   // Tabs
   dropWrap: { paddingHorizontal: Spacing.md },
+  clashRow: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: Spacing.sm },
+  clashText: { color: Colors.text, fontSize: FontSize.sm, fontWeight: FontWeight.heavy },
   dropToggle: {
     flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, marginHorizontal: Spacing.md, marginBottom: Spacing.sm,
     padding: Spacing.sm, borderWidth: 1.5, borderColor: Colors.border, borderRadius: Radius.md,

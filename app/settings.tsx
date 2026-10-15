@@ -27,6 +27,7 @@ import { getPushDiagnostics, registerPushToken, type PushDiagnostics } from '../
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { DEFAULT_QUIET, fromHhmm, quietFrom, toHhmm, type QuietHours } from '../lib/quietCore';
 import { saveQuietHours } from '../lib/quiet';
+import { calendarClashesOn, setCalendarClashes } from '../lib/calendarBusy';
 
 type IconName = keyof typeof Ionicons.glyphMap;
 
@@ -77,6 +78,14 @@ export default function SettingsScreen() {
   const [reRegistering, setReRegistering] = useState(false);
   const [quiet, setQuiet] = useState<QuietHours>(DEFAULT_QUIET);
   const [pickingQuiet, setPickingQuiet] = useState<'from' | 'to' | null>(null);
+  const [calendarOn, setCalendarOn] = useState(false);
+  useEffect(() => { calendarClashesOn().then(setCalendarOn); }, []);
+  const onToggleCalendar = useCallback(async (v: boolean) => {
+    Haptics.selectionAsync();
+    const r = await setCalendarClashes(v);
+    if (r === 'denied') showToast('Allow calendar access for Quorum in your phone settings', 'error');
+    setCalendarOn(r === 'on');
+  }, [showToast]);
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
 
@@ -424,6 +433,14 @@ export default function SettingsScreen() {
         {/* Privacy */}
         <Text style={styles.sectionLabel}>Privacy</Text>
         <View style={styles.section}>
+          <SettingRow
+            label="Calendar clashes"
+            description="Mark plans and times that clash with your phone’s calendar. Your calendar never leaves your phone."
+            value={calendarOn}
+            onValueChange={onToggleCalendar}
+            icon="calendar-clear-outline"
+          />
+          <View style={styles.divider} />
           <SettingRow
             label="Appear in Search"
             description="Allow other users to find you by name or username"
