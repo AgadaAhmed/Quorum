@@ -6,7 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { auth } from '../lib/firebase';
 import { ackSos, agoLabel, EMERGENCY_NUMBERS, isFresh, subscribeAlert, type SosAlert } from '../lib/sos';
-import { openInMaps } from '../lib/openInMaps';
+import { openDirections } from '../lib/openInMaps';
 import { dmRoomId } from '../lib/dm';
 import { useToast } from '../components/Toast';
 import { SOS_RED } from '../components/sos/HoldButton';
@@ -114,7 +114,7 @@ export default function SosWatchScreen() {
         </TouchableOpacity>
         <View style={styles.row}>
           <Action icon="navigate" label="Directions" disabled={!point}
-            onPress={() => point && openInMaps({ name: `${first}'s location`, lat: point.lat, lng: point.lng })} />
+            onPress={() => point && openDirections({ name: `${first}'s location`, lat: point.lat, lng: point.lng })} />
           <Action icon="chatbubble" label="Message"
             onPress={() => router.push({ pathname: '/chat', params: { roomId: dmRoomId(uid, alert.ownerId), kind: 'dm', title: first } } as any)} />
         </View>

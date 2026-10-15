@@ -28,7 +28,7 @@ import { subscribeAlertsForMe, type SosAlert } from '../../lib/sos';
 import { useUsers } from '../../hooks/useUsers';
 import { useMapPlans } from '../../hooks/useMapPlans';
 import { dmRoomId } from '../../lib/dm';
-import { openInMaps } from '../../lib/openInMaps';
+import { openDirections, openInMaps } from '../../lib/openInMaps';
 import { distanceKm, searchPlaces, type LatLng, type Place } from '../../lib/places';
 import { midpoint as middleOf, planPinLabel, travelLabel, whenLabel, worstTripKm, type MapPlan } from '../../lib/mapCore';
 import { regionFor } from '../../lib/region';
@@ -267,7 +267,7 @@ export default function MapScreen() {
       onClose={() => setSelectedPlanId(null)} />
   ) : dropped ? (
     <DropCard label={dropped.label} km={distanceKm(live.me ?? base, dropped.point)} onStart={startAtDropped}
-      onDirections={() => openInMaps({ name: dropped.label, lat: dropped.point.lat, lng: dropped.point.lng })}
+      onDirections={() => openDirections({ name: dropped.label, lat: dropped.point.lat, lng: dropped.point.lng })}
       onClose={() => setDropped(null)} />
   ) : selected ? (
     <VenuePreview
@@ -276,7 +276,7 @@ export default function MapScreen() {
       center={live.me ?? base}
       onStart={() => setStartAt(selected)}
       onReviews={() => setReviewsFor(selected)}
-      onDirections={() => openInMaps({ name: selected.name, address: selected.address, placeId: selected.placeId, lat: selected.lat, lng: selected.lng })}
+      onDirections={() => openDirections({ name: selected.name, address: selected.address, placeId: selected.placeId, lat: selected.lat, lng: selected.lng })}
       onClose={() => setSelectedId(null)}
     />
   ) : null;

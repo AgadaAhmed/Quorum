@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import Avatar from '../Avatar';
 import type { LatLng } from '../../lib/geo';
 import { areaName } from '../../lib/liveLocation';
+import { openDirections } from '../../lib/openInMaps';
 import { compass, freshness, kmh, separation } from '../../lib/liveLocationCore';
 import type { MiniUser } from '../../hooks/useUsers';
 import type { MapFriend } from './QuorumMap';
@@ -65,9 +66,20 @@ export default function FriendCard({ f, user, me, meAccuracy, onClose, onMessage
           <Ionicons name="close" size={20} color={Colors.text} />
         </TouchableOpacity>
       </View>
-      <TouchableOpacity style={styles.message} onPress={onMessage} accessibilityRole="button" accessibilityLabel={`Message ${name}`}>
-        <Text style={styles.messageText}>Message {name}</Text>
-      </TouchableOpacity>
+      <View style={styles.actions}>
+        <TouchableOpacity style={[styles.message, styles.flex]} onPress={onMessage} accessibilityRole="button" accessibilityLabel={`Message ${name}`}>
+          <Text style={styles.messageText}>Message {name}</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.directions}
+          onPress={() => openDirections({ name: `${name}'s location`, lat: f.lat, lng: f.lng })}
+          accessibilityRole="link"
+          accessibilityLabel={`Directions to ${name}`}
+        >
+          <Ionicons name="navigate-outline" size={16} color={Colors.text} />
+          <Text style={styles.directionsText}>Directions</Text>
+        </TouchableOpacity>
+      </View>
     </View>
   );
 }
@@ -78,6 +90,10 @@ const makeStyles = (Colors: ThemePalette) =>
   StyleSheet.create({
     card: { backgroundColor: Colors.background, borderWidth: 2, borderColor: Colors.border, padding: Spacing.sm, ...blockShadow(Colors, 4) },
     row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+    flex: { flex: 1 },
+    actions: { flexDirection: 'row', gap: Spacing.xs, marginTop: Spacing.sm },
+    directions: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: Spacing.sm, borderWidth: 2, borderColor: Colors.border },
+    directionsText: { ...mono, color: Colors.text },
     avatar: { width: 44, height: 44, borderRadius: Radius.round },
     avatarFallback: { width: 44, height: 44, borderRadius: Radius.round, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.surfaceRaised, borderWidth: 2, borderColor: Colors.border },
     avatarInitial: { color: Colors.text, fontWeight: FontWeight.heavy },
@@ -86,6 +102,6 @@ const makeStyles = (Colors: ThemePalette) =>
     meta: { ...mono, color: Colors.textSecondary },
     area: { ...mono, color: Colors.text },
     apart: { ...mono, color: Colors.textMuted },
-    message: { marginTop: Spacing.sm, borderWidth: 2, borderColor: Colors.border, paddingVertical: 8, alignItems: 'center' },
+    message: { borderWidth: 2, borderColor: Colors.border, paddingVertical: 8, alignItems: 'center' },
     messageText: { ...mono, color: Colors.text },
   });
