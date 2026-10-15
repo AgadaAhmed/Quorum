@@ -34,6 +34,11 @@ export type PlanMember = {
   paid?: boolean;
   /** Pick a place together: their yes/no per shortlisted place. */
   swipes?: Record<string, boolean>;
+  /** Lift club: the seats they offer (they're driving)… */
+  ride?: { seats: number; from: string } | null;
+  /** …or whose car they have a seat in (set by the server). */
+  rideWith?: string | null;
+  rideWithAtMs?: number | null;
 };
 
 /** The plan fields these helpers read (app and website plans share them). */
@@ -235,6 +240,12 @@ function swipesFrom(v: unknown): Record<string, boolean> {
   return Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([, x]) => typeof x === 'boolean')) as Record<string, boolean>;
 }
 
+/** A driver's offer as stored (1–7 seats), or null. */
+function rideFrom(v: any): { seats: number; from: string } | null {
+  if (!v || typeof v !== 'object' || !Number.isInteger(v.seats) || v.seats < 1) return null;
+  return { seats: Math.min(7, v.seats), from: typeof v.from === 'string' ? v.from.slice(0, 60) : '' };
+}
+
 export function membersFromDocs(docs: { id: string; data: any }[]): PlanMember[] {
   return docs.map(({ id, data }) => ({
     uid: id,
@@ -244,6 +255,9 @@ export function membersFromDocs(docs: { id: string; data: any }[]): PlanMember[]
     happened: data?.happened === true ? true : data?.happened === false ? false : null,
     paid: data?.paid === true,
     swipes: swipesFrom(data?.swipes),
+    ride: rideFrom(data?.ride),
+    rideWith: typeof data?.rideWith === 'string' && data.rideWith ? data.rideWith : null,
+    rideWithAtMs: planStartMs(data?.rideWithAt) ?? null,
   }));
 }
 

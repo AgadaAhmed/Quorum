@@ -84,6 +84,8 @@ const ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
   weather: 'rainy-outline',
   place_pick: 'albums-outline',
   place_match: 'sparkles-outline',
+  lift_seat: 'car-outline',
+  lift_gone: 'car-outline',
 };
 
 export const feedIcon = (type: string): keyof typeof Ionicons.glyphMap => ICONS[type] ?? 'notifications-outline';

@@ -87,6 +87,7 @@ import CalendarPrompt from '../components/plan-detail/CalendarPrompt';
 import DidItHappenCard from '../components/plan-detail/DidItHappenCard';
 import WeatherChip from '../components/plan-detail/WeatherChip';
 import PickPlaceCard from '../components/plan-detail/PickPlaceCard';
+import LiftsCard from '../components/plan-detail/LiftsCard';
 import ChipInCard from '../components/plan-detail/ChipInCard';
 import LastTime from '../components/plan-detail/LastTime';
 import {
@@ -1364,6 +1365,11 @@ export default function PlanDetailScreen() {
           nameOf={(u) => participantNames[u] || 'Someone'}
           hostName={creatorName || 'the host'}
         />
+      )}
+
+      {/* Lifts: seats in each other's cars, or an Uber / Bolt to the venue */}
+      {isParticipant && (
+        <LiftsCard plan={plan} uid={uid} members={members} nameOf={(u) => participantNames[u] || 'Someone'} />
       )}
 
       {/* Participants */}
