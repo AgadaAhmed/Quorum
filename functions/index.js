@@ -1156,6 +1156,10 @@ exports.onPlanMemberWritten = onDocumentWritten('plans/{planId}/members/{memberI
   if (wasHappened !== nowHappened) await retallyHappened(planId, event.params.memberId);
   // Swipes on the shortlist → maybe a match (pick a place together).
   if (JSON.stringify((before && before.swipes) || {}) !== JSON.stringify((after && after.swipes) || {})) await retallyPick(planId);
+  // A driver's offer changed (or they left): passengers past the seats are let go.
+  if (JSON.stringify((before && before.ride) || null) !== JSON.stringify((after && after.ride) || null)) {
+    await reconcileRides(planId, event.params.memberId);
+  }
   // +1s and "on my way" (every few seconds while travelling) don't move the tally.
   if (sameList(before && before.availability, after && after.availability)) return;
   await retallyTimes(planId);
@@ -2167,5 +2171,95 @@ async function retallyPick(planId) {
     });
   } catch (err) {
     logger.error('pick retally failed', planId, err && err.message ? err.message : err);
+  }
+}
+
+// ── Lift club (Phase 4) ─────────────────────────────────────────────────────
+// Drivers offer seats on their own member record; seats are claimed here so a
+// car never overfills (first come, first served). Rules in ./phase4 (pure).
+exports.claimSeat = onCall(async (req) => {
+  const uid = req.auth && req.auth.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const planId = String((req.data && req.data.planId) || '');
+  const driverUid = String((req.data && req.data.driverUid) || '');
+  if (!planId || !driverUid) throw new HttpsError('invalid-argument', 'Which lift?');
+  const planRef = db.collection('plans').doc(planId);
+  const res = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(planRef);
+    if (!snap.exists) throw new HttpsError('not-found', 'Plan not found.');
+    const plan = snap.data();
+    const people = plan.participants || [];
+    if (!people.includes(uid)) throw new HttpsError('permission-denied', 'Join the plan first.');
+    if (driverUid === uid || !people.includes(driverUid)) throw new HttpsError('invalid-argument', 'That lift isn\u2019t in this plan.');
+    const members = await readMembers(tx, planRef);
+    const me = members.find((m) => m.uid === uid);
+    if (p4.rideOffer(me)) throw new HttpsError('failed-precondition', 'You\u2019re driving.');
+    if (me && me.rideWith === driverUid) return { plan, left: p4.seatsLeft(members, driverUid), already: true };
+    if (!p4.rideOffer(members.find((m) => m.uid === driverUid))) throw new HttpsError('failed-precondition', 'They\u2019re not driving.');
+    const left = p4.seatsLeft(members, driverUid);
+    if (left < 1) throw new HttpsError('resource-exhausted', 'That car is full.');
+    tx.set(planRef.collection('members').doc(uid), {
+      rideWith: driverUid, rideWithAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+    return { plan, left: left - 1 };
+  });
+  if (!res.already) {
+    const msg = p4.seatTakenMessage(res.plan, await displayNameOf(uid), res.left);
+    await pushToUids([driverUid], {
+      title: msg.title, body: msg.body, data: { type: 'lift_seat', planId },
+      collapseId: `lift-${planId}`, category: 'lifts', feedKey: `lift-${planId}`,
+    });
+  }
+  return { left: res.left };
+});
+
+exports.leaveSeat = onCall(async (req) => {
+  const uid = req.auth && req.auth.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const planId = String((req.data && req.data.planId) || '');
+  if (!planId) throw new HttpsError('invalid-argument', 'Which plan?');
+  const planRef = db.collection('plans').doc(planId);
+  const myRef = planRef.collection('members').doc(uid);
+  const res = await db.runTransaction(async (tx) => {
+    const [snap, mine] = await Promise.all([tx.get(planRef), tx.get(myRef)]);
+    const driver = mine.exists ? mine.data().rideWith : null;
+    if (!driver) return null;
+    tx.update(myRef, { rideWith: FieldValue.delete(), rideWithAt: FieldValue.delete() });
+    return { plan: snap.exists ? snap.data() : {}, driver };
+  });
+  if (res) {
+    await pushToUids([res.driver], {
+      title: res.plan.title || 'Your plan', body: `${await displayNameOf(uid)} doesn\u2019t need your lift anymore`,
+      data: { type: 'lift_seat', planId }, collapseId: `lift-${planId}`, category: 'lifts', feedKey: `lift-${planId}`,
+    });
+  }
+  return { ok: true };
+});
+
+/** After a driver's offer changes: whoever no longer fits is let go and told. */
+async function reconcileRides(planId, driverUid) {
+  const planRef = db.collection('plans').doc(planId);
+  try {
+    const res = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(planRef);
+      if (!snap.exists) return null;
+      const members = await readMembers(tx, planRef);
+      const driver = members.find((m) => m.uid === driverUid);
+      const bumped = p4.bumpedPassengers(members, driverUid);
+      for (const u of bumped) tx.update(planRef.collection('members').doc(u), { rideWith: FieldValue.delete(), rideWithAt: FieldValue.delete() });
+      // Driving now: not anyone's passenger any more.
+      if (p4.rideOffer(driver) && driver.rideWith) {
+        tx.update(planRef.collection('members').doc(driverUid), { rideWith: FieldValue.delete(), rideWithAt: FieldValue.delete() });
+      }
+      return { plan: snap.data(), bumped, stopped: !p4.rideOffer(driver) };
+    });
+    if (!res || !res.bumped.length) return;
+    const msg = p4.seatGoneMessage(res.plan, await displayNameOf(driverUid), res.stopped);
+    await pushToUids(res.bumped, {
+      title: msg.title, body: msg.body, data: { type: 'lift_gone', planId },
+      collapseId: `lift-${planId}`, category: 'lifts', feedKey: `lift-${planId}`,
+    });
+  } catch (err) {
+    logger.error('ride reconcile failed', planId, err && err.message ? err.message : err);
   }
 }

@@ -299,8 +299,11 @@ service cloud.firestore {
             && t.lng is number && t.lng >= -180 && t.lng <= 180;
         }
         function validMember(d) {
-          return d.keys().hasOnly(['availability', 'plusOnes', 'onMyWay', 'happened', 'paid', 'swipes', 'updatedAt'])
+          return d.keys().hasOnly(['availability', 'plusOnes', 'onMyWay', 'happened', 'paid', 'swipes', 'ride', 'rideWith', 'rideWithAt', 'updatedAt'])
             && (!('happened' in d) || d.happened is bool)
+            && (!('ride' in d) || d.ride == null || (d.ride is map && d.ride.keys().hasOnly(['seats', 'from'])
+                && d.ride.seats is int && d.ride.seats >= 1 && d.ride.seats <= 7
+                && (!('from' in d.ride) || (d.ride.from is string && d.ride.from.size() <= 60))))
             && (!('swipes' in d) || (d.swipes is map && d.swipes.size() <= 10))
             && (!('paid' in d) || d.paid is bool)
             && (!('availability' in d) || (d.availability is list && d.availability.size() <= 5))
@@ -309,9 +312,17 @@ service cloud.firestore {
             && d.updatedAt == request.time;
         }
         allow read: if inPlan();
+        // A seat in someone's car is claimed through the server (claimSeat), never written here.
+        function sameSeat() {
+          return resource == null
+            ? !request.resource.data.keys().hasAny(['rideWith', 'rideWithAt'])
+            : request.resource.data.get('rideWith', null) == resource.data.get('rideWith', null)
+              && request.resource.data.get('rideWithAt', null) == resource.data.get('rideWithAt', null);
+        }
         allow create, update: if inPlan()
           && request.auth.uid == memberId
-          && validMember(request.resource.data);
+          && validMember(request.resource.data)
+          && sameSeat();
         // Your own record goes when you leave (the plan's roster rule handles the rest).
         allow delete: if isAuth() && request.auth.uid == memberId;
       }

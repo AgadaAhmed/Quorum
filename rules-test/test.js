@@ -309,6 +309,29 @@ async function check(name, promise) {
   await check('a new plan CANNOT come with a shortlist',
     assertFails(setDoc(doc(alice, 'plans/newpick'), { createdBy: 'alice', participants: ['alice'], votes: ['alice'], requiredVotes: 2, status: 'pending', title: 'x', pickPlace: { options: [] } })));
 
+  // ───────────────────────── Lift club (Phase 4) ─────────────────────────
+  console.log('\nLift club:');
+  await seed();
+  await check('people in the plan offer seats on their own record',
+    assertSucceeds(setDoc(doc(bob, 'plans/priv1/members/bob'), { ride: { seats: 3, from: 'Rosebank' }, updatedAt: serverTimestamp() })));
+  await seed();
+  await check('at most 7 seats',
+    assertFails(setDoc(doc(bob, 'plans/priv1/members/bob'), { ride: { seats: 8 }, updatedAt: serverTimestamp() })));
+  await seed();
+  await check('no extra ride fields',
+    assertFails(setDoc(doc(bob, 'plans/priv1/members/bob'), { ride: { seats: 2, plate: 'CA 123' }, updatedAt: serverTimestamp() })));
+  await seed();
+  await check('nobody claims a seat by writing it (server only)',
+    assertFails(setDoc(doc(bob, 'plans/priv1/members/bob'), { rideWith: 'alice', updatedAt: serverTimestamp() })));
+  await seed();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'plans/priv1/members/bob'), { rideWith: 'alice', rideWithAt: 1, updatedAt: 1 });
+  });
+  await check('a passenger can still update the rest of their record',
+    assertSucceeds(setDoc(doc(bob, 'plans/priv1/members/bob'), { plusOnes: 1, updatedAt: serverTimestamp() }, { merge: true })));
+  await check('…but not move their seat',
+    assertFails(setDoc(doc(bob, 'plans/priv1/members/bob'), { rideWith: 'someone', updatedAt: serverTimestamp() }, { merge: true })));
+
   // ───────────────────────── Plans: admin roster ─────────────────────────
   console.log('\nPlans — admin roster:');
   await seed();

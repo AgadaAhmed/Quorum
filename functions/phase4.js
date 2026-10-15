@@ -196,8 +196,56 @@ const pickMatchMessage = (plan, option, yes) => ({
   body: `${yes} said yes. ${plan.title || 'The plan'} is at ${option.name}.`,
 });
 
+// ── Lift club ───────────────────────────────────────────────────────────────
+// Drivers offer seats on their own member record (ride {seats, from}); seats are
+// claimed through the server (rideWith = driver, rideWithAt = when), first come
+// first served. Cutting seats bumps the latest claims.
+const MAX_SEATS = 7;
+
+/** A driver's offer as stored, or null. */
+function rideOffer(member) {
+  const r = member && member.ride;
+  if (!r || typeof r !== 'object' || !Number.isInteger(r.seats) || r.seats < 1) return null;
+  return { seats: Math.min(MAX_SEATS, r.seats), from: typeof r.from === 'string' ? r.from.slice(0, 60) : '' };
+}
+
+/** People riding with a driver, earliest claim first. */
+function passengersOf(members, driverUid) {
+  return (members || [])
+    .filter((m) => m.rideWith === driverUid && m.uid !== driverUid)
+    .sort((a, b) => (toMsLoose(a.rideWithAt) ?? 0) - (toMsLoose(b.rideWithAt) ?? 0));
+}
+function toMsLoose(v) {
+  if (v == null) return null;
+  if (typeof v === 'number') return v;
+  if (typeof v.toMillis === 'function') return v.toMillis();
+  if (typeof v.seconds === 'number') return v.seconds * 1000;
+  return null;
+}
+
+const seatsLeft = (members, driverUid) => {
+  const offer = rideOffer((members || []).find((m) => m.uid === driverUid));
+  return offer ? Math.max(0, offer.seats - passengersOf(members, driverUid).length) : 0;
+};
+
+/** Passengers who no longer fit (the latest claims), given the driver's seats now. */
+const bumpedPassengers = (members, driverUid) => {
+  const offer = rideOffer((members || []).find((m) => m.uid === driverUid));
+  return passengersOf(members, driverUid).slice(offer ? offer.seats : 0).map((m) => m.uid);
+};
+
+const seatTakenMessage = (plan, name, left) => ({
+  title: plan.title || 'Your plan',
+  body: `${name} took a seat in your car${left ? ` (${left} left)` : ' (you’re full)'}`,
+});
+const seatGoneMessage = (plan, driverName, stopped) => ({
+  title: plan.title || 'Your plan',
+  body: stopped ? `${driverName} isn’t driving anymore. Find another lift?` : `${driverName} has fewer seats now, so you’re off their lift. Find another?`,
+});
+
 module.exports = {
   DAY, HOUR, rankSuggestions,
+  MAX_SEATS, rideOffer, passengersOf, seatsLeft, bumpedPassengers, seatTakenMessage, seatGoneMessage,
   PICK_MAX, validPickOptions, pickNeeded, pickTally, placeMatch, pickStartMessage, pickMatchMessage,
   WEATHER_HORIZON_MS, trimForecast, isWet, weatherEmoji, pickForecast, planCoords, forecastable, weatherHeadsUpMessage,
 };

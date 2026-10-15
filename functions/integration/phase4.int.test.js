@@ -136,4 +136,29 @@ test('pick a place together: host shortlists, swipes match, the plan gets the pl
   assert.equal((await ref.collection('members').doc(b).get()).data().swipes, undefined);
 });
 
+test('lift club: seats are first come first served; cutting seats lets the latest go', async () => {
+  const t = tag();
+  const [d, p1, p2, p3] = [`d${t}`, `p1${t}`, `p2${t}`, `p3${t}`];
+  const ref = db.collection('plans').doc(`lc${t}`);
+  await ref.set({ title: 'Braai', createdBy: d, participants: [d, p1, p2, p3], votes: [d], requiredVotes: 2, status: 'confirmed', isPublic: false });
+  await ref.collection('members').doc(d).set({ ride: { seats: 2, from: 'Rosebank' }, updatedAt: FieldValue.serverTimestamp() });
+  assert.deepEqual(await call('claimSeat', p1, { planId: ref.id, driverUid: d }), { left: 1 });
+  await waitFor(feed(d, `lift-${ref.id}`), (n) => n.type === 'lift_seat');
+  assert.deepEqual(await call('claimSeat', p2, { planId: ref.id, driverUid: d }), { left: 0 });
+  assert.equal((await call('claimSeat', p3, { planId: ref.id, driverUid: d })).error, 'RESOURCE_EXHAUSTED');
+  assert.equal((await call('claimSeat', d, { planId: ref.id, driverUid: d })).error, 'INVALID_ARGUMENT');
+  assert.equal((await call('claimSeat', `x${t}`, { planId: ref.id, driverUid: d })).error, 'PERMISSION_DENIED');
+
+  // One seat now: the latest claim (p2) is let go and told.
+  await ref.collection('members').doc(d).set({ ride: { seats: 1, from: 'Rosebank' }, updatedAt: FieldValue.serverTimestamp() });
+  await waitFor(ref.collection('members').doc(p2), (m) => m.rideWith === undefined);
+  assert.equal((await ref.collection('members').doc(p1).get()).data().rideWith, d);
+  assert.match((await waitFor(feed(p2, `lift-${ref.id}`), (n) => n.type === 'lift_gone')).body, /has fewer seats now/);
+
+  // p1 leaves; the driver hears.
+  assert.deepEqual(await call('leaveSeat', p1, { planId: ref.id }), { ok: true });
+  assert.equal((await ref.collection('members').doc(p1).get()).data().rideWith, undefined);
+  await waitFor(feed(d, `lift-${ref.id}`), (n) => n.count >= 2);
+});
+
 module.exports = { db, FieldValue, Timestamp, H, D, tag, waitFor, feed, call };

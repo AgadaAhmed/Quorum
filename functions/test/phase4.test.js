@@ -113,3 +113,26 @@ test('pick a place: yeses needed, tally and the match', () => {
   assert.deepEqual(p4.placeMatch(options, tie, ['a', 'b'], 2), { placeId: 'x', yes: 2 });
   assert.deepEqual(p4.pickMatchMessage({ title: 'Braai' }, { name: 'Zoo Lake' }, 3), { title: "It's a match: Zoo Lake", body: '3 said yes. Braai is at Zoo Lake.' });
 });
+
+test('lift club: offers, passengers in claim order, seats left, who gets bumped', () => {
+  const members = [
+    { uid: 'd', ride: { seats: 2, from: 'Rosebank' } },
+    { uid: 'p1', rideWith: 'd', rideWithAt: 300 },
+    { uid: 'p2', rideWith: 'd', rideWithAt: 100 },
+    { uid: 'p3', rideWith: 'd', rideWithAt: 200 },
+    { uid: 'x', rideWith: 'other' },
+  ];
+  assert.deepEqual(p4.rideOffer(members[0]), { seats: 2, from: 'Rosebank' });
+  assert.equal(p4.rideOffer({ ride: { seats: 0 } }), null);
+  assert.equal(p4.rideOffer({ ride: { seats: 'two' } }), null);
+  assert.deepEqual(p4.rideOffer({ ride: { seats: 12 } }), { seats: 7, from: '' });
+  assert.deepEqual(p4.passengersOf(members, 'd').map((m) => m.uid), ['p2', 'p3', 'p1']);
+  assert.equal(p4.seatsLeft(members, 'd'), 0);
+  assert.deepEqual(p4.bumpedPassengers(members, 'd'), ['p1']);
+  // The driver stops: everyone's off.
+  assert.deepEqual(p4.bumpedPassengers([{ uid: 'd' }, ...members.slice(1)], 'd'), ['p2', 'p3', 'p1']);
+  assert.equal(p4.seatsLeft([{ uid: 'd', ride: { seats: 3 } }], 'd'), 3);
+  assert.equal(p4.seatTakenMessage({ title: 'Braai' }, 'Kea', 1).body, 'Kea took a seat in your car (1 left)');
+  assert.equal(p4.seatTakenMessage({ title: 'Braai' }, 'Kea', 0).body, 'Kea took a seat in your car (you’re full)');
+  assert.ok(p4.seatGoneMessage({ title: 'Braai' }, 'Thabo', true).body.startsWith('Thabo isn’t driving anymore'));
+});
