@@ -32,6 +32,8 @@ export type PlanMember = {
   happened?: boolean | null;
   /** Chip in: they say they've paid. */
   paid?: boolean;
+  /** Pick a place together: their yes/no per shortlisted place. */
+  swipes?: Record<string, boolean>;
 };
 
 /** The plan fields these helpers read (app and website plans share them). */
@@ -227,6 +229,12 @@ function tripFrom(raw: any): Trip | null {
   };
 }
 
+/** Swipes as stored: placeId → true/false (anything else dropped). */
+function swipesFrom(v: unknown): Record<string, boolean> {
+  if (!v || typeof v !== 'object') return {};
+  return Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([, x]) => typeof x === 'boolean')) as Record<string, boolean>;
+}
+
 export function membersFromDocs(docs: { id: string; data: any }[]): PlanMember[] {
   return docs.map(({ id, data }) => ({
     uid: id,
@@ -235,6 +243,7 @@ export function membersFromDocs(docs: { id: string; data: any }[]): PlanMember[]
     onMyWay: tripFrom(data?.onMyWay),
     happened: data?.happened === true ? true : data?.happened === false ? false : null,
     paid: data?.paid === true,
+    swipes: swipesFrom(data?.swipes),
   }));
 }
 

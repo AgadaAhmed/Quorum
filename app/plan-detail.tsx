@@ -86,6 +86,7 @@ import OnMyWayCard from '../components/plan-detail/OnMyWayCard';
 import CalendarPrompt from '../components/plan-detail/CalendarPrompt';
 import DidItHappenCard from '../components/plan-detail/DidItHappenCard';
 import WeatherChip from '../components/plan-detail/WeatherChip';
+import PickPlaceCard from '../components/plan-detail/PickPlaceCard';
 import ChipInCard from '../components/plan-detail/ChipInCard';
 import LastTime from '../components/plan-detail/LastTime';
 import {
@@ -1248,6 +1249,7 @@ export default function PlanDetailScreen() {
 
       {/* After the plan: "Did it happen?", then the recap */}
       <DidItHappenCard plan={plan} uid={uid} members={members} onAddPhotos={() => setActiveTab('Moments')} />
+      <PickPlaceCard plan={plan} uid={uid} members={members} isHost={isHost} />
 
       {/* Waitlist: your place in the queue, or a way in to a full public plan */}
       {showWaitlist && (
