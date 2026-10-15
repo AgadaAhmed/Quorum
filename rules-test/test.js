@@ -251,6 +251,41 @@ async function check(name, promise) {
   await seed();
   await check('outsider CANNOT add a moment to a private plan',
     assertFails(addDoc(collection(carol, 'plans/priv2/moments'), { url: 'x', uploadedBy: 'carol' })));
+  await seed();
+  await check('participant can add a photo picked in a batch',
+    assertSucceeds(addDoc(collection(bob, 'plans/priv1/moments'), { url: 'x', uploadedBy: 'bob', batchId: 'b1', batchSize: 3, batchIndex: 2 })));
+  await seed();
+  await check('participant CANNOT add a photo as someone else',
+    assertFails(addDoc(collection(bob, 'plans/priv1/moments'), { url: 'x', uploadedBy: 'alice' })));
+  await seed();
+  await check('participant CANNOT add extra fields to a photo',
+    assertFails(addDoc(collection(bob, 'plans/priv1/moments'), { url: 'x', uploadedBy: 'bob', caption: 'hi' })));
+  await seed();
+  await check('batch sizes stay small',
+    assertFails(addDoc(collection(bob, 'plans/priv1/moments'), { url: 'x', uploadedBy: 'bob', batchSize: 50, batchIndex: 0 })));
+  await seed();
+  await check('batch index stays inside the batch',
+    assertFails(addDoc(collection(bob, 'plans/priv1/moments'), { url: 'x', uploadedBy: 'bob', batchSize: 2, batchIndex: 2 })));
+  async function seedMoment() {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'plans/priv1/moments/m1'), { url: 'x', uploadedBy: 'bob' });
+    });
+  }
+  await seed(); await seedMoment();
+  await check('nobody edits a photo',
+    assertFails(updateDoc(doc(bob, 'plans/priv1/moments/m1'), { url: 'y' })));
+  await seed(); await seedMoment();
+  await check('whoever added a photo can take it down',
+    assertSucceeds(deleteDoc(doc(bob, 'plans/priv1/moments/m1'))));
+  await seed(); await seedMoment();
+  await check('the host can take a photo down',
+    assertSucceeds(deleteDoc(doc(alice, 'plans/priv1/moments/m1'))));
+  await seed(); await seedMoment();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await updateDoc(doc(ctx.firestore(), 'plans/priv1'), { participants: ['alice', 'bob', 'dave'] });
+  });
+  await check('another participant CANNOT take someone else\'s photo down',
+    assertFails(deleteDoc(doc(dave, 'plans/priv1/moments/m1'))));
 
   // ───────────────────────── Plans: admin roster ─────────────────────────
   console.log('\nPlans — admin roster:');

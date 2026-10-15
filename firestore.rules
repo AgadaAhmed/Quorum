@@ -255,14 +255,28 @@ service cloud.firestore {
 
       allow delete: if isAuth() && isCreator();
 
-      // Post-event photos live in a subcollection; only plan participants read/write.
+      // The plan's album. People in the plan see it and add their own photos; a
+      // few picked together carry batchId/batchSize/batchIndex so one push covers
+      // them. Nobody edits a photo; whoever added it, or the host, can take it down.
       match /moments/{momentId} {
         function planParticipant() {
           return isAuth()
             && exists(/databases/$(database)/documents/plans/$(planId))
             && uid() in get(/databases/$(database)/documents/plans/$(planId)).data.participants;
         }
-        allow read, write: if planParticipant();
+        function validMoment(d) {
+          return d.keys().hasOnly(['url', 'uploadedBy', 'createdAt', 'batchId', 'batchSize', 'batchIndex'])
+            && d.url is string && d.url.size() > 0 && d.url.size() <= 2000
+            && d.uploadedBy == uid()
+            && (!('batchId' in d) || (d.batchId is string && d.batchId.size() <= 64))
+            && (!('batchSize' in d) || (d.batchSize is int && d.batchSize >= 1 && d.batchSize <= 20))
+            && (!('batchIndex' in d) || (d.batchIndex is int && d.batchIndex >= 0 && d.batchIndex < d.get('batchSize', 1)));
+        }
+        allow read: if planParticipant();
+        allow create: if planParticipant() && validMoment(request.resource.data);
+        allow delete: if planParticipant()
+          && (resource.data.uploadedBy == uid()
+            || get(/databases/$(database)/documents/plans/$(planId)).data.createdBy == uid());
       }
 
       // Each person's own record in a plan: the times they can make, their

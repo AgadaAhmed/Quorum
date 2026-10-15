@@ -1769,12 +1769,14 @@ async function recomputeUserStats(uid) {
 exports.onMomentCreated = onDocumentCreated('plans/{planId}/moments/{momentId}', async (event) => {
   const m = (event.data && event.data.data()) || {};
   const planId = event.params.planId;
+  // Photos picked together arrive as one batch: the first one speaks for all of them.
+  if (Number(m.batchIndex) > 0) return;
   try {
     const snap = await db.collection('plans').doc(planId).get();
     if (!snap.exists) return;
     const plan = snap.data();
     const name = await displayNameOf(m.uploadedBy);
-    const msg = ap.albumMessage(plan, name);
+    const msg = ap.albumMessage(plan, name, Math.max(1, Math.min(20, Number(m.batchSize) || 1)));
     await pushToUids((plan.participants || []).filter((u) => u !== m.uploadedBy), {
       title: msg.title,
       body: msg.body,

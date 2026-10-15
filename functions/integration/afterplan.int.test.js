@@ -88,6 +88,22 @@ test('a new photo tells the others in the plan', async () => {
   assert.equal((await feed(`a${t}`, `album-${ref.id}`).get()).exists, false);
 });
 
+test('photos picked together make one push: "added 3 photos"', async () => {
+  const t = tag();
+  const ref = db.collection('plans').doc(`pb${t}`);
+  await ref.set(pastPlan(t, null, 1));
+  for (let i = 0; i < 3; i++) {
+    await ref.collection('moments').add({
+      url: `https://example.com/${i}.jpg`, uploadedBy: `a${t}`, createdAt: FieldValue.serverTimestamp(),
+      batchId: `bt${t}`, batchSize: 3, batchIndex: i,
+    });
+  }
+  const row = await waitFor(feed(`b${t}`, `album-${ref.id}`), (n) => n.count >= 1);
+  assert.equal(row.body, 'Someone added 3 photos');
+  await new Promise((r) => setTimeout(r, 3000));
+  assert.equal((await feed(`b${t}`, `album-${ref.id}`).get()).data().count, 1, 'one push for the batch');
+});
+
 test('chip in: the people going hear their share; reminders are host-only, once a day', async () => {
   const t = tag();
   const ref = db.collection('plans').doc(`ci${t}`);

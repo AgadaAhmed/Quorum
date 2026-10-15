@@ -132,7 +132,7 @@ const formatRand = (n) => `R${Number.isInteger(n) ? n : Number(n).toFixed(2)}`;
 const t = (plan) => plan.title || 'Your plan';
 const didItHappenMessage = (plan) => ({ title: `Did ${t(plan)} happen?`, body: 'Tap to say, and add your photos.' });
 const happenedMessage = (plan, name) => ({ title: `${t(plan)} happened 🎉`, body: `${name} says it happened. Add your photos?` });
-const albumMessage = (plan, name) => ({ title: t(plan), body: `${name} added a photo` });
+const albumMessage = (plan, name, n = 1) => ({ title: t(plan), body: `${name} added ${n > 1 ? `${n} photos` : 'a photo'}` });
 const streakMessage = (squadName, n) => ({ title: `🔥 ${n} in a row for ${squadName}!`, body: 'Keep it going. What’s next?' });
 const chipInSetMessage = (plan, hostName, share) => ({ title: `Chip in for ${t(plan)}`, body: `${formatRand(share)} each. Pay ${hostName} directly.` });
 const chipInReminderMessage = (plan, hostName, share) => ({

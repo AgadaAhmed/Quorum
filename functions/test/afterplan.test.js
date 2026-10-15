@@ -93,6 +93,7 @@ test('copy', () => {
   assert.deepEqual(ap.didItHappenMessage(plan), { title: 'Did Braai happen?', body: 'Tap to say, and add your photos.' });
   assert.deepEqual(ap.happenedMessage(plan, 'Kea'), { title: 'Braai happened 🎉', body: 'Kea says it happened. Add your photos?' });
   assert.deepEqual(ap.albumMessage(plan, 'Kea'), { title: 'Braai', body: 'Kea added a photo' });
+  assert.deepEqual(ap.albumMessage(plan, 'Kea', 3), { title: 'Braai', body: 'Kea added 3 photos' });
   assert.deepEqual(ap.streakMessage('5-a-side', 5), { title: '🔥 5 in a row for 5-a-side!', body: 'Keep it going. What’s next?' });
   assert.deepEqual(ap.chipInSetMessage(plan, 'Kea', 150), { title: 'Chip in for Braai', body: 'R150 each. Pay Kea directly.' });
   assert.deepEqual(ap.chipInReminderMessage(plan, 'Kea', 150), { title: 'Reminder: chip in for Braai', body: 'R150 to Kea. Tap for how to pay.' });
