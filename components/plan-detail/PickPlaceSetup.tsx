@@ -97,7 +97,7 @@ export default function PickPlaceSetup({ visible, planId, center, onClose }: {
         )}
         <TouchableOpacity style={[styles.start, (chosen.length < 2 || busy) && styles.dim]} onPress={start}
           disabled={chosen.length < 2 || busy} accessibilityRole="button">
-          <Text style={styles.startText}>{chosen.length < 2 ? 'Pick at least 2' : `Start with ${chosen.length} places`}</Text>
+          <Text style={styles.startText}>{busy ? 'Starting…' : chosen.length < 2 ? 'Pick at least 2' : `Start with ${chosen.length} places`}</Text>
         </TouchableOpacity>
       </View>
     </Modal>
