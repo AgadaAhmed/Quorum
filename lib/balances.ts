@@ -3,9 +3,14 @@ import { httpsCallable } from 'firebase/functions';
 import { db, functions } from './firebase';
 import type { Balance } from './balancesCore';
 
+// The last answer, so a person's own Balances screen opens straight away.
+let last: Balance[] | null = null;
+export const cachedBalances = () => last;
+
 export async function fetchBalances(): Promise<Balance[]> {
   const res = await httpsCallable(functions, 'myBalances')({});
-  return ((res.data as { people?: Balance[] })?.people ?? []).filter((p) => p && p.uid);
+  last = ((res.data as { people?: Balance[] })?.people ?? []).filter((p) => p && p.uid);
+  return last;
 }
 
 /** You paid: mark yourself paid on each of those plans (your own member record). */
