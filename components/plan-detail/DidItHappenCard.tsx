@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { useToast } from '../Toast';
 import {
-  askHappenedVisible, attendees, setHappened, subscribeSquadStats,
-  type AfterPlan, type SquadStats,
+  askHappenedVisible, attendees, doItAgain, setHappened, subscribeSquadStats,
+  type AgainPlan, type SquadStats,
 } from '../../lib/afterplan';
+import { planPrefill } from '../../lib/hangoutsCore';
 import type { PlanMember } from '../../lib/coordinationCore';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
@@ -21,13 +23,14 @@ export default function DidItHappenCard({
   members,
   onAddPhotos,
 }: {
-  plan: AfterPlan & { id: string; squadId?: string };
+  plan: AgainPlan & { id: string; squadId?: string };
   uid: string;
   members: PlanMember[];
   onAddPhotos: () => void;
 }) {
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
+  const router = useRouter();
   const { showToast } = useToast();
   const [busy, setBusy] = useState(false);
   const [squadStats, setSquadStats] = useState<SquadStats | null>(null);
@@ -40,6 +43,20 @@ export default function DidItHappenCard({
   const ask = askHappenedVisible(plan, uid, members);
   const inPlan = (plan.participants || []).includes(uid);
   if (!inPlan || (!ask && plan.happened !== 'yes' && plan.happened !== 'no')) return null;
+
+  // Same people, place, squad and category, at the same time next week.
+  const again = () => {
+    const a = doItAgain(plan, uid);
+    router.push({
+      pathname: '/create-plan',
+      params: {
+        ...planPrefill({ title: a.title, when: a.when, invite: a.invite, inviteLabel: 'everyone from last time', squadId: a.squadId }),
+        ...(a.place
+          ? { placeJson: JSON.stringify({ placeId: a.place.placeId ?? '', name: a.place.name, address: a.place.address ?? a.place.name, lat: a.place.lat, lng: a.place.lng, photoRef: '', category: a.category, source: a.place.placeId ? 'google' : 'pin', featured: false }) }
+          : {}),
+      },
+    } as any);
+  };
 
   const answer = async (happened: boolean) => {
     setBusy(true);
@@ -77,6 +94,9 @@ export default function DidItHappenCard({
               <Text style={styles.quietText}>I was there</Text>
             </TouchableOpacity>
           )}
+          <TouchableOpacity style={styles.quiet} onPress={again} accessibilityRole="button" accessibilityLabel="Do it again: same people, next week">
+            <Text style={styles.quietText}>Do it again</Text>
+          </TouchableOpacity>
         </View>
       </View>
     );

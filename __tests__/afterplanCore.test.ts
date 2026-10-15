@@ -1,5 +1,5 @@
 import {
-  askHappenedVisible, attendees, chipInGoing, chipInShare, formatRand, paidStatus, squadStatsLabel, statsFromDoc,
+  askHappenedVisible, attendees, doItAgain, chipInGoing, chipInShare, formatRand, paidStatus, squadStatsLabel, statsFromDoc,
 } from '../lib/afterplanCore';
 import type { PlanMember } from '../lib/coordinationCore';
 
@@ -56,5 +56,28 @@ describe('stats', () => {
     expect(squadStatsLabel({ happened: 14, streak: 6 })).toBe('🔥 6 in a row · 14 happened');
     expect(squadStatsLabel({ happened: 2, streak: 1 })).toBe('2 happened');
     expect(squadStatsLabel(undefined)).toBeNull();
+  });
+});
+
+describe('do it again', () => {
+  const plan = {
+    title: 'Braai', participants: ['me', 'a', 'b'], squadId: 's1', category: 'Food',
+    dateTimestamp: new Date(NOW - 2 * H).toISOString(), place: { placeId: 'p1', name: 'Zoo Lake', lat: -26.15, lng: 28.03 },
+  };
+  it('same people, place and squad, same time next week', () => {
+    const again = doItAgain(plan, 'me', NOW);
+    expect(again.invite).toEqual(['a', 'b']);
+    expect(again.squadId).toBe('s1');
+    expect(again.place).toEqual({ name: 'Zoo Lake', lat: -26.15, lng: 28.03, placeId: 'p1' });
+    expect(again.category).toBe('Food');
+    expect(again.when?.getTime()).toBe(NOW - 2 * H + 7 * 24 * H);
+  });
+  it('skips weeks already past, and copes without a date or coordinates', () => {
+    const old = doItAgain({ ...plan, dateTimestamp: new Date(NOW - 20 * 24 * H).toISOString() }, 'me', NOW);
+    expect(old.when?.getTime()).toBe(NOW - 20 * 24 * H + 21 * 24 * H);
+    const bare = doItAgain({ title: 'x', participants: ['me'], place: { name: 'Somewhere' } }, 'me', NOW);
+    expect(bare.when).toBeNull();
+    expect(bare.place).toBeNull();
+    expect(bare.invite).toEqual([]);
   });
 });

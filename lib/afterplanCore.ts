@@ -76,3 +76,32 @@ export function squadStatsLabel(stats: SquadStats | null | undefined): string | 
   const streak = stats.streak || 0;
   return streak >= 2 ? `🔥 ${streak} in a row · ${stats.happened} happened` : `${stats.happened} happened`;
 }
+
+/** "Do it again": the same title, place, category, squad and people, at the
+ *  same weekday and time in the next week that's still ahead. */
+export type AgainPlan = AfterPlan & {
+  title?: string; squadId?: string | null; category?: string | null; categories?: string[];
+  place?: { placeId?: string; name?: string; address?: string; lat?: number; lng?: number } | null;
+};
+export function doItAgain(plan: AgainPlan, uid: string, now = Date.now()) {
+  const WEEK = 7 * 24 * HOUR;
+  const start = planStartMs(plan.dateTimestamp);
+  let when: Date | null = null;
+  if (start != null) {
+    let t = start;
+    while (t <= now + HOUR) t += WEEK;
+    when = new Date(t);
+  }
+  const pl = plan.place;
+  const place = pl && pl.name && Number.isFinite(pl.lat) && Number.isFinite(pl.lng)
+    ? { name: pl.name, lat: pl.lat as number, lng: pl.lng as number, ...(pl.placeId ? { placeId: pl.placeId } : {}), ...(pl.address ? { address: pl.address } : {}) }
+    : null;
+  return {
+    title: plan.title || '',
+    when,
+    invite: (plan.participants || []).filter((u) => u !== uid),
+    squadId: plan.squadId || undefined,
+    place,
+    category: plan.category || plan.categories?.[0] || '',
+  };
+}
