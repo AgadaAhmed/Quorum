@@ -942,6 +942,36 @@ async function check(name, promise) {
   await check('nobody CAN write stats from the app',
     assertFails(setDoc(doc(bob, 'userStats/bob'), { happened: 999 })));
 
+  // ───────────────────────── Phase 5: pinned messages ─────────────────────────
+  console.log('\nPhase 5 — pinned messages:');
+  await seed();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'chats/priv1'), { typing: {} });
+    await setDoc(doc(ctx.firestore(), 'chats/global'), { typing: {} });
+    await setDoc(doc(ctx.firestore(), 'chats/dm__alice__bob'), { participants: ['alice', 'bob'], kind: 'dm' });
+  });
+  const pin = (by, extra = {}) => ({ pinned: { id: 'm1', text: 'Meet at gate 3, bring cash', by, byName: 'Bob', at: serverTimestamp(), ...extra } });
+  await check('someone in a plan chat CAN pin a message as themselves',
+    assertSucceeds(setDoc(doc(bob, 'chats/priv1'), pin('bob'), { merge: true })));
+  await check('a pin CANNOT claim someone else pinned it',
+    assertFails(setDoc(doc(bob, 'chats/priv1'), pin('alice'), { merge: true })));
+  await check('a pin CANNOT be longer than 200 characters',
+    assertFails(setDoc(doc(bob, 'chats/priv1'), pin('bob', { text: 'x'.repeat(201) }), { merge: true })));
+  await check('a pin CANNOT carry extra fields',
+    assertFails(setDoc(doc(bob, 'chats/priv1'), pin('bob', { colour: 'red' }), { merge: true })));
+  await check('anyone in the chat CAN unpin',
+    assertSucceeds(setDoc(doc(alice, 'chats/priv1'), { pinned: null }, { merge: true })));
+  await check('an outsider CANNOT pin in a plan chat',
+    assertFails(setDoc(doc(carol, 'chats/priv1'), { pinned: { id: 'm1', text: 'hi', by: 'carol', byName: 'C', at: serverTimestamp() } }, { merge: true })));
+  await check('nobody CAN pin in the global chat',
+    assertFails(setDoc(doc(carol, 'chats/global'), { pinned: { id: 'm1', text: 'hi', by: 'carol', byName: 'C', at: serverTimestamp() } }, { merge: true })));
+  await check('typing in the global chat still works',
+    assertSucceeds(setDoc(doc(carol, 'chats/global'), { typing: { carol: serverTimestamp() } }, { merge: true })));
+  await check('someone in a DM CAN pin',
+    assertSucceeds(setDoc(doc(alice, 'chats/dm__alice__bob'), { pinned: { id: 'm9', text: 'Address: 12 Main Rd', by: 'alice', byName: 'Alice', at: serverTimestamp() } }, { merge: true })));
+  await check('an outsider CANNOT pin in a DM',
+    assertFails(setDoc(doc(carol, 'chats/dm__alice__bob'), { pinned: { id: 'm9', text: 'x', by: 'carol', byName: 'C', at: serverTimestamp() } }, { merge: true })));
+
   await testEnv.cleanup();
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed === 0 ? 0 : 1);

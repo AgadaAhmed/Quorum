@@ -108,6 +108,9 @@ type Reactions = { [emoji: string]: string[] };
 /** A quoted message a reply points at (denormalized so the bubble needs no lookup). */
 type ReplyRef = { id?: string; senderName: string; preview: string };
 
+/** The chat's pinned message (room doc `pinned`; plan chats and DMs). */
+type PinnedRef = { id: string; text: string; by: string; byName: string };
+
 type Message = {
   id: string;
   text?: string;
@@ -440,6 +443,7 @@ export default function ChatScreen({
   // Your muted chats (owner-only private/info): this chat's bell shows it.
   const [mutedChats, setMutedChats] = useState<Record<string, number>>({});
   const [showMute, setShowMute] = useState(false);
+  const [pinned, setPinned] = useState<PinnedRef | null>(null);
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
   const [typingNames, setTypingNames] = useState<Record<string, string>>({});
   const flatListRef = useRef<FlatList<Message>>(null);
@@ -668,6 +672,8 @@ export default function ChatScreen({
     // Listen to typing indicators on the room doc.
     const roomRef = doc(db, 'chats', ROOM_ID);
     const unsubRoom = onSnapshot(roomRef, (snap) => {
+      const pin = snap.data()?.pinned as PinnedRef | null | undefined;
+      setPinned(pin && pin.id ? pin : null);
       const typing = snap.data()?.typing as Record<string, number> | undefined;
       if (!typing) {
         setTypingUsers([]);
@@ -1015,6 +1021,32 @@ export default function ChatScreen({
     [deleteMessage]
   );
 
+  // Pin a message to the top of the chat (anyone in it can pin or unpin).
+  const canPin = chatKind === 'plan' || chatKind === 'dm';
+  const pinMessage = useCallback(
+    async (msg: Message | null) => {
+      setReactionPickerMsg(null);
+      if (!uid) return;
+      Haptics.selectionAsync().catch(() => {});
+      const value = msg
+        ? {
+            id: msg.id,
+            text: previewOf(msg).slice(0, 200),
+            by: uid,
+            byName: (senderName || auth.currentUser?.displayName || 'Someone').slice(0, 80),
+            at: serverTimestamp(),
+          }
+        : null;
+      try {
+        await setDoc(doc(db, 'chats', ROOM_ID), { pinned: value }, { merge: true });
+        showToast(msg ? 'Pinned' : 'Unpinned');
+      } catch {
+        showToast('Couldn’t change the pin. Try again.', 'error');
+      }
+    },
+    [uid, senderName, ROOM_ID, showToast]
+  );
+
   const copyMessage = useCallback(
     async (msg: Message) => {
       setReactionPickerMsg(null);
@@ -1099,6 +1131,15 @@ export default function ChatScreen({
   // ── List data + renderer ───────────────────────────────────────────────────
   // Inverted list expects newest-first; messages arrive oldest-first.
   const reversedMessages = useMemo(() => [...messages].reverse(), [messages]);
+  const jumpToPinned = useCallback(() => {
+    if (!pinned) return;
+    const i = reversedMessages.findIndex((m) => m.id === pinned.id);
+    if (i < 0) {
+      showToast('That message is further back in the chat', 'info');
+      return;
+    }
+    flatListRef.current?.scrollToIndex({ index: i, animated: true, viewPosition: 0.5 });
+  }, [pinned, reversedMessages, showToast]);
 
   const keyExtractor = useCallback((m: Message) => m.id, []);
 
@@ -1208,6 +1249,31 @@ export default function ChatScreen({
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         keyboardVerticalOffset={keyboardVerticalOffset}
       >
+        {pinned && canPin ? (
+          <View style={styles.pinnedBar}>
+            <TouchableOpacity
+              style={styles.pinnedMain}
+              onPress={jumpToPinned}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel={`Pinned by ${pinned.byName}: ${pinned.text}. Show message`}
+            >
+              <Ionicons name="pin" size={16} color={Colors.text} />
+              <View style={styles.flex}>
+                <Text style={styles.pinnedText} numberOfLines={1}>{pinned.text}</Text>
+                <Text style={styles.pinnedBy}>Pinned by {pinned.by === uid ? 'you' : pinned.byName}</Text>
+              </View>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => pinMessage(null)}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="Unpin"
+            >
+              <Ionicons name="close" size={18} color={Colors.textMuted} />
+            </TouchableOpacity>
+          </View>
+        ) : null}
         {planPlace ? (
           <PlanVenueMap
             place={planPlace}
@@ -1239,6 +1305,9 @@ export default function ChatScreen({
             removeClippedSubviews={Platform.OS === 'android'}
             onScroll={onListScroll}
             scrollEventThrottle={100}
+            onScrollToIndexFailed={(info) => {
+              flatListRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: true });
+            }}
             ListEmptyComponent={
               <View style={styles.emptyChat}>
                 <View style={styles.emptyChatIcon}>
@@ -1391,6 +1460,18 @@ export default function ChatScreen({
                     <Text style={styles.replyBtnText}>Copy text</Text>
                   </TouchableOpacity>
                 ) : null}
+                {canPin && reactionPickerMsg ? (
+                  <TouchableOpacity
+                    style={styles.replyBtn}
+                    onPress={() => pinMessage(pinned?.id === reactionPickerMsg.id ? null : reactionPickerMsg)}
+                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel={pinned?.id === reactionPickerMsg.id ? 'Unpin message' : 'Pin message to the top of the chat'}
+                  >
+                    <Ionicons name="pin-outline" size={16} color={Colors.text} />
+                    <Text style={styles.replyBtnText}>{pinned?.id === reactionPickerMsg.id ? 'Unpin' : 'Pin to top'}</Text>
+                  </TouchableOpacity>
+                ) : null}
                 {reactionPickerMsg && Object.values(reactionPickerMsg.reactions ?? {}).some((u) => u.length > 0) ? (
                   <TouchableOpacity
                     style={styles.replyBtn}
@@ -1500,6 +1581,19 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   headerRight: { flexDirection: 'row', alignItems: 'center' },
+  pinnedBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.xs + 2,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+    backgroundColor: Colors.backgroundAlt,
+  },
+  pinnedMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  pinnedText: { fontSize: FontSize.sm, fontWeight: FontWeight.semibold, color: Colors.text },
+  pinnedBy: { fontSize: FontSize.xs, color: Colors.textMuted },
   participantsBtn: {
     width: 44,
     height: 44,

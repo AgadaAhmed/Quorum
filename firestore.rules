@@ -408,17 +408,38 @@ service cloud.firestore {
           request.auth.uid in get(/databases/$(database)/documents/chats/$(roomId)).data.participants;
       }
 
+      // A pinned message (plan chats and DMs, never the global room): anyone in
+      // the chat pins or unpins; a pin says who pinned it, and it's you.
+      function validPin(p) {
+        return p == null || (p is map
+          && p.keys().hasOnly(['id', 'text', 'by', 'byName', 'at'])
+          && p.id is string && p.id.size() > 0 && p.id.size() <= 128
+          && p.text is string && p.text.size() <= 200
+          && p.by == request.auth.uid
+          && p.byName is string && p.byName.size() <= 80
+          && p.at is timestamp);
+      }
+      function pinOk() {
+        let changed = resource == null
+          ? request.resource.data.keys().hasAny(['pinned'])
+          : request.resource.data.diff(resource.data).affectedKeys().hasAny(['pinned']);
+        return !changed || (roomId != 'global' && validPin(request.resource.data.get('pinned', null)));
+      }
+
       allow get: if isPlanParticipant() || isGlobal() || isDmMember();
-      // Plan & global room docs carry only typing state.
-      allow create, update, delete: if isPlanParticipant() || isGlobal();
+      // Plan & global room docs carry typing state (and plan chats a pin).
+      allow create, update: if (isPlanParticipant() || isGlobal()) && pinOk();
+      allow delete: if isPlanParticipant() || isGlobal();
       // DM: one of the two people named in the id creates the room…
       allow create: if isAuth() && isDmRoom()
         && dmPairMatchesId(request.resource.data.participants)
-        && request.auth.uid in request.resource.data.participants;
-      // …and after that members update it (typing, last message) but can
-      // never change who is in it.
+        && request.auth.uid in request.resource.data.participants
+        && pinOk();
+      // …and after that members update it (typing, last message, a pin) but
+      // can never change who is in it.
       allow update: if isDmMember()
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['participants']);
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['participants'])
+        && pinOk();
       // The DM inbox + unread dot LIST rooms via where('participants',
       // 'array-contains', uid). The room-id checks above can't be proven for a
       // list query (so it was denied and the inbox only showed cached rooms),
