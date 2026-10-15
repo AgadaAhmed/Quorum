@@ -40,6 +40,7 @@ import CategoryPillRow from '../../components/CategoryPill';
 import FriendPlanCard from '../../components/home/FriendPlanCard';
 import FreeNowBar from '../../components/home/FreeNowBar';
 import WrappedBanner from '../../components/home/WrappedBanner';
+import { useNextPlanWidget } from '../../hooks/useNextPlanWidget';
 import PlanCardSkeleton from '../../components/home/PlanCardSkeleton';
 import SwipeablePlanCard from '../../components/home/SwipeablePlanCard';
 import ContextSheet from '../../components/home/ContextSheet';
@@ -78,6 +79,7 @@ export default function HomeScreen() {
   const [filter, setFilter] = useState<StatusFilter>('all');
   const [search, setSearch] = useState('');
   const [uid, setUid] = useState(auth.currentUser?.uid || '');
+  useNextPlanWidget(plans, uid);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [friendPlans, setFriendPlans] = useState<FriendPlan[]>([]);
   const [contextPlan, setContextPlan] = useState<Plan | null>(null);

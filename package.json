@@ -1,6 +1,6 @@
 {
   "name": "quorum",
-  "main": "expo-router/entry",
+  "main": "index.ts",
   "version": "1.0.0",
   "scripts": {
     "start": "expo start",
@@ -62,6 +62,7 @@
     "react": "19.2.0",
     "react-dom": "19.2.0",
     "react-native": "0.83.6",
+    "react-native-android-widget": "^0.22.1",
     "react-native-country-picker-modal": "^2.0.0",
     "react-native-gesture-handler": "~2.30.0",
     "react-native-maps": "1.27.2",
