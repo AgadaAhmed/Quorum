@@ -28,6 +28,8 @@ import { useToast } from '../../components/Toast';
 import InterestsEditor from '../../components/profile/InterestsEditor';
 import { savedInterests } from '../../lib/interestsCore';
 import { isPastPlan } from '../../lib/planExpiry';
+import { useSosLinks } from '../../hooks/useSosLinks';
+import { useUsers } from '../../hooks/useUsers';
 import ScreenWrapper from '../../components/ScreenWrapper';
 import AnimatedButton from '../../components/AnimatedButton';
 import PlanBanner from '../../components/PlanBanner';
@@ -235,6 +237,10 @@ export default function ProfileScreen() {
     return onAuthStateChanged(auth, (u) => setUid(u?.uid || ''));
   }, []);
   useEffect(() => (uid ? subscribeUserStats(uid, setOutings) : undefined), [uid]);
+  // The people you asked to be SOS contacts (Settings → SOS contacts), minus anyone who said no.
+  const { mine: sosLinks } = useSosLinks(uid);
+  const sosContacts = useMemo(() => sosLinks.filter((l) => l.status !== 'declined'), [sosLinks]);
+  const sosPeople = useUsers(useMemo(() => sosContacts.map((l) => l.contactId), [sosContacts]));
 
   const loadProfile = useCallback(async () => {
     if (!uid) return;
@@ -821,12 +827,29 @@ export default function ProfileScreen() {
           </View>
         </View>
 
-        {/* ── Emergency Contact Card ── */}
+        {/* ── Emergency Contacts Card: your SOS contacts, then the typed-in one ── */}
         <View style={styles.card}>
           <View style={styles.cardHeader}>
             <Ionicons name="shield-checkmark-outline" size={16} color={Colors.success} />
-            <Text style={styles.cardTitle}>Emergency Contact</Text>
+            <Text style={[styles.cardTitle, styles.flex1]}>Emergency Contacts</Text>
+            <TouchableOpacity onPress={() => router.push('/sos-contacts' as any)} hitSlop={10}
+              accessibilityRole="button" accessibilityLabel="Manage your SOS contacts">
+              <Text style={styles.interestsEdit}>Manage</Text>
+            </TouchableOpacity>
           </View>
+          {sosContacts.length > 0 ? (
+            <View style={[styles.infoGroup, (emergencyName || emergencyPhone) ? styles.sosGap : null]}>
+              {sosContacts.map((l) => (
+                <View key={l.id} style={styles.infoRow}>
+                  <Ionicons name="person-outline" size={14} color={Colors.textMuted} />
+                  <Text style={[styles.infoText, styles.flex1]} numberOfLines={1}>
+                    {sosPeople[l.contactId]?.displayName || l.contactName || 'Friend'}
+                  </Text>
+                  <Text style={styles.infoText}>{l.status === 'accepted' ? 'SOS contact' : 'Waiting to accept'}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
           {emergencyName || emergencyPhone ? (
             <View style={styles.infoGroup}>
               {emergencyName ? (
@@ -842,9 +865,9 @@ export default function ProfileScreen() {
                 </View>
               ) : null}
             </View>
-          ) : (
-            <Text style={styles.emptyText}>No emergency contact set.</Text>
-          )}
+          ) : sosContacts.length === 0 ? (
+            <Text style={styles.emptyText}>No emergency contacts yet. Tap Manage to add your SOS contacts.</Text>
+          ) : null}
         </View>
 
         {/* ── Sign Out ── */}
@@ -1246,6 +1269,8 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     fontSize: FontSize.sm,
     color: Colors.textSecondary,
   },
+  flex1: { flex: 1 },
+  sosGap: { marginBottom: Spacing.sm },
 
   // Sign out
   signOutBtn: {
