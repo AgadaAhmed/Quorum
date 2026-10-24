@@ -56,6 +56,7 @@ import {
 } from '../../components/home/shared';
 import { FontSize, FontWeight, Radius, Shadow, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
+import { isPastPlan } from '../../lib/planExpiry';
 import { Ionicons } from '@expo/vector-icons';
 import Avatar from '../../components/Avatar';
 import NotificationDot from '../../components/NotificationDot';
@@ -428,6 +429,8 @@ export default function HomeScreen() {
         const archived = p.archivedBy?.includes(uid) === true;
         if (filter === 'archived') return archived;
         if (archived) return false;
+        // Over plans move to History (profile → History); nothing is deleted.
+        if (isPastPlan(p)) return false;
         if (filter === 'all') return true;
         return p.status === filter;
       })
@@ -438,6 +441,8 @@ export default function HomeScreen() {
         return bPinned - aPinned;
       });
   }, [plans, filter, search, uid]);
+
+  const hasPastPlans = useMemo(() => plans.some((p) => isPastPlan(p)), [plans]);
 
   const keyExtractor = useCallback((item: Plan) => item.id, []);
 
@@ -642,6 +647,15 @@ export default function HomeScreen() {
         <FlatList
           data={loading ? NO_PLANS : filteredPlans}
           ListHeaderComponent={listHeader}
+          ListFooterComponent={
+            !loading && hasPastPlans && filter !== 'archived' ? (
+              <TouchableOpacity style={styles.historyLink} onPress={() => router.push('/history' as any)}
+                accessibilityRole="button" accessibilityLabel="See your past plans">
+                <Ionicons name="time-outline" size={16} color={Colors.textSecondary} />
+                <Text style={styles.historyLinkText}>Past plans are in History</Text>
+              </TouchableOpacity>
+            ) : null
+          }
           keyExtractor={keyExtractor}
           removeClippedSubviews
           keyboardShouldPersistTaps="handled"
@@ -777,6 +791,14 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   },
   // No overflow:'hidden' — a decoration frame extends past the circle; the
   // photo and fallback are round on their own.
+  historyLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.xs,
+    paddingVertical: Spacing.lg,
+  },
+  historyLinkText: { fontSize: FontSize.sm, fontWeight: FontWeight.semibold, color: Colors.textSecondary, textDecorationLine: 'underline' },
   avatarCircle: {
     width: 50,
     height: 50,

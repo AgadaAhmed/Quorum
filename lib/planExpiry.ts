@@ -33,3 +33,26 @@ export function isPublicPlanExpired(
   if (anchor == null) return false;
   return now > anchor + ttlDays * 24 * 60 * 60 * 1000;
 }
+
+/** A plan leaves Home / Active Plans for History this long after its date… */
+export const PAST_AFTER_DATE_HOURS = 12;
+/** …or, when it has no usable date, this long after it was made. */
+export const PAST_UNDATED_DAYS = 14;
+
+/**
+ * True once a plan is over and belongs in History. Nothing is deleted: past
+ * plans keep their album, recap and chip-in. Undated and undatable plans with
+ * no creation time stay active.
+ */
+export function isPastPlan(
+  plan: { startAt?: Firestoreish; dateTimestamp?: Firestoreish; createdAt?: Firestoreish },
+  now: number = Date.now()
+): boolean {
+  // startAt / dateTimestamp are the real time (as on the server). `date` is
+  // only a display label ("Sat, Oct 25"), which Date.parse reads as 2001.
+  const when = toMillis(plan.startAt) ?? toMillis(plan.dateTimestamp);
+  if (when != null) return now > when + PAST_AFTER_DATE_HOURS * 60 * 60 * 1000;
+  const made = toMillis(plan.createdAt);
+  if (made == null) return false;
+  return now > made + PAST_UNDATED_DAYS * 24 * 60 * 60 * 1000;
+}
