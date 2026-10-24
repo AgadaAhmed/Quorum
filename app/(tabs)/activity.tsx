@@ -23,12 +23,12 @@ import {
   getDoc,
   onSnapshot,
   updateDoc,
-  arrayUnion,
 } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth, db } from '../../lib/firebase';
 import ScreenWrapper from '../../components/ScreenWrapper';
 import ProfileAvatarButton from '../../components/ProfileAvatarButton';
+import { acceptFriendRequest } from '../../lib/friendActions';
 import InboxButton from '../../components/InboxButton';
 import AnimatedButton from '../../components/AnimatedButton';
 import { FontSize, FontWeight, Spacing, Radius, type ThemePalette } from '../../lib/theme';
@@ -594,15 +594,7 @@ export default function ActivityScreen() {
       if (!uid) return;
       setProcessingReq(req.fromId);
       try {
-        const mySnap = await getDoc(doc(db, 'users', uid));
-        const currentRequests: any[] = mySnap.data()?.friendRequests || [];
-        await updateDoc(doc(db, 'users', uid), {
-          friends: arrayUnion(req.fromId),
-          friendRequests: currentRequests.filter((r) => r.fromId !== req.fromId),
-        });
-        await updateDoc(doc(db, 'users', req.fromId), {
-          friends: arrayUnion(uid),
-        });
+        await acceptFriendRequest(req.fromId);
       } catch {
         // silent fail — snapshot will update UI anyway
       } finally {

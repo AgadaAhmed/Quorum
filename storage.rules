@@ -7,6 +7,7 @@ service firebase.storage {
     // True iff the caller is a participant of the given plan (checked against Firestore).
     function planParticipant(planId) {
       return isAuth()
+        && !planId.matches('dm__.*') && planId != 'global'
         && firestore.exists(/databases/(default)/documents/plans/$(planId))
         && request.auth.uid in firestore.get(/databases/(default)/documents/plans/$(planId)).data.participants;
     }
@@ -53,15 +54,17 @@ service firebase.storage {
     }
 
     // Post-event photos on the plan doc (path: plan-photos/{planId}/{photoId}).
+    // Read = list too (rules v2), so these are members-only: otherwise anyone
+    // could list a plan's folder and download every photo.
     match /plan-photos/{planId}/{photoId} {
-      allow read: if isAuth();
+      allow read: if planParticipant(planId);
       allow write: if planParticipant(planId)
                    && request.resource.size <= 10 * 1024 * 1024;
     }
 
     // Moments gallery (path: moments/{planId}/...).
     match /moments/{planId}/{allPaths=**} {
-      allow read: if isAuth();
+      allow read: if planParticipant(planId);
       allow write: if planParticipant(planId)
                    && request.resource.size <= 10 * 1024 * 1024;
     }
@@ -91,7 +94,7 @@ service firebase.storage {
     //   • global chat → roomId == 'global', any authed user
     //   • DM          → roomId == dm__<a>__<b>, caller must be a room participant
     match /chat-media/{roomId}/{file} {
-      allow read: if isAuth();
+      allow read: if isAuth() && (roomId == 'global' || planParticipant(roomId) || dmMember(roomId));
       allow write: if isAuth()
                    && request.resource.size <= 10 * 1024 * 1024
                    && (roomId == 'global' || planParticipant(roomId) || dmMember(roomId));

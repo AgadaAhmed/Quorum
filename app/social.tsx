@@ -38,7 +38,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image as ExpoImage } from 'expo-image';
 import ConfettiParticles, { ConfettiRef } from '../components/ConfettiParticles';
 import { useCelebration } from '../hooks/useCelebration';
-import { sendFriendRequest as sendFriendRequestData } from '../lib/friendActions';
+import { acceptFriendRequest, cancelFriendRequest, sendFriendRequest as sendFriendRequestData } from '../lib/friendActions';
 import PeopleYouMayKnow from '../components/social/PeopleYouMayKnow';
 import { resolveAvatarSource } from '../lib/profileCustomization';
 import OrbitLoader from '../components/motion/OrbitLoader';
@@ -472,12 +472,7 @@ export default function SocialScreen() {
   const cancelRequest = useCallback(
     async (toId: string) => {
       try {
-        const toSnap = await getDoc(doc(db, 'users', toId));
-        const theirRequests: FriendRequest[] = toSnap.data()?.friendRequests || [];
-        const exact = theirRequests.find((r) => r.fromId === uid);
-        if (exact) {
-          await updateDoc(doc(db, 'users', toId), { friendRequests: arrayRemove(exact) });
-        }
+        await cancelFriendRequest(uid, toId);
         setSentRequests((prev) => {
           const next = new Set(prev);
           next.delete(toId);
@@ -494,11 +489,7 @@ export default function SocialScreen() {
   const acceptRequest = useCallback(
     async (req: FriendRequest) => {
       try {
-        await updateDoc(doc(db, 'users', uid), {
-          friends: arrayUnion(req.fromId),
-          friendRequests: arrayRemove(req),
-        });
-        await updateDoc(doc(db, 'users', req.fromId), { friends: arrayUnion(uid) });
+        await acceptFriendRequest(req.fromId);
         celebrate(confettiRef);
         showToast(`You and ${req.fromName} are now friends`);
       } catch {

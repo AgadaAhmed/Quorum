@@ -1400,6 +1400,37 @@ exports.nudgeFriend = onCall(async (request) => {
   return { ok: true };
 });
 
+// Accept a friend request. Clients can no longer add themselves to someone
+// else's `friends` (that list decides who sees your live location), so the
+// two-sided write happens here — only when the requester really asked: their
+// own doc's `sentRequests` (which only they can write) names the accepter.
+// A `friendRequests` entry alone proves nothing; anyone can forge one in
+// their own doc.
+exports.acceptFriendRequest = onCall(async (request) => {
+  const uid = request.auth && request.auth.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const fromId = String((request.data && request.data.fromId) || '');
+  if (!fromId || fromId === uid) throw new HttpsError('invalid-argument', 'Pick a request to accept.');
+  const meRef = db.collection('users').doc(uid);
+  const themRef = db.collection('users').doc(fromId);
+  await db.runTransaction(async (tx) => {
+    const [me, them] = await Promise.all([tx.get(meRef), tx.get(themRef)]);
+    if (!me.exists || !them.exists) throw new HttpsError('not-found', 'That account no longer exists.');
+    const m = me.data();
+    const t = them.data();
+    if ((m.blockedUsers || []).includes(fromId) || (t.blockedUsers || []).includes(uid)) {
+      throw new HttpsError('permission-denied', 'You can’t add this person.');
+    }
+    const requests = (m.friendRequests || []).filter((r) => r && r.fromId !== fromId);
+    if (!(t.sentRequests || []).includes(uid)) {
+      throw new HttpsError('failed-precondition', 'This request has expired. Ask them to send it again.');
+    }
+    tx.update(meRef, { friends: FieldValue.arrayUnion(fromId), friendRequests: requests });
+    tx.update(themRef, { friends: FieldValue.arrayUnion(uid), sentRequests: FieldValue.arrayRemove(uid) });
+  });
+  return { ok: true };
+});
+
 // Every 15 minutes: "Tomorrow: …" at 18:00 the day before, and "2 hours to
 // go" — to the people who said yes, in the plan's own time zone. Each reminder
 // is claimed in a transaction first, so overlapping runs can't double-send.

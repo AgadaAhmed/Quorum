@@ -22,7 +22,7 @@ const {
   assertFails,
   assertSucceeds,
 } = require('@firebase/rules-unit-testing');
-const { ref, uploadBytes, getBytes } = require('firebase/storage');
+const { ref, uploadBytes, getBytes, listAll } = require('firebase/storage');
 
 const DATA = new Uint8Array([1, 2, 3, 4]);
 
@@ -81,6 +81,23 @@ function skip(name) {
   await check('whoever uploaded it can open it', assertSucceeds(getBytes(ref(alice, 'tickets/plan1/bob/t1.pdf'))));
   await check('nobody else can open it', assertFails(getBytes(ref(carol, 'tickets/plan1/bob/t1.pdf'))));
   await check('signed out, nobody can', assertFails(getBytes(ref(testEnv.unauthenticatedContext().storage(), 'tickets/plan1/bob/t1.pdf'))));
+
+  // ── Private media: outsiders can't list or open it. The deny side is locally
+  //    verifiable — exists() is false here, exactly as it is for an outsider. ──
+  console.log('\nStorage — private media (deny side locally verifiable):');
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const s = ctx.storage();
+    await uploadBytes(ref(s, 'chat-media/dm__alice__bob/v1.m4a'), DATA);
+    await uploadBytes(ref(s, 'moments/plan1/m1.jpg'), DATA);
+    await uploadBytes(ref(s, 'plan-photos/plan1/p1.jpg'), DATA);
+    await uploadBytes(ref(s, 'chat-media/global/g1.jpg'), DATA);
+  });
+  await check("outsider CANNOT list a DM's media", assertFails(listAll(ref(carol, 'chat-media/dm__alice__bob'))));
+  await check('outsider CANNOT open a DM voice note', assertFails(getBytes(ref(carol, 'chat-media/dm__alice__bob/v1.m4a'))));
+  await check("outsider CANNOT list a plan's album", assertFails(listAll(ref(carol, 'moments/plan1'))));
+  await check('outsider CANNOT open a plan photo', assertFails(getBytes(ref(carol, 'plan-photos/plan1/p1.jpg'))));
+  await check('signed-in users CAN open global chat media', assertSucceeds(getBytes(ref(carol, 'chat-media/global/g1.jpg'))));
+  await check('signed out, nobody can open global chat media', assertFails(getBytes(ref(anon, 'chat-media/global/g1.jpg'))));
 
   // ── Cross-service branches: cannot be exercised here (see SCOPE NOTE) ──
   console.log('\nStorage — cross-service participant rules (deploy-verified, see #6803):');

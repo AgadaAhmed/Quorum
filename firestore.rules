@@ -27,13 +27,15 @@ service cloud.firestore {
     }
 
     match /users/{uid} {
-      // The only change another user may make to `friends`: add or remove
-      // their own uid (accept / unfriend). Nobody else's.
+      // The only change another user may make to `friends`: take their own uid
+      // out (unfriend). Adding yourself to someone's friends would hand you
+      // their live location, so accepting a request goes through the
+      // acceptFriendRequest function, which checks they really asked.
       function onlySelfInFriendsDiff() {
         let before = resource.data.get('friends', []).toSet();
         let after = request.resource.data.get('friends', []).toSet();
-        return after.difference(before).union(before.difference(after))
-          .hasOnly([request.auth.uid]);
+        return after.difference(before).size() == 0
+          && before.difference(after).hasOnly([request.auth.uid]);
       }
 
       // Any signed-in user can read profiles (needed for friend lookups, chat,
@@ -77,8 +79,8 @@ service cloud.firestore {
         ) ||
         // Anyone else may only touch social fields (friend-request flow), and
         // still never the entitlement fields or the block list. Someone this
-        // user has blocked can't write here at all, and `friends` may only gain
-        // or lose the caller's own uid.
+        // user has blocked can't write here at all, and `friends` may only lose
+        // the caller's own uid.
         (
           request.auth.uid != uid &&
           !(request.auth.uid in resource.data.get('blockedUsers', [])) &&
@@ -221,7 +223,10 @@ service cloud.firestore {
       }
 
       // Creator creates the plan, sets themselves as creator AND seeds participants with self.
+      // A plan's id is also its chat room id, so it may never look like a DM
+      // or the global room (a plan named dm__A__B would open A and B's DM).
       allow create: if isAuth()
+        && !planId.matches('dm__.*') && planId != 'global'
         && incoming().createdBy == uid()
         && uid() in incoming().participants
         && surpriseOk(incoming())
@@ -491,7 +496,7 @@ service cloud.firestore {
     //  • direct msg — roomId == 'dm__<uidA>__<uidB>'; only the two participants
     match /chats/{roomId} {
       function isPlanParticipant() {
-        return isAuth() &&
+        return isAuth() && !roomId.matches('dm__.*') && roomId != 'global' &&
           exists(/databases/$(database)/documents/plans/$(roomId)) &&
           request.auth.uid in get(/databases/$(database)/documents/plans/$(roomId)).data.participants;
       }

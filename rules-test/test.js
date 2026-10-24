@@ -560,8 +560,7 @@ async function check(name, promise) {
     { planId: 'pub1', reporterId: 'carol', reason: 'Spam or scam', status: 'pending', createdAt: serverTimestamp() })));
   await check('Rate host (participant)', assertSucceeds(updateDoc(doc(bob, 'plans/priv1'), { 'hostRatings.bob': 5 })));
   await check('Pin (participant, not creator)', assertSucceeds(updateDoc(doc(bob, 'plans/priv1'), { pinnedBy: arrayUnion('bob') })));
-  await check('accept: add yourself to the requester\'s friends',
-    assertSucceeds(updateDoc(doc(carol, 'users/alice'), { friends: arrayUnion('carol') })));
+  // Accepting a request goes through the acceptFriendRequest function now.
   await check('unfriend: remove yourself from their friends',
     assertSucceeds(updateDoc(doc(bob, 'users/alice'), { friends: arrayRemove('bob') })));
   await check('send a friend request',
@@ -593,6 +592,18 @@ async function check(name, promise) {
     assertFails(updateDoc(doc(mallory, 'users/alice'), { blockedUsers: arrayRemove('mallory') })));
   await check('blocked user CANNOT send a friend request',
     assertFails(updateDoc(doc(mallory, 'users/alice'), { friendRequests: arrayUnion({ fromId: 'mallory', fromName: 'M' }) })));
+  await check('anyone CANNOT add themselves to your friends (accept is server-side)',
+    assertFails(updateDoc(doc(carol, 'users/alice'), { friends: arrayUnion('carol') })));
+  await check('anyone CANNOT swap themselves into your friends while removing',
+    assertFails(updateDoc(doc(bob, 'users/alice'), { friends: ['carol'] })));
+  await check('anyone CANNOT write your sentRequests',
+    assertFails(updateDoc(doc(carol, 'users/alice'), { sentRequests: arrayUnion('carol') })));
+  await check('owner CAN record who they sent a request to',
+    assertSucceeds(updateDoc(doc(alice, 'users/alice'), { sentRequests: arrayUnion('dave') })));
+  await check('CANNOT create a plan whose id is a DM room (it would open that DM)',
+    assertFails(setDoc(doc(carol, 'plans/dm__alice__bob'), { createdBy: 'carol', participants: ['carol'], votes: [], requiredVotes: 2, title: 'x', status: 'pending' })));
+  await check('CANNOT create a plan with the global room id',
+    assertFails(setDoc(doc(carol, 'plans/global'), { createdBy: 'carol', participants: ['carol'], votes: [], requiredVotes: 2, title: 'x', status: 'pending' })));
   await check('others CANNOT remove a third person from your friends',
     assertFails(updateDoc(doc(carol, 'users/alice'), { friends: arrayRemove('bob') })));
   await check('CANNOT post a message as someone else',

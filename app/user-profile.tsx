@@ -15,7 +15,6 @@ import {
   doc,
   getDoc,
   updateDoc,
-  arrayUnion,
   arrayRemove,
   collection,
   query,
@@ -41,6 +40,7 @@ import ConfettiParticles, { ConfettiRef } from '../components/ConfettiParticles'
 import { useCelebration } from '../hooks/useCelebration';
 import Avatar from '../components/Avatar';
 import ProfileBanner from '../components/ProfileBanner';
+import { acceptFriendRequest, sendFriendRequest } from '../lib/friendActions';
 import { resolveColor } from '../lib/profileCustomization';
 
 type Profile = {
@@ -210,11 +210,7 @@ export default function UserProfileScreen() {
     setActionLoading(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     try {
-      const mySnap = await getDoc(doc(db, 'users', uid));
-      const myName = mySnap.data()?.displayName || 'Someone';
-      await updateDoc(doc(db, 'users', userId), {
-        friendRequests: arrayUnion({ fromId: uid, fromName: myName }),
-      });
+      await sendFriendRequest(uid, userId);
       setRelation('pending_outgoing');
       showToast(`Request sent to ${profile?.displayName ?? 'user'}`);
     } catch {
@@ -247,10 +243,7 @@ export default function UserProfileScreen() {
     setActionLoading(true);
     try {
       const filtered = myRequests.filter((r) => r.fromId !== userId);
-      await Promise.all([
-        updateDoc(doc(db, 'users', uid), { friends: arrayUnion(userId), friendRequests: filtered }),
-        updateDoc(doc(db, 'users', userId), { friends: arrayUnion(uid) }),
-      ]);
+      await acceptFriendRequest(userId);
       setRelation('friend');
       setMyRequests(filtered);
       celebrate(confettiRef);
