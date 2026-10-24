@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Platform, StyleSheet, Text, View } from 'react-native';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { ThemeProvider, useTheme, useThemeControls, useThemedStyles } from '../lib/ThemeContext';
+import { authRedirect } from '../lib/authRedirect';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -144,31 +145,8 @@ function RootNavigator() {
 
   useEffect(() => {
     if (user === undefined) return;
-    const inAuth = segments[0] === '(auth)';
-    const inTabs = segments[0] === '(tabs)';
-    const onCompleteProfile = inAuth && (segments[1] as string) === 'complete-profile';
-    // These are valid authenticated routes — don't redirect away from them
-    const inModal = [
-      'plan-detail', 'create-plan', 'chat', 'social', 'settings', 'user-profile', 'join', 'customize-profile', 'inbox',
-      'sos', 'sos-watch', 'sos-contacts',
-    ].includes(segments[0] as string);
-
-    if (!user) {
-      if (!inAuth) router.replace('/(auth)/login');
-      return;
-    }
-    // Signed in — wait until we know whether a profile doc exists.
-    if (profileComplete === undefined) return;
-    if (!profileComplete) {
-      if (!onCompleteProfile) router.replace('/(auth)/complete-profile' as any);
-      return;
-    }
-    // Signed in with a complete profile.
-    if (inAuth) {
-      router.replace('/(tabs)');
-    } else if (!inTabs && !inModal) {
-      router.replace('/(tabs)');
-    }
+    const to = authRedirect({ signedIn: !!user, profileComplete, segments });
+    if (to) router.replace(to as any);
   }, [user, profileComplete, segments, router]);
 
   // Finish an invite link that was opened while signed out (the join screen
@@ -255,6 +233,10 @@ function RootNavigator() {
         <Stack.Screen name="ideas" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="squads" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="squad" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="balances" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="balance" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="history" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="wrapped" options={{ animation: 'slide_from_right' }} />
       </Stack>
       <OfflineBanner />
       {user && profileComplete ? <SosWatcher uid={user.uid} /> : null}
