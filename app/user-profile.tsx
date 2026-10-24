@@ -597,7 +597,7 @@ const StatBox = React.memo(function StatBox({ label, value }: { label: string; v
       <Text style={styles.statValue} numberOfLines={1} allowFontScaling={false}>
         {value}
       </Text>
-      <Text style={styles.statLabel}>{label}</Text>
+      <Text style={styles.statLabel} numberOfLines={2}>{label}</Text>
     </View>
   );
 });
@@ -700,11 +700,12 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
 
   // ── Avatar + identity ───────────────────────────────────────────────────────
   avatarSection: { alignItems: 'center', paddingTop: Spacing.lg, paddingBottom: Spacing.md },
+  // No overflow:'hidden' — the avatar's decoration frame (e.g. a crown) pokes
+  // out above the photo and was being sliced off.
   identityWrap: {
     width: '100%',
     alignItems: 'center',
     position: 'relative',
-    overflow: 'hidden',
   },
   avatarCircle: {
     width: 96,
@@ -801,7 +802,9 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     fontWeight: FontWeight.heavy,
     color: Colors.textSecondary,
     textTransform: 'uppercase',
-    letterSpacing: 1.5,
+    // Four columns: wide tracking pushed "WEEK STREAK" onto two left-aligned lines.
+    letterSpacing: 0.5,
+    textAlign: 'center',
   },
   statDivider: { width: 1, height: 36, backgroundColor: Colors.borderStrong },
 

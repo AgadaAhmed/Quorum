@@ -27,6 +27,7 @@ import { auth, db } from '../../lib/firebase';
 import { useToast } from '../../components/Toast';
 import InterestsEditor from '../../components/profile/InterestsEditor';
 import { savedInterests } from '../../lib/interestsCore';
+import { isPastPlan } from '../../lib/planExpiry';
 import ScreenWrapper from '../../components/ScreenWrapper';
 import AnimatedButton from '../../components/AnimatedButton';
 import PlanBanner from '../../components/PlanBanner';
@@ -76,6 +77,9 @@ type Plan = {
   coverUrl?: string;
   location?: string;
   date?: { seconds: number } | null;
+  startAt?: { seconds: number } | string | null;
+  dateTimestamp?: string | null;
+  createdAt?: { seconds: number } | null;
 };
 
 const DEFAULT_INTERESTS = ['Music', 'Food', 'Sports', 'Art', 'Gaming', 'Travel'];
@@ -144,7 +148,8 @@ const makeProfileStatStyles = (Colors: ThemePalette) => StyleSheet.create({
     color: Colors.textMuted,
     fontWeight: FontWeight.heavy,
     textTransform: 'uppercase',
-    letterSpacing: 1,
+    letterSpacing: 0.5,
+    textAlign: 'center',
     marginTop: 4,
   },
 });
@@ -475,6 +480,9 @@ export default function ProfileScreen() {
   const goToSettings = useCallback(() => router.push('/settings' as any), [router]);
   const goToCustomize = useCallback(() => router.push('/customize-profile' as any), [router]);
   const goToFriends = useCallback(() => router.push('/social' as any), [router]);
+  // Over plans live on the History screen, not here.
+  const activePlans = useMemo(() => myPlans.filter((p) => !isPastPlan(p)), [myPlans]);
+
   const openPlan = useCallback(
     (id: string) => router.push({ pathname: '/plan-detail', params: { id } } as any),
     [router]
@@ -599,6 +607,11 @@ export default function ProfileScreen() {
         <TouchableOpacity style={styles.statsContainerNoTop} onPress={() => router.push('/balances' as any)} accessibilityRole="button" accessibilityLabel="Balances: who owes who across your plans">
           <Ionicons name="cash-outline" size={18} color={Colors.text} />
           <Text style={{ flex: 1, color: Colors.text, fontSize: FontSize.md, fontWeight: FontWeight.bold, marginLeft: 8 }}>Balances</Text>
+          <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.statsContainerNoTop} onPress={() => router.push('/history' as any)} accessibilityRole="button" accessibilityLabel="History: your past plans">
+          <Ionicons name="time-outline" size={18} color={Colors.text} />
+          <Text style={{ flex: 1, color: Colors.text, fontSize: FontSize.md, fontWeight: FontWeight.bold, marginLeft: 8 }}>History</Text>
           <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
         </TouchableOpacity>
 
@@ -785,10 +798,10 @@ export default function ProfileScreen() {
         </View>
 
         {/* ── My Plans ── */}
-        {myPlans.length > 0 && (
+        {activePlans.length > 0 && (
           <View style={styles.plansSection}>
             <Text style={styles.sectionLabel}>Active Plans</Text>
-            {myPlans.map((plan) => (
+            {activePlans.map((plan) => (
               <PlanRow key={plan.id} plan={plan} onPress={openPlan} />
             ))}
           </View>
