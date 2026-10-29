@@ -780,6 +780,69 @@ exports.placePhoto = onCall({ secrets: [PLACES_API_KEY] }, async (req) => {
   return { url: photoUri };
 });
 
+/**
+ * The website's "Find the spot" showcase: live rating, photo and the best and
+ * worst Google review for a FIXED list of real venues. Public (the landing page
+ * is signed out), so it takes no input — the place ids live here, nothing a
+ * caller sends reaches Google — and the whole answer is cached a day, so cost
+ * is at most one refresh (5 details + 5 photos) per day however busy the site.
+ */
+const LANDING_VENUE_IDS = [
+  'ChIJLyxCKJIMlR4RzTlmSOyw4h4', // Marble, Rosebank
+  'ChIJH_lWwPIMlR4RHRWAsGsw8tU', // The Fun Company, The Zone @ Rosebank
+  'ChIJh8YajIcMlR4Rnf0mYhQwk-Y', // Zoo Lake
+  'ChIJ3fNs4CkLlR4RaWT2a4BDVxk', // Karaoke Kong, Melville
+  'ChIJY1QyYBkMlR4RfpCr877CmoQ', // Untitled Basement, Braamfontein
+];
+const LANDING_TTL_MS = 24 * 60 * 60 * 1000;
+const LANDING_MASK = 'id,displayName,rating,userRatingCount,reviews,photos,googleMapsUri';
+
+exports.landingVenues = onCall({ secrets: [PLACES_API_KEY] }, async () => {
+  const ref = db.doc('siteCache/landingVenues_v1');
+  const hit = await ref.get();
+  if (hit.exists && Date.now() - (co.toMs(hit.data().fetchedAt) || 0) < LANDING_TTL_MS) {
+    return { venues: hit.data().venues };
+  }
+  try {
+    const venues = await Promise.all(LANDING_VENUE_IDS.map(async (id) => {
+      const resp = await fetch(`https://places.googleapis.com/v1/places/${id}`, {
+        headers: { 'X-Goog-Api-Key': PLACES_API_KEY.value(), 'X-Goog-FieldMask': LANDING_MASK },
+      });
+      if (!resp.ok) throw new Error(`google ${resp.status}`);
+      const p = await resp.json();
+      const reviews = (p.reviews || [])
+        .map((r) => ({
+          author: (r.authorAttribution && r.authorAttribution.displayName) || 'Google user',
+          rating: typeof r.rating === 'number' ? r.rating : null,
+          text: ((r.text && r.text.text) || '').slice(0, 600),
+        }))
+        .filter((r) => r.text && r.rating != null)
+        .sort((a, b) => b.rating - a.rating);
+      const best = reviews[0] || null;
+      const low = reviews[reviews.length - 1];
+      const photo = p.photos && p.photos[0];
+      const attr = photo && photo.authorAttributions && photo.authorAttributions[0];
+      return {
+        placeId: p.id,
+        rating: typeof p.rating === 'number' ? p.rating : null,
+        count: typeof p.userRatingCount === 'number' ? p.userRatingCount : null,
+        best,
+        // Only a "worst" when it actually scored lower than the best.
+        worst: low && best && low.rating < best.rating ? low : null,
+        photoUrl: photo ? await resolvePhoto(photo.name, 800) : null,
+        photoBy: attr ? { name: attr.displayName || '', uri: attr.uri || '' } : null,
+        mapsUrl: p.googleMapsUri || null,
+      };
+    }));
+    await ref.set({ venues, fetchedAt: FieldValue.serverTimestamp() });
+    return { venues };
+  } catch (err) {
+    logger.error('landingVenues', err && err.message ? err.message : err);
+    if (hit.exists) return { venues: hit.data().venues, stale: true };
+    throw new HttpsError('unavailable', 'Venues unavailable.');
+  }
+});
+
 // Event types that grant / keep an active entitlement.
 const ACTIVE_EVENTS = new Set([
   'INITIAL_PURCHASE',
