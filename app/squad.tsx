@@ -12,7 +12,7 @@ import { useToast } from '../components/Toast';
 import { useMyCircle } from '../hooks/useMyCircle';
 import { useUsers } from '../hooks/useUsers';
 import { db } from '../lib/firebase';
-import { planStartMs } from '../lib/mapCore';
+import { planDateLabel, planStartMs } from '../lib/mapCore';
 import {
   WEEKDAY_SHORT, addRecurring, addSquadMembers, deleteRecurring, deleteSquad, planPrefill, recurringLabel,
   removeSquadMember, setRecurringActive, subscribeRecurring, subscribeSquad, type RecurringPlan, type Squad,
@@ -58,7 +58,7 @@ export default function SquadScreen() {
       const now = Date.now();
       setPlans(snap.docs
         .filter((d) => d.data().squadId === id)
-        .map((d) => ({ id: d.id, title: d.data().title || 'Plan', date: d.data().date || '', startMs: planStartMs(d.data().dateTimestamp), status: d.data().status || 'pending' }))
+        .map((d) => ({ id: d.id, title: d.data().title || 'Plan', date: planDateLabel(d.data().date, d.data().dateTimestamp), startMs: planStartMs(d.data().dateTimestamp), status: d.data().status || 'pending' }))
         .filter((p) => p.startMs == null || p.startMs > now - 3 * 3600_000)
         .sort((a, b) => (a.startMs ?? Infinity) - (b.startMs ?? Infinity)));
     }, () => setPlans([]));

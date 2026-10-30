@@ -11,8 +11,9 @@ import * as Font from 'expo-font';
 import { Colors, palettes, THEME_META, type ThemeName, type ThemePalette } from './theme';
 import {
   applyDesign,
-  DEFAULT_DESIGN,
   designFor,
+  SITE_DESIGN,
+  SITE_FONT_ASSETS,
   THEME_FONT_ASSETS,
   type DesignThemeName,
   type ThemeDesign,
@@ -34,23 +35,25 @@ type ThemeContextValue = {
 const ThemeContext = createContext<ThemeContextValue>({
   name: 'light',
   colors: Colors,
-  design: DEFAULT_DESIGN,
+  design: SITE_DESIGN,
   fontsReady: true,
   ready: true,
   setTheme: async () => {},
 });
 
-const hasFonts = (n: ThemeName): n is DesignThemeName => n in THEME_FONT_ASSETS;
+const isDesignTheme = (n: ThemeName): n is DesignThemeName => n in THEME_FONT_ASSETS;
+/** Which font set a theme uses: its own (design themes) or the website's. */
+const fontSetOf = (n: ThemeName): string => (isDesignTheme(n) ? n : 'site');
 
-/** Load one design theme's fonts (expo-font caches; repeat calls are cheap). */
+/** Load a theme's fonts (expo-font caches; repeat calls are cheap). */
 export function loadThemeFonts(n: ThemeName): Promise<void> {
-  return hasFonts(n) ? Font.loadAsync(THEME_FONT_ASSETS[n]) : Promise.resolve();
+  return Font.loadAsync(isDesignTheme(n) ? THEME_FONT_ASSETS[n] : SITE_FONT_ASSETS);
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [name, setName] = useState<ThemeName>('light');
   const [ready, setReady] = useState(false);
-  const [loadedFonts, setLoadedFonts] = useState<ReadonlySet<ThemeName>>(new Set());
+  const [loadedFonts, setLoadedFonts] = useState<ReadonlySet<string>>(new Set());
 
   // Restore the saved theme on launch. Until it loads we render Light.
   useEffect(() => {
@@ -68,14 +71,16 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // A design theme's fonts load only when it's in use. The theme applies at
-  // once (colours, corners, background); text switches font when they land.
+  // A theme's fonts load only when it's in use (the site set starts at launch,
+  // under the splash). The theme applies at once (colours, corners,
+  // background); text switches font when they land.
   useEffect(() => {
-    if (!hasFonts(name) || loadedFonts.has(name)) return;
+    const set = fontSetOf(name);
+    if (loadedFonts.has(set)) return;
     let mounted = true;
     loadThemeFonts(name)
       .then(() => {
-        if (mounted) setLoadedFonts((s) => new Set(s).add(name));
+        if (mounted) setLoadedFonts((s) => new Set(s).add(set));
       })
       .catch(() => {}); // Missing fonts just mean system type — never block the app.
     return () => {
@@ -98,7 +103,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       name,
       colors: palettes[name],
       design: designFor(name),
-      fontsReady: !hasFonts(name) || loadedFonts.has(name),
+      fontsReady: loadedFonts.has(fontSetOf(name)),
       ready,
       setTheme,
     }),
@@ -131,7 +136,7 @@ export function useThemeDesign(): ThemeDesign {
 export function useThemedStyles<T>(make: (colors: ThemePalette) => T): T {
   const { colors, design, fontsReady } = useContext(ThemeContext);
   return useMemo(
-    () => applyDesign(make(colors), design, fontsReady, colors.text),
+    () => applyDesign(make(colors), design, fontsReady, colors.text, [colors.surfaceRaised, colors.card]),
     [colors, design, fontsReady, make]
   );
 }

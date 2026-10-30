@@ -69,7 +69,7 @@ import { drivers as liftDrivers } from '../lib/liftsCore';
 import { stopsOf } from '../lib/stopsCore';
 import { useBusy } from '../lib/calendarBusy';
 import { clashLine, clashWith, freeOptionIds } from '../lib/calendarCore';
-import { planStartMs } from '../lib/mapCore';
+import { planDateLabel, planStartMs } from '../lib/mapCore';
 import PollTab from '../components/plan-detail/PollTab';
 import SOSModal from '../components/plan-detail/SOSModal';
 import EditPlanModal from '../components/plan-detail/EditPlanModal';
@@ -679,7 +679,7 @@ export default function PlanDetailScreen() {
 
   const handleShare = async () => {
     if (!plan) return;
-    const text = `Check out this plan on Quorum!\n\nPlan: ${plan.title}${plan.description ? `\n${plan.description}` : ''}${plan.date ? `\nDate: ${plan.date}` : ''}${plan.location ? `\nLocation: ${plan.location}` : ''}\n\nVotes: ${plan.votes?.length || 0}/${plan.requiredVotes}`;
+    const text = `Check out this plan on Quorum!\n\nPlan: ${plan.title}${plan.description ? `\n${plan.description}` : ''}${planDateLabel(plan.date, plan.dateTimestamp) ? `\nDate: ${planDateLabel(plan.date, plan.dateTimestamp)}` : ''}${plan.location ? `\nLocation: ${plan.location}` : ''}\n\nVotes: ${plan.votes?.length || 0}/${plan.requiredVotes}`;
     try {
       await Sharing.shareAsync('data:text/plain;base64,' + btoa(text), { mimeType: 'text/plain', dialogTitle: 'Share Plan' });
     } catch {
@@ -746,7 +746,7 @@ export default function PlanDetailScreen() {
   const handleTellFriend = () => {
     if (!plan) return;
     Share.share({
-      message: `I'm going to "${plan.title}"${plan.date ? ` on ${plan.date}` : ''}${plan.location ? ` at ${plan.location}` : ''}. If you don't hear from me after, check on me! (Sent from Quorum)`,
+      message: `I'm going to "${plan.title}"${planDateLabel(plan.date, plan.dateTimestamp) ? ` on ${planDateLabel(plan.date, plan.dateTimestamp)}` : ''}${plan.location ? ` at ${plan.location}` : ''}. If you don't hear from me after, check on me! (Sent from Quorum)`,
     }).catch(() => {});
   };
 
@@ -997,10 +997,10 @@ export default function PlanDetailScreen() {
         )}
         {plan.description ? <Text style={styles.planDesc}>{plan.description}</Text> : null}
         <View style={styles.metaGrid}>
-          {plan.date && (
+          {!!planDateLabel(plan.date, plan.dateTimestamp) && (
             <View style={styles.metaItem}>
               <Ionicons name="calendar-outline" size={14} color={Colors.textMuted} />
-              <Text style={styles.metaText}>{plan.date}</Text>
+              <Text style={styles.metaText}>{planDateLabel(plan.date, plan.dateTimestamp)}</Text>
             </View>
           )}
           {plan.location && (

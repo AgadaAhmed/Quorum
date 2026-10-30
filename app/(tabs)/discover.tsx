@@ -554,7 +554,9 @@ export default function DiscoverScreen() {
 
   const listHeader = useMemo(
     () => (
-      <>
+      // The list pads its sides for the cards; the header undoes that so its
+      // own padding (and the pill row's) lines up with the other tabs.
+      <View style={styles.listHeader}>
         <View style={styles.header}>
           <View style={styles.topRow}>
             <LocationSwitcher
@@ -610,7 +612,7 @@ export default function DiscoverScreen() {
             <SkeletonCard />
           </View>
         ) : null}
-      </>
+      </View>
     ),
     [
       search,
@@ -709,6 +711,7 @@ const EMPTY_DATA: Plan[] = [];
 const HIT_SLOP = { top: 12, bottom: 12, left: 12, right: 12 };
 
 const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
+  listHeader: { marginHorizontal: -Spacing.container },
   header: {
     paddingHorizontal: Spacing.container,
     paddingTop: Spacing.xs,
@@ -742,11 +745,9 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.sm,
     minHeight: 48,
-    backgroundColor: Colors.surfaceRaised,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.sm,
-    borderWidth: 2,
-    borderColor: Colors.border,
+    // An underline, not a box — the site's inputs (same as Home).
+    borderBottomWidth: 2,
+    borderBottomColor: Colors.border,
   },
   searchInput: {
     flex: 1,
@@ -764,7 +765,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     paddingBottom: Spacing.sm,
   },
   sectionHeading: {
-    fontSize: FontSize.sm,
+    fontSize: 11,
     fontWeight: FontWeight.heavy,
     color: Colors.textSecondary,
     textTransform: 'uppercase',

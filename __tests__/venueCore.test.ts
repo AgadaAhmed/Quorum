@@ -58,7 +58,9 @@ describe('venue cards and filters', () => {
     expect(hoursLine(bar, sast(15, 18))).toBe('Open · closes 23:00');
     expect(hoursLine(bar, sast(16, 10))).toBe('Closed · opens 16:00');
     expect(priceText(0)).toBe('Free');
-    expect(priceText(3)).toBe('RRR');
+    expect(priceText(1)).toBe('Cheap');
+    expect(priceText(3)).toBe('Pricey');
+    expect(priceText(9)).toBe('Splurge');
     expect(priceText(null)).toBeNull();
   });
   it('filters keep only places Google says match', () => {

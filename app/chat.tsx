@@ -284,6 +284,8 @@ const ChatBubble = memo(function ChatBubble({
   );
 
   const timeLabel = formatTime(message.timestamp);
+  const bareMedia = !message.replyTo
+    && ((message.type === 'gif' && !!message.gifUrl) || (message.type === 'image' && !!message.imageUrl));
 
   return (
     <Animated.View
@@ -312,7 +314,14 @@ const ChatBubble = memo(function ChatBubble({
           />
         </TouchableOpacity>
       )}
-      <View style={styles.bubbleColumn}>
+      <View style={[styles.bubbleColumn, isOwn && styles.bubbleColumnOwn]}>
+        {/* Who and when sit above the bubble in small mono, like the website's
+            chat — the bubble itself holds only the message. */}
+        {(!isOwn || !!timeLabel) && (
+          <Text style={styles.metaLine} numberOfLines={1}>
+            {isOwn ? timeLabel : [message.senderName, timeLabel].filter(Boolean).join(' · ')}
+          </Text>
+        )}
         <TouchableOpacity
           activeOpacity={0.85}
           onPress={handlePress}
@@ -325,11 +334,20 @@ const ChatBubble = memo(function ChatBubble({
             // Stickers stand on their own — no bubble chrome.
             <View style={[styles.stickerWrap, isOwn && styles.stickerWrapOwn]}>
               <StickerMessage sticker={message.sticker} />
-              {!!timeLabel && <Text style={styles.timestamp}>{timeLabel}</Text>}
             </View>
+          ) : bareMedia ? (
+            // A GIF or photo is its own frame — no bubble around it.
+            <ExpoImage
+              source={{ uri: (message.gifUrl ?? message.imageUrl)! }}
+              style={styles.chatImageBare}
+              contentFit="cover"
+              cachePolicy="memory-disk"
+              recyclingKey={message.gifUrl ?? message.imageUrl}
+              autoplay
+              accessibilityIgnoresInvertColors
+            />
           ) : (
           <View style={[styles.bubble, isOwn ? styles.ownBubble : styles.otherBubble]}>
-            {!isOwn && <Text style={styles.senderName}>{message.senderName}</Text>}
             {message.replyTo ? (
               <View style={[styles.replyStrip, isOwn && styles.replyStripOwn]}>
                 <Text style={[styles.replyName, isOwn && styles.ownBubbleText]} numberOfLines={1}>
@@ -362,9 +380,6 @@ const ChatBubble = memo(function ChatBubble({
               <Text style={[styles.bubbleText, isOwn && styles.ownBubbleText]}>
                 {renderTextWithMentions(message.text ?? '', isOwn, styles)}
               </Text>
-            )}
-            {!!timeLabel && (
-              <Text style={[styles.timestamp, isOwn && styles.ownTimestamp]}>{timeLabel}</Text>
             )}
           </View>
           )}
@@ -410,7 +425,11 @@ const ChatBubble = memo(function ChatBubble({
 
 export default function ChatScreen({
   keyboardVerticalOffset = 0,
+  embedded = false,
 }: {
+  /** Inside another screen's header (the Social tab), which already clears
+   *  the status bar — so no status-bar padding on top of this header. */
+  embedded?: boolean;
   // When rendered inside a tab (e.g. the Social tab's global chat), the bottom
   // tab bar sits below this screen and the keyboard would otherwise hide the
   // input. The embedding screen passes the tab-bar height here. Pushed
@@ -1221,7 +1240,7 @@ export default function ChatScreen({
 
   return (
     <ScreenWrapper edges={['left', 'right']}>
-      <View style={styles.header}>
+      <View style={[styles.header, embedded && styles.headerEmbedded]}>
         <TouchableOpacity
           onPress={() => router.back()}
           style={styles.backBtn}
@@ -1618,6 +1637,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderBottomColor: Colors.border,
     backgroundColor: Colors.background,
   },
+  headerEmbedded: { paddingTop: Spacing.xs },
   backBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   headerCenter: {
     flex: 1,
@@ -1718,7 +1738,17 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   bubbleContainer: { flexDirection: 'row', alignItems: 'flex-end', gap: Spacing.xs + 2 },
   ownBubbleContainer: { justifyContent: 'flex-end' },
   otherBubbleContainer: { justifyContent: 'flex-start' },
-  bubbleColumn: { maxWidth: '78%' },
+  bubbleColumn: { maxWidth: '78%', alignItems: 'flex-start' },
+  bubbleColumnOwn: { alignItems: 'flex-end' },
+  metaLine: {
+    fontSize: 10,
+    fontWeight: FontWeight.medium,
+    color: Colors.textMuted,
+    textTransform: 'uppercase',
+    letterSpacing: 1,
+    marginBottom: 3,
+    fontVariant: ['tabular-nums'],
+  },
   senderAvatar: {
     width: 32,
     height: 32,
@@ -1744,14 +1774,6 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderBottomLeftRadius: 0,
   },
   ownBubble: { backgroundColor: Colors.primary, borderBottomRightRadius: 0 },
-  senderName: {
-    fontFamily: Fonts.bodyBold,
-    fontSize: FontSize.xs,
-    color: Colors.textMuted,
-    fontWeight: FontWeight.bold,
-    marginBottom: 3,
-    letterSpacing: 0.2,
-  },
   bubbleText: {
     fontFamily: Fonts.body,
     fontSize: FontSize.md,
@@ -1766,16 +1788,8 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     fontWeight: FontWeight.bold,
     textDecorationLine: 'underline',
   },
-  timestamp: {
-    fontFamily: Fonts.body,
-    fontSize: FontSize.xs,
-    color: Colors.textMuted,
-    marginTop: 5,
-    alignSelf: 'flex-end',
-    fontVariant: ['tabular-nums'],
-  },
-  ownTimestamp: { color: 'rgba(255,255,255,0.72)' },
   chatImage: { width: 220, height: 220, borderRadius: Radius.md, marginVertical: 2 },
+  chatImageBare: { width: 220, height: 220, borderRadius: Radius.md, borderWidth: 1, borderColor: Colors.border },
   // Quoted reply strip inside a bubble
   replyStrip: {
     borderLeftWidth: 3,

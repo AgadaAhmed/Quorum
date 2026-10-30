@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Animated, StyleSheet, TouchableOpacity, View, ViewStyle } from 'react-native';
 import { Radius, Spacing, blockShadow, type ThemePalette } from '../lib/theme';
-import { useTheme, useThemedStyles } from '../lib/ThemeContext';
+import { useTheme, useThemeDesign, useThemedStyles } from '../lib/ThemeContext';
 
 interface Props {
   children: React.ReactNode;
@@ -47,6 +47,9 @@ function AnimatedCard({
     Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 45, bounciness: 10 }).start();
   }, [scale]);
 
+  // The website look: a section, not a box — a rule across the top and room
+  // below, so a screen of cards reads as one page. Design themes keep the box.
+  const open = Boolean(useThemeDesign().outlineFills);
   const accent = accentColor || Colors.primary;
   const isArchived = accentColor === Colors.textMuted;
 
@@ -59,13 +62,13 @@ function AnimatedCard({
   const content = (
     <Animated.View
       style={[
-        styles.card,
+        open ? [styles.cardOpen, { borderTopColor: accent }] : styles.card,
         isArchived && styles.cardArchived,
         style,
         animatedStyle,
       ]}
     >
-      <View style={accentStyle} />
+      {!open && <View style={accentStyle} />}
       {children}
     </Animated.View>
   );
@@ -102,6 +105,11 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderWidth: 2,
     borderColor: Colors.border,
     ...blockShadow(Colors),
+  },
+  cardOpen: {
+    paddingTop: Spacing.md,
+    paddingBottom: Spacing.lg,
+    borderTopWidth: 4, // 2px after the website design halves it
   },
   cardArchived: { opacity: 0.55 },
   topAccent: { position: 'absolute', top: 0, left: 0, right: 0, height: 2 },

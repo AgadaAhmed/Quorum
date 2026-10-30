@@ -6,6 +6,7 @@ import { useToast } from '../Toast';
 import { SOS_RED } from '../sos/HoldButton';
 import { FontSize, Radius, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
+import { planDateLabel } from '../../lib/mapCore';
 
 export default function SOSModal({
   visible, onClose, plan, emergencyContact, onOpenSos,
@@ -71,9 +72,9 @@ export default function SOSModal({
                 {plan.location}
               </Text>
             ) : null}
-            {plan?.date ? (
+            {plan && planDateLabel(plan.date, plan.dateTimestamp) ? (
               <Text style={styles.infoSub}>
-                {plan.date}
+                {planDateLabel(plan.date, plan.dateTimestamp)}
               </Text>
             ) : null}
           </View>

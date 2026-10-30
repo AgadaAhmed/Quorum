@@ -15,6 +15,7 @@ import { db } from '../../lib/firebase';
 import { useToast } from '../Toast';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
+import { planDateLabel, planStartMs } from '../../lib/mapCore';
 import { CATEGORIES } from './shared';
 import OrbitLoader from '../motion/OrbitLoader';
 
@@ -45,7 +46,10 @@ export default function EditPlanModal({
     setEditTitle(plan.title);
     setEditDesc(plan.description || '');
     setEditLocation(plan.location || '');
-    setEditDate(plan.dateTimestamp ? new Date(plan.dateTimestamp) : null);
+    // Website plans store a Firestore Timestamp, app plans an ISO string —
+    // `new Date(timestamp)` on the former gave an Invalid Date.
+    const startMs = planStartMs(plan.dateTimestamp);
+    setEditDate(startMs == null ? null : new Date(startMs));
     setEditCategory(plan.category || '');
     setEditUsingCustomCategory(!!plan.category && !CATEGORIES.includes(plan.category));
     setEditIsPublic(plan.isPublic ?? true);
@@ -56,15 +60,18 @@ export default function EditPlanModal({
     if (!editTitle.trim()) return;
     if (plan.createdBy !== uid) { showToast('Only the creator can edit this plan', 'error'); return; }
     setSaving(true);
-    const dateStr = editDate
-      ? editDate.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
-      : plan.date || '';
+    const validDate = editDate && !Number.isNaN(editDate.getTime()) ? editDate : null;
+    const dateStr = validDate
+      ? validDate.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
+      : planDateLabel(plan.date, plan.dateTimestamp);
     try {
       await updateDoc(doc(db, 'plans', plan.id), {
         title: editTitle.trim().slice(0, 80),
         description: editDesc.trim().slice(0, 500),
         location: editLocation.trim().slice(0, 150),
         date: dateStr,
+        // Keep the real start time in step with the text (it was never updated).
+        ...(validDate ? { dateTimestamp: validDate.toISOString() } : {}),
         category: editCategory.trim() || null,
         isPublic: editIsPublic,
       });
@@ -113,7 +120,7 @@ export default function EditPlanModal({
               <Text style={{ color: editDate ? Colors.text : Colors.textMuted }}>
                 {editDate
                   ? editDate.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
-                  : plan?.date || 'Pick a date'}
+                  : (plan && planDateLabel(plan.date, plan.dateTimestamp)) || 'Pick a date'}
               </Text>
             </TouchableOpacity>
             {Platform.OS === 'android' && showEditDatePicker && (

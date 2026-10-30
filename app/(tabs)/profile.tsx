@@ -586,41 +586,6 @@ export default function ProfileScreen() {
           />
         }
       >
-        {/* ── Stats Grid ── */}
-        <View style={styles.statsContainer}>
-          <ProfileStatItem label="Plans" value={planCount} />
-          <View style={styles.statDivider} />
-          <ProfileStatItem label="Votes" value={voteCount} />
-          <View style={styles.statDivider} />
-          <ProfileStatItem label="Friends" value={friendCount} />
-        </View>
-        <View style={styles.statsContainerNoTop}>
-          <ProfileStatItem
-            label="Rating"
-            value={profile?.ratingAvg ? profile.ratingAvg.toFixed(1) : '—'}
-          />
-          <View style={styles.statDivider} />
-          <ProfileStatItem label="Hosted" value={hostedCount} />
-          <View style={styles.statDivider} />
-          <ProfileStatItem label="Confirmed" value={confirmedCount} />
-        </View>
-        <OutingStats stats={outings} rowStyle={styles.statsContainerNoTop} dividerStyle={styles.statDivider} />
-        {uid ? <BirthdayRow uid={uid} /> : null}
-        <TouchableOpacity style={styles.statsContainerNoTop} onPress={() => router.push('/wrapped' as any)} accessibilityRole="button" accessibilityLabel="Your year in plans">
-          <Text style={{ flex: 1, color: Colors.text, fontSize: FontSize.md, fontWeight: FontWeight.bold }}>🎉 Your {new Date().getFullYear()} in plans</Text>
-          <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.statsContainerNoTop} onPress={() => router.push('/balances' as any)} accessibilityRole="button" accessibilityLabel="Balances: who owes who across your plans">
-          <Ionicons name="cash-outline" size={18} color={Colors.text} />
-          <Text style={{ flex: 1, color: Colors.text, fontSize: FontSize.md, fontWeight: FontWeight.bold, marginLeft: 8 }}>Balances</Text>
-          <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.statsContainerNoTop} onPress={() => router.push('/history' as any)} accessibilityRole="button" accessibilityLabel="History: your past plans">
-          <Ionicons name="time-outline" size={18} color={Colors.text} />
-          <Text style={{ flex: 1, color: Colors.text, fontSize: FontSize.md, fontWeight: FontWeight.bold, marginLeft: 8 }}>History</Text>
-          <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
-        </TouchableOpacity>
-
         {/* ── Hero ── */}
         <View style={[styles.heroContainer, styles.heroClip]}>
           {/* Full-bleed background: a banner GIF fills the whole hero when set. */}
@@ -761,6 +726,41 @@ export default function ProfileScreen() {
           />
         </View>
 
+        {/* ── Stats Grid ── */}
+        <View style={styles.statsContainer}>
+          <ProfileStatItem label="Plans" value={planCount} />
+          <View style={styles.statDivider} />
+          <ProfileStatItem label="Votes" value={voteCount} />
+          <View style={styles.statDivider} />
+          <ProfileStatItem label="Friends" value={friendCount} />
+        </View>
+        <View style={styles.statsContainerNoTop}>
+          <ProfileStatItem
+            label="Rating"
+            value={profile?.ratingAvg ? profile.ratingAvg.toFixed(1) : '—'}
+          />
+          <View style={styles.statDivider} />
+          <ProfileStatItem label="Hosted" value={hostedCount} />
+          <View style={styles.statDivider} />
+          <ProfileStatItem label="Confirmed" value={confirmedCount} />
+        </View>
+        <OutingStats stats={outings} rowStyle={styles.statsContainerNoTop} dividerStyle={styles.statDivider} />
+        {uid ? <BirthdayRow uid={uid} /> : null}
+        <TouchableOpacity style={styles.linkRow} onPress={() => router.push('/wrapped' as any)} accessibilityRole="button" accessibilityLabel="Your year in plans">
+          <Text style={{ flex: 1, color: Colors.text, fontSize: FontSize.md, fontWeight: FontWeight.bold }}>🎉 Your {new Date().getFullYear()} in plans</Text>
+          <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.linkRow} onPress={() => router.push('/balances' as any)} accessibilityRole="button" accessibilityLabel="Balances: who owes who across your plans">
+          <Ionicons name="cash-outline" size={18} color={Colors.text} />
+          <Text style={{ flex: 1, color: Colors.text, fontSize: FontSize.md, fontWeight: FontWeight.bold, marginLeft: 8 }}>Balances</Text>
+          <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.linkRow} onPress={() => router.push('/history' as any)} accessibilityRole="button" accessibilityLabel="History: your past plans">
+          <Ionicons name="time-outline" size={18} color={Colors.text} />
+          <Text style={{ flex: 1, color: Colors.text, fontSize: FontSize.md, fontWeight: FontWeight.bold, marginLeft: 8 }}>History</Text>
+          <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
+        </TouchableOpacity>
+
         {/* ── Social Interests ── */}
         <View style={styles.interestsSection}>
           <View style={styles.interestsHead}>
@@ -781,7 +781,7 @@ export default function ProfileScreen() {
 
         {/* ── Achievements ── */}
         <View style={styles.achievementsSection}>
-          <Text style={styles.sectionLabel}>Achievements</Text>
+          <Text style={[styles.sectionLabel, styles.interestsLabel]}>Achievements</Text>
           <View style={styles.achievementsRow}>
             {achievements.map((a) => (
               <View
@@ -815,7 +815,7 @@ export default function ProfileScreen() {
 
         {/* Recent Posts */}
         <View style={styles.recentPostsSection}>
-          <Text style={styles.sectionLabel}>Recent Posts</Text>
+          <Text style={[styles.sectionLabel, styles.interestsLabel]}>Recent Posts</Text>
           <View style={styles.emptyState}>
             <View style={styles.emptyStateIcon}>
               <Ionicons name="images-outline" size={22} color={Colors.textMuted} />
@@ -1191,9 +1191,10 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   },
 
   // Stats
+  // Stat rows stay tight — three of them stacked used to fill the screen.
   statsContainer: {
     flexDirection: 'row',
-    paddingVertical: Spacing.md,
+    paddingVertical: Spacing.xs,
     paddingHorizontal: Spacing.container,
     borderTopWidth: 1,
     borderBottomWidth: 1,
@@ -1202,7 +1203,17 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   },
   statsContainerNoTop: {
     flexDirection: 'row',
-    paddingVertical: Spacing.md,
+    paddingVertical: Spacing.xs,
+    paddingHorizontal: Spacing.container,
+    borderBottomWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.backgroundAlt,
+  },
+  // Wrapped / Balances / History: plain list rows under the stats.
+  linkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 52,
     paddingHorizontal: Spacing.container,
     borderBottomWidth: 1,
     borderColor: Colors.border,
@@ -1215,8 +1226,10 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   },
 
   // Actions
+  // Four buttons don't fit one row on a phone — two by two.
   actionsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     paddingHorizontal: Spacing.container,
     paddingVertical: Spacing.md,
     gap: Spacing.sm,
@@ -1224,7 +1237,8 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderBottomColor: Colors.border,
   },
   actionBtn: {
-    flex: 1,
+    flexBasis: '45%',
+    flexGrow: 1,
   },
 
   // Card
@@ -1495,6 +1509,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderBottomColor: Colors.border,
   },
   interestsHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  // For a label inside a section that already pads itself (no double indent).
   interestsLabel: { paddingHorizontal: 0, paddingTop: 0, paddingBottom: 0 },
   interestsEdit: { fontSize: FontSize.sm, fontWeight: FontWeight.heavy, color: Colors.text, textDecorationLine: 'underline' },
   interestsTags: {

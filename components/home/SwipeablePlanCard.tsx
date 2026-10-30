@@ -8,7 +8,8 @@ import PlanCover from '../PlanCover';
 import QuorumProgressBar from '../QuorumProgressBar';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
-import { getCountdown, Plan, quorumPercent } from './shared';
+import { getCountdown, Plan } from './shared';
+import { planDateLabel } from '../../lib/mapCore';
 
 type SwipeCardProps = {
   item: Plan;
@@ -49,7 +50,7 @@ const SwipeablePlanCard = React.memo(function SwipeablePlanCard({
   const swipeRef = useRef<Swipeable>(null);
   const isCreator = item.createdBy === uid;
   const countdown = getCountdown(item.dateTimestamp);
-  const pct = quorumPercent(item);
+  const dateLabel = planDateLabel(item.date, item.dateTimestamp);
 
   // One-time teaching nudge: reveal the swipe actions, then close.
   useEffect(() => {
@@ -177,7 +178,12 @@ const SwipeablePlanCard = React.memo(function SwipeablePlanCard({
       // A light tick the moment the actions lock open — the gesture "catches".
       onSwipeableWillOpen={() => { Haptics.selectionAsync().catch(() => {}); }}
     >
-      <GlassCard index={index} onPress={handlePress} onLongPress={handleLongPress}>
+      <GlassCard
+        index={index}
+        onPress={handlePress}
+        onLongPress={handleLongPress}
+        accessibilityLabel={`${isCreator ? 'Manage plan' : 'View plan'}: ${item.title}`}
+      >
         {/* Decorative category banner with overlays */}
         <View style={styles.coverWrap}>
           <PlanCover
@@ -223,38 +229,13 @@ const SwipeablePlanCard = React.memo(function SwipeablePlanCard({
             {item.title}
           </Text>
 
-          {(item.date || item.location) && (
-            <View style={styles.metaRow}>
-              {item.date ? (
-                <View style={styles.metaChip}>
-                  <Ionicons name="calendar-outline" size={14} color={Colors.textSecondary} />
-                  <Text style={[styles.metaText, styles.metaTextTabular]}>{item.date}</Text>
-                </View>
-              ) : null}
-              {item.location ? (
-                <View style={styles.metaChip}>
-                  <Ionicons name="location-outline" size={14} color={Colors.textSecondary} />
-                  <Text style={styles.metaText} numberOfLines={1}>
-                    {item.location}
-                  </Text>
-                </View>
-              ) : null}
-            </View>
+          {(dateLabel || item.location) && (
+            <Text style={styles.metaLine} numberOfLines={1}>
+              {[dateLabel, item.location].filter(Boolean).join(' · ')}
+            </Text>
           )}
 
-          <View style={styles.progressWrapper}>
-            <View style={styles.progressLabelRow}>
-              <Text style={styles.progressLabel}>Quorum Status</Text>
-              <Text style={styles.progressPct}>{pct}%</Text>
-            </View>
-            <QuorumProgressBar votes={item.votes?.length || 0} required={item.requiredVotes || 3} />
-          </View>
-
-          <View style={styles.viewDetailsBtn}>
-            <Text style={styles.viewDetailsBtnText}>
-              {isCreator ? 'Manage Plan →' : 'View Details →'}
-            </Text>
-          </View>
+          <QuorumProgressBar votes={item.votes?.length || 0} required={item.requiredVotes || 3} />
         </View>
       </GlassCard>
     </Swipeable>
@@ -266,7 +247,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   coverWrap: { position: 'relative' },
   coverImage: {
     width: '100%',
-    height: 200,
+    height: 150,
     borderRadius: 0,
     backgroundColor: Colors.surfaceBright,
   },
@@ -338,55 +319,14 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     letterSpacing: -0.5,
     lineHeight: 28,
   },
-  metaRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-  },
-  metaChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  metaText: {
-    fontSize: 13,
-    color: Colors.textSecondary,
-    fontWeight: FontWeight.medium,
-    lineHeight: 18,
-  },
-  metaTextTabular: {
-    fontVariant: ['tabular-nums'],
-  },
-  progressWrapper: {
-    gap: 8,
-  },
-  progressLabelRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  progressLabel: {
+  // One mono line, like the website's list rows: "FRI 17 OCT · ZOO LAKE".
+  metaLine: {
     fontSize: 11,
-    fontWeight: FontWeight.bold,
+    fontWeight: FontWeight.medium,
     color: Colors.textSecondary,
     textTransform: 'uppercase',
-    letterSpacing: 0.8,
-  },
-  progressPct: {
-    fontSize: 12,
-    fontWeight: FontWeight.heavy,
-    color: Colors.text,
+    letterSpacing: 1,
     fontVariant: ['tabular-nums'],
-  },
-  viewDetailsBtn: {
-    alignSelf: 'flex-end',
-    paddingTop: 4,
-  },
-  viewDetailsBtnText: {
-    fontSize: FontSize.sm,
-    fontWeight: FontWeight.bold,
-    color: Colors.text,
-    letterSpacing: 0.2,
   },
 
   // Swipe actions

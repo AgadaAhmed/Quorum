@@ -98,10 +98,13 @@ export function hoursLine(v: VenueDetails | null | undefined, now = Date.now()):
   return `Closed · opens ${opensText(st, now, v!.utcOffset!)}`;
 }
 
-/** R … RRRR (Google's price level), "Free", or null. */
+/** Google's price levels 1–4 in words (the map's Price filter uses the same). */
+export const PRICE_WORDS = ['Cheap', 'Moderate', 'Pricey', 'Splurge'] as const;
+
+/** A place's price in words ("Free", "Cheap" … "Splurge"), or null. */
 export function priceText(level: number | null | undefined): string | null {
   if (level == null || level < 0) return null;
-  return level === 0 ? 'Free' : 'R'.repeat(Math.min(4, level));
+  return level === 0 ? 'Free' : PRICE_WORDS[Math.min(4, level) - 1];
 }
 
 export type VenueFilters = { maxPrice: number | null; openNow: boolean; kids: boolean; dogs: boolean; wheelchair: boolean };

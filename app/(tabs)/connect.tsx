@@ -41,7 +41,7 @@ export default function ConnectScreen() {
         return <ActivityScreen />;
       case 'chat':
       default:
-        return <ChatScreen keyboardVerticalOffset={tabBarHeight} />;
+        return <ChatScreen keyboardVerticalOffset={tabBarHeight} embedded />;
     }
   }, [segment, tabBarHeight]);
 
@@ -109,26 +109,27 @@ const makeStyles = (Colors: ThemePalette) =>
     },
     segmentRow: {
       flexDirection: 'row',
-      gap: Spacing.xs,
       paddingHorizontal: Spacing.sm,
-      paddingVertical: Spacing.xs,
       borderBottomWidth: 1,
       borderBottomColor: Colors.border,
     },
+    // Tabs, not boxes: the active one gets an ink underline (the site's tabs).
     segment: {
       flex: 1,
-      minHeight: 38,
+      minHeight: 44,
       alignItems: 'center',
       justifyContent: 'center',
       borderRadius: Radius.md,
-      borderWidth: 2,
-      borderColor: 'transparent',
+      borderBottomWidth: 3,
+      borderBottomColor: 'transparent',
     },
-    segmentActive: { backgroundColor: Colors.surfaceRaised, borderColor: Colors.border },
+    segmentActive: { borderBottomColor: Colors.text },
     segmentText: {
-      fontSize: FontSize.sm,
+      fontSize: 12,
       fontWeight: FontWeight.semibold,
       color: Colors.textMuted,
+      textTransform: 'uppercase',
+      letterSpacing: 1.4,
     },
     segmentTextActive: { color: Colors.text, fontWeight: FontWeight.bold },
     body: { flex: 1 },

@@ -14,11 +14,14 @@
     "test:storage": "firebase emulators:exec --only firestore,storage \"node rules-test/storage.test.js\""
   },
   "dependencies": {
+    "@expo-google-fonts/anton": "^0.4.2",
+    "@expo-google-fonts/archivo": "^0.4.2",
     "@expo-google-fonts/bangers": "^0.4.1",
     "@expo-google-fonts/cinzel": "^0.4.2",
     "@expo-google-fonts/comic-neue": "^0.4.1",
     "@expo-google-fonts/exo-2": "^0.4.2",
     "@expo-google-fonts/fredoka": "^0.4.1",
+    "@expo-google-fonts/jetbrains-mono": "^0.4.1",
     "@expo-google-fonts/josefin-sans": "^0.4.2",
     "@expo-google-fonts/kalam": "^0.4.1",
     "@expo-google-fonts/orbitron": "^0.4.2",

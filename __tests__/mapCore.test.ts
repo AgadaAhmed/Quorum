@@ -1,4 +1,5 @@
 import {
+  planDateLabel,
   isMappable, midpoint, planPinLabel, planStartMs, travelLabel, travelMinutes, worstTripKm,
 } from '../lib/mapCore';
 import { distanceKm } from '../lib/geo';
@@ -63,5 +64,21 @@ describe('plans on the map', () => {
     expect(planPinLabel({ votes: 3, required: 5, confirmed: false })).toBe('3/5');
     expect(planPinLabel({ votes: 5, required: 5, confirmed: false })).toBe('✓');
     expect(planPinLabel({ votes: 2, required: 5, confirmed: true })).toBe('✓');
+  });
+});
+
+describe('planDateLabel', () => {
+  const iso = '2026-12-31T20:00:00.000Z';
+  const label = new Date(iso).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+  it('keeps the saved text when it is good', () => {
+    expect(planDateLabel('Friday, July 18', iso)).toBe('Friday, July 18');
+  });
+  it('rebuilds a broken or missing date from the start time (ISO or Timestamp)', () => {
+    expect(planDateLabel('Invalid Date', iso)).toBe(label);
+    expect(planDateLabel('', { seconds: Date.parse(iso) / 1000 })).toBe(label);
+    expect(planDateLabel(undefined, { toMillis: () => Date.parse(iso) })).toBe(label);
+  });
+  it('is empty when there is nothing to show', () => {
+    expect(planDateLabel('Invalid Date', null)).toBe('');
   });
 });

@@ -54,7 +54,7 @@ import {
   FriendPlan,
   getGreeting,
 } from '../../components/home/shared';
-import { FontSize, FontWeight, Radius, Shadow, Spacing, type ThemePalette } from '../../lib/theme';
+import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 import { isPastPlan } from '../../lib/planExpiry';
 import { Ionicons } from '@expo/vector-icons';
@@ -628,16 +628,6 @@ export default function HomeScreen() {
             >
               <Ionicons name="notifications-outline" size={22} color={Colors.textSecondary} />
             </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.iconBtn, styles.addBtn]}
-              onPress={openCreatePlan}
-              activeOpacity={0.85}
-              accessibilityRole="button"
-              accessibilityLabel="Create plan"
-              hitSlop={HIT_SLOP}
-            >
-              <Ionicons name="add" size={26} color={Colors.background} />
-            </TouchableOpacity>
           </View>
         </View>
 
@@ -717,7 +707,7 @@ const NO_PLANS: Plan[] = [];
 
 const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   // The greeting (now scrolls with the list) keeps the header's side padding.
-  greetingWrap: { paddingHorizontal: Spacing.container, paddingBottom: Spacing.sm },
+  greetingWrap: { paddingHorizontal: Spacing.container, paddingTop: Spacing.md, paddingBottom: Spacing.sm },
   // Inside the list (which pads its sides for the cards): undo that for the header.
   listHeader: { marginHorizontal: -Spacing.container },
   // Header
@@ -758,15 +748,10 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  // Ghost variant: secondary action recedes so the black + is the lone primary.
+  // Ghost variant: header icons recede (the tab bar's centre + is the one primary).
   iconBtnGhost: {
     backgroundColor: 'transparent',
     borderColor: 'transparent',
-  },
-  addBtn: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-    ...Shadow.primary,
   },
   // Nudge the notification badge inward from the 44px icon button's corner so it
   // hugs the icon glyph rather than floating in the empty corner.
@@ -830,11 +815,9 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     alignItems: 'center',
     marginHorizontal: Spacing.container,
     marginBottom: Spacing.sm,
-    backgroundColor: Colors.backgroundAlt,
-    borderRadius: Radius.md,
-    borderWidth: 2,
-    borderColor: Colors.border,
-    paddingHorizontal: Spacing.md,
+    // An underline, not a box — the site's inputs.
+    borderBottomWidth: 2,
+    borderBottomColor: Colors.border,
     paddingVertical: 2,
     gap: 8,
   },

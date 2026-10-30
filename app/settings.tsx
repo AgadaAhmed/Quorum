@@ -351,7 +351,7 @@ export default function SettingsScreen() {
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {/* Appearance */}
         <Text style={styles.sectionLabel}>Appearance</Text>
-        <View style={styles.section}>
+        <View style={[styles.section, styles.sectionPadded]}>
           <ThemePicker />
         </View>
 
@@ -696,6 +696,8 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderColor: Colors.borderStrong,
     overflow: 'hidden',
   },
+  // The theme tiles line up with the rest of the screen's content.
+  sectionPadded: { paddingHorizontal: Spacing.container - Spacing.xs },
   divider: { height: 1, backgroundColor: Colors.border, marginLeft: Spacing.container + Spacing.md + Spacing.sm },
 
   // ── Danger zone (carries caution via weight + accent, not hue) ──────────

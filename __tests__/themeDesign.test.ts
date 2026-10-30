@@ -1,15 +1,19 @@
 jest.mock('expo-font', () => ({ loadAsync: jest.fn(() => Promise.resolve()) }));
 
-import { applyDesign, DEFAULT_DESIGN, DESIGNS, designFor, designStyle, type ThemeDesign } from '../lib/themeDesign';
+import { applyDesign, DEFAULT_DESIGN, DESIGNS, designFor, designStyle, SITE_DESIGN, type ThemeDesign } from '../lib/themeDesign';
 import { palettes, THEME_META } from '../lib/theme';
 
 const rounded: ThemeDesign = { radius: 18, borderScale: 1 };
 
 describe('applyDesign', () => {
-  it('returns classic-theme styles untouched (same object)', () => {
+  it('returns styles untouched (same object) for the default design', () => {
     const s = { card: { borderRadius: 0, borderWidth: 2 } };
     expect(applyDesign(s, DEFAULT_DESIGN, true)).toBe(s);
-    expect(designFor('light')).toBe(DEFAULT_DESIGN);
+  });
+  it('classic themes get the website design', () => {
+    expect(designFor('light')).toBe(SITE_DESIGN);
+    expect(designFor('midnight')).toBe(SITE_DESIGN);
+    expect(designFor('comicPop')).toBe(DESIGNS.comicPop);
   });
 
   it('never mutates the input (StyleSheet.create freezes entries in dev)', () => {
@@ -182,5 +186,42 @@ describe('spacing', () => {
   it('every design theme breathes; classic themes are untouched', () => {
     for (const d of Object.values(DESIGNS)) expect(d.space).toBeGreaterThan(1);
     expect(applyDesign({ a: { padding: 8 } }, DEFAULT_DESIGN, true)).toEqual({ a: { padding: 8 } });
+  });
+});
+
+describe('SITE_DESIGN (the website look)', () => {
+  const INK = '#1a1b22';
+  const FILL = '#f2f2f2';
+  it('thins 2px lines to 1px and drops hard shadows', () => {
+    const out = designStyle({ borderWidth: 2, borderBottomWidth: 3, boxShadow: '4px 4px 0px 0px #000' }, SITE_DESIGN, true);
+    expect(out).toMatchObject({ borderWidth: 1, borderBottomWidth: 2 });
+    expect(out.boxShadow).toBeUndefined();
+  });
+  it('turns a grey-filled bordered block into an outline, but keeps other fills', () => {
+    const quiet = [FILL];
+    expect(designStyle({ borderWidth: 2, backgroundColor: FILL }, SITE_DESIGN, true, INK, quiet).backgroundColor).toBe('transparent');
+    expect(designStyle({ backgroundColor: FILL }, SITE_DESIGN, true, INK, quiet).backgroundColor).toBe(FILL); // no border
+    expect(designStyle({ borderWidth: 2, backgroundColor: '#000' }, SITE_DESIGN, true, INK, quiet).backgroundColor).toBe('#000'); // primary
+  });
+  it('sets headings in Anton caps, small heavy text in Archivo, small caps labels in mono', () => {
+    expect(designStyle({ fontSize: 24, fontWeight: '900' }, SITE_DESIGN, true)).toMatchObject({ fontFamily: 'Anton_400Regular', textTransform: 'uppercase' });
+    const count = designStyle({ fontSize: 12, fontWeight: '800' }, SITE_DESIGN, true);
+    expect(count.fontFamily).toBe('Archivo_800ExtraBold');
+    expect(count.textTransform).toBeUndefined();
+    expect(designStyle({ fontSize: 11, fontWeight: '700', textTransform: 'uppercase' }, SITE_DESIGN, true).fontFamily).toBe('JetBrainsMono_700Bold');
+    expect(designStyle({ fontSize: 11, textTransform: 'uppercase' }, SITE_DESIGN, true).fontFamily).toBe('JetBrainsMono_500Medium');
+    expect(designStyle({ fontSize: 16 }, SITE_DESIGN, true).fontFamily).toBe('Archivo_400Regular');
+  });
+  it('opens a style named `ruledSection` into a top-ruled block; design themes keep the box', () => {
+    const box = { padding: 20, borderWidth: 2, borderColor: INK, backgroundColor: FILL, gap: 8 };
+    const open = applyDesign({ ruledSection: box }, SITE_DESIGN, true, INK, [FILL]).ruledSection as Record<string, unknown>;
+    expect(open).toMatchObject({ paddingTop: 20, paddingBottom: 20, borderTopWidth: 2, borderColor: INK, gap: 8 });
+    expect(open.borderWidth).toBeUndefined();
+    expect(open.padding).toBeUndefined();
+    expect(open.backgroundColor).toBeUndefined();
+    const boxed = applyDesign({ ruledSection: box }, DESIGNS.comicPop, true).ruledSection as Record<string, unknown>;
+    expect(boxed.borderWidth).toBe(4);
+    // An ordinary `section` style is left alone.
+    expect(applyDesign({ section: box }, SITE_DESIGN, true).section).toMatchObject({ borderWidth: 1, padding: 20 });
   });
 });

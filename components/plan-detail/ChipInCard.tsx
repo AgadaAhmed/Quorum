@@ -78,7 +78,7 @@ export default function ChipInCard({
       );
     }
     return (
-      <View style={styles.card}>
+      <View style={styles.ruledSection}>
         <Text style={styles.title}>Chip in</Text>
         <View style={styles.modeRow}>
           {(['each', 'split'] as const).map((m) => (
@@ -138,7 +138,7 @@ export default function ChipInCard({
   };
 
   return (
-    <View style={styles.card}>
+    <View style={styles.ruledSection}>
       <View style={styles.headerRow}>
         <Ionicons name="wallet-outline" size={18} color={Colors.text} />
         <Text style={[styles.title, styles.flex1]}>Chip in · {formatRand(share)} each</Text>
@@ -215,7 +215,8 @@ export default function ChipInCard({
 
 const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   flex1: { flex: 1 },
-  card: {
+  // `ruledSection`: the website design opens this box into a ruled section.
+  ruledSection: {
     padding: Spacing.md,
     borderRadius: Radius.md,
     borderWidth: 2,

@@ -1,5 +1,7 @@
 // Shared types, constants, and helpers for the Home tab and its components.
 
+import { planStartMs } from '../../lib/mapCore';
+
 export const FILTER_PILLS: { label: string; value: string }[] = [
   { label: 'All', value: 'all' },
   { label: 'Pending', value: 'pending' },
@@ -32,7 +34,8 @@ export type Plan = {
   archivedBy?: string[];
   coverUrl?: string;
   category?: string;
-  dateTimestamp?: string;
+  /** ISO string (app) or Firestore Timestamp (website). */
+  dateTimestamp?: string | { seconds: number } | null;
   pinnedBy?: string[];
   voteDeadline?: string;
   maxParticipants?: number;
@@ -47,10 +50,10 @@ export type FriendPlan = {
   category?: string;
 };
 
-export const getCountdown = (dateTimestamp?: string): string | null => {
-  if (!dateTimestamp) return null;
-  const time = new Date(dateTimestamp).getTime();
-  if (Number.isNaN(time)) return null;
+export const getCountdown = (dateTimestamp?: unknown): string | null => {
+  // App plans store an ISO string, website plans a Firestore Timestamp.
+  const time = planStartMs(dateTimestamp);
+  if (time == null) return null;
   const diff = time - Date.now();
   if (diff < 0) return null;
   const days = Math.floor(diff / (1000 * 60 * 60 * 24));

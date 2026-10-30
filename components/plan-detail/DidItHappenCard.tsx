@@ -75,7 +75,7 @@ export default function DidItHappenCard({
     const came = attendees(plan, members);
     const streak = squadStats?.streak ?? 0;
     return (
-      <View style={[styles.card, styles.cardHappened]}>
+      <View style={[styles.ruledSection, styles.cardHappened]}>
         <View style={styles.header}>
           <Ionicons name="sparkles" size={18} color={Colors.success} />
           <Text style={styles.title}>It happened</Text>
@@ -104,7 +104,7 @@ export default function DidItHappenCard({
 
   if (plan.happened === 'no' && !ask) {
     return (
-      <View style={styles.card}>
+      <View style={styles.ruledSection}>
         <Text style={styles.body}>Looks like this one didn’t happen.</Text>
         {mine !== true && (
           <TouchableOpacity onPress={() => answer(true)} disabled={busy} accessibilityRole="button">
@@ -116,7 +116,7 @@ export default function DidItHappenCard({
   }
 
   return (
-    <View style={styles.card}>
+    <View style={styles.ruledSection}>
       <View style={styles.header}>
         <Ionicons name="help-circle-outline" size={18} color={Colors.text} />
         <Text style={styles.title}>Did it happen?</Text>
@@ -135,7 +135,8 @@ export default function DidItHappenCard({
 }
 
 const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
-  card: {
+  // `ruledSection`: the website design opens this box into a ruled section.
+  ruledSection: {
     padding: Spacing.md,
     borderRadius: Radius.md,
     borderWidth: 2,

@@ -60,6 +60,18 @@ export function planStartMs(dateTimestamp: unknown): number | null {
   return null;
 }
 
+/**
+ * The date text to show for a plan. `date` is display text saved with the
+ * plan, but older edits saved the literal "Invalid Date" (the app's edit
+ * screen couldn't read the website's Timestamps) — fall back to the real
+ * start time when the text is missing or broken.
+ */
+export function planDateLabel(date: unknown, dateTimestamp: unknown): string {
+  if (typeof date === 'string' && date.trim() && date !== 'Invalid Date') return date;
+  const ms = planStartMs(dateTimestamp);
+  return ms == null ? '' : new Date(ms).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+}
+
 export type MapPlan = {
   id: string;
   title: string;

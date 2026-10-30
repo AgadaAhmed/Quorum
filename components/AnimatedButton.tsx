@@ -9,7 +9,7 @@ import {
   TextStyle,
 } from 'react-native';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../lib/theme';
-import { useTheme, useThemedStyles } from '../lib/ThemeContext';
+import { useTheme, useThemeDesign, useThemedStyles } from '../lib/ThemeContext';
 import OrbitLoader from './motion/OrbitLoader';
 
 type Variant = 'primary' | 'secondary' | 'gold' | 'ghost' | 'danger';
@@ -38,7 +38,6 @@ interface VariantSpec {
   backgroundColor: string;
   color: string;
   borderColor: string;
-  borderWidth: number;
 }
 
 const SIZE_SPECS: Record<Size, SizeSpec> = {
@@ -47,14 +46,15 @@ const SIZE_SPECS: Record<Size, SizeSpec> = {
   lg: { paddingVertical: 18, paddingHorizontal: 28, fontSize: FontSize.lg },
 };
 
-function buildVariantSpecs(Colors: ThemePalette): Record<Variant, VariantSpec> {
+function buildVariantSpecs(Colors: ThemePalette, outline: boolean): Record<Variant, VariantSpec> {
   return {
-    // Website buttons: square, 2px borders, solid or outlined.
-    primary: { backgroundColor: Colors.primary, color: Colors.background, borderColor: Colors.primary, borderWidth: 2 },
-    gold: { backgroundColor: Colors.gold, color: Colors.background, borderColor: Colors.gold, borderWidth: 2 },
-    secondary: { backgroundColor: Colors.surfaceRaised, color: Colors.text, borderColor: Colors.borderStrong, borderWidth: 2 },
-    ghost: { backgroundColor: 'transparent', color: Colors.primary, borderColor: Colors.primary, borderWidth: 2 },
-    danger: { backgroundColor: Colors.tertiaryDim, color: Colors.tertiary, borderColor: Colors.tertiary, borderWidth: 2 },
+    // Website buttons: square, solid or outlined.
+    primary: { backgroundColor: Colors.primary, color: Colors.background, borderColor: Colors.primary },
+    gold: { backgroundColor: Colors.gold, color: Colors.background, borderColor: Colors.gold },
+    // The website's secondary button is an outline; design themes keep a panel.
+    secondary: { backgroundColor: outline ? 'transparent' : Colors.surfaceRaised, color: Colors.text, borderColor: Colors.borderStrong },
+    ghost: { backgroundColor: 'transparent', color: Colors.primary, borderColor: Colors.primary },
+    danger: { backgroundColor: Colors.tertiaryDim, color: Colors.tertiary, borderColor: Colors.tertiary },
   };
 }
 
@@ -85,7 +85,11 @@ function AnimatedButton({
   const isDisabled = Boolean(disabled || loading);
 
   const sizeSpec = SIZE_SPECS[size];
-  const variantSpecs = useMemo(() => buildVariantSpecs(Colors), [Colors]);
+  // The website look (mono labels): small bold mono-caps labels and outlined
+  // secondary buttons, like the site's. Other designs keep their own.
+  const design = useThemeDesign();
+  const monoLabels = Boolean(design.fonts?.label);
+  const variantSpecs = useMemo(() => buildVariantSpecs(Colors, Boolean(design.outlineFills)), [Colors, design]);
   const variantSpec = variantSpecs[variant];
 
   const containerStyle = useMemo(
@@ -93,7 +97,6 @@ function AnimatedButton({
       transform: [{ scale }],
       backgroundColor: variantSpec.backgroundColor,
       borderColor: variantSpec.borderColor,
-      borderWidth: variantSpec.borderWidth,
       paddingVertical: sizeSpec.paddingVertical,
       paddingHorizontal: sizeSpec.paddingHorizontal,
     }),
@@ -101,8 +104,10 @@ function AnimatedButton({
   );
 
   const labelStyle = useMemo(
-    () => [styles.label, { fontSize: sizeSpec.fontSize, color: variantSpec.color }, textStyle],
-    [sizeSpec.fontSize, variantSpec.color, textStyle],
+    () => monoLabels
+      ? [styles.label, styles.labelMono, { color: variantSpec.color }, textStyle]
+      : [styles.label, { fontSize: sizeSpec.fontSize, color: variantSpec.color }, textStyle],
+    [monoLabels, styles, sizeSpec.fontSize, variantSpec.color, textStyle],
   );
 
   return (
@@ -135,8 +140,11 @@ function AnimatedButton({
 export default React.memo(AnimatedButton);
 
 const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
+  // Border width lives here (not in the inline variant style) so a theme's
+  // design can scale it like every other block.
   button: {
     borderRadius: Radius.md,
+    borderWidth: 2,
     overflow: 'hidden',
     alignSelf: 'stretch',
     minHeight: 44,
@@ -153,6 +161,12 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   label: {
     letterSpacing: 0.4,
     fontWeight: FontWeight.semibold,
+  },
+  labelMono: {
+    fontSize: 13,
+    fontWeight: FontWeight.bold,
+    textTransform: 'uppercase',
+    letterSpacing: 1.6,
   },
   disabled: { opacity: 0.38 },
 });

@@ -222,11 +222,13 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderTopColor: Colors.primary,
     borderWidth: 0,
   },
+  // Mono caps, like the website's nav links.
   tabLabel: {
-    fontSize: 10,
+    fontSize: 9,
     color: Colors.textMuted,
     fontWeight: '600',
-    letterSpacing: 0.2,
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
   },
   tabLabelActive: {
     color: Colors.primary,

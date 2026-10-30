@@ -55,7 +55,7 @@ export default function LiftsCard({ plan, uid, members, nameOf }: {
   };
 
   return (
-    <View style={styles.card}>
+    <View style={styles.ruledSection}>
       <View style={styles.headerRow}>
         <Ionicons name="car-outline" size={18} color={Colors.text} />
         <Text style={[styles.title, styles.flex1]}>Lifts</Text>
@@ -155,7 +155,8 @@ function Stepper({ value, onChange, styles, color }: { value: number; onChange: 
 
 const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   flex1: { flex: 1 },
-  card: { padding: Spacing.md, borderRadius: Radius.md, borderWidth: 2, borderColor: Colors.border, backgroundColor: Colors.backgroundAlt, gap: Spacing.sm, marginBottom: Spacing.md },
+  // `ruledSection`: the website design opens this box into a ruled section.
+  ruledSection: { padding: Spacing.md, borderRadius: Radius.md, borderWidth: 2, borderColor: Colors.border, backgroundColor: Colors.backgroundAlt, gap: Spacing.sm, marginBottom: Spacing.md },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   title: { color: Colors.text, fontSize: FontSize.lg, fontWeight: FontWeight.heavy },
   block: { gap: 6 },
