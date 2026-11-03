@@ -37,7 +37,6 @@ import ScreenWrapper from '../components/ScreenWrapper';
 import QuorumBurst, { type QuorumBurstRef } from '../components/motion/QuorumBurst';
 import SkeletonCard from '../components/SkeletonLoader';
 import QuorumProgressBar from '../components/QuorumProgressBar';
-import AnimatedButton from '../components/AnimatedButton';
 import AnimatedCard from '../components/AnimatedCard';
 import { useToast } from '../components/Toast';
 import ReportModal from '../components/ReportModal';
@@ -128,6 +127,10 @@ import {
 import { addOrUpdatePlanEvent, calendarPromptState, dismissCalendarPrompt } from '../lib/planCalendar';
 import { activeTrip, stopTrip } from '../lib/onMyWay';
 import { leavePlanFields, setRsvp } from '../lib/rsvp';
+import { rsvpCounts, rsvpOf, type RsvpChoice } from '../lib/rsvpCore';
+import StickyVoteBar, { VOTE_BAR_SPACE } from '../components/plan-detail/StickyVoteBar';
+import QuorumTakeover from '../components/QuorumTakeover';
+import { hasSeenQuorum, markQuorumSeen } from '../lib/quorumSeen';
 
 const ALL_REACTIONS = '__all__';
 
@@ -384,28 +387,33 @@ export default function PlanDetailScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plan?.status, plan?.isPublic, plan?.participants, plan?.date, plan?.title, id, uid]);
 
-  const handleVote = async () => {
+  const [takeover, setTakeover] = useState(false);
+  const openTakeover = useCallback(() => {
+    if (plan?.id) markQuorumSeen(plan.id);
+    setTakeover(true);
+  }, [plan?.id]);
+
+  // Everyone else sees "Quorum reached" the first time they open the plan
+  // after it confirms (not the people who said they can't make it).
+  useEffect(() => {
+    if (!plan?.id || plan.status !== 'confirmed' || !uid) return;
+    if (!plan.participants?.includes(uid) || plan.declines?.includes(uid)) return;
+    let live = true;
+    hasSeenQuorum(plan.id).then((seen) => { if (live && !seen) openTakeover(); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plan?.id, plan?.status, uid, openTakeover]);
+
+  const handleRsvp = async (choice: RsvpChoice) => {
     if (!plan || voting) return;
     setVoting(true);
-    const planRef = doc(db, 'plans', plan.id);
-    const hasVoted = plan.votes?.includes(uid);
-    Haptics.impactAsync(hasVoted ? Haptics.ImpactFeedbackStyle.Light : Haptics.ImpactFeedbackStyle.Heavy);
     try {
-      await updateDoc(planRef, { votes: hasVoted ? arrayRemove(uid) : arrayUnion(uid) });
-      if (!hasVoted) setPlusOneKey((k) => k + 1);
-      // Re-read from server to get authoritative vote count before confirming
-      const freshSnap = await getDoc(planRef);
-      const freshVotes: string[] = freshSnap.data()?.votes || [];
-      const freshRequired: number = freshSnap.data()?.requiredVotes || plan.requiredVotes;
-      const freshStatus: string = freshSnap.data()?.status || plan.status;
-      if (!hasVoted && freshVotes.length >= freshRequired && freshStatus !== 'confirmed') {
-        // Everyone (you too) gets "Quorum reached!" from the server, and the
-        // server sends the reminders: the day before at 18:00 and 2 hours before.
-        await updateDoc(planRef, { status: 'confirmed' });
-        triggerCelebration();
-      }
+      const wasIn = rsvpOf(plan, uid) === 'in';
+      const { next, confirmed } = await setRsvp(plan, uid, choice);
+      if (next === 'in' && !wasIn) setPlusOneKey((k) => k + 1);
+      if (confirmed) openTakeover();
     } catch {
-      showToast('Failed to register vote', 'error');
+      showToast(choice === 'in' ? 'Failed to register vote' : "Couldn't save that", 'error');
     } finally {
       setVoting(false);
     }
@@ -866,7 +874,6 @@ export default function PlanDetailScreen() {
     showToast('Stay safe!');
   };
 
-  const hasVoted = plan?.votes?.includes(uid);
   const voteCount = plan?.votes?.length || 0;
   const required = plan?.requiredVotes || 3;
   const isCreator = plan?.createdBy === uid;
@@ -878,6 +885,9 @@ export default function PlanDetailScreen() {
   const isParticipant = plan?.participants?.includes(uid) === true;
   const isHost = !!plan && (plan.createdBy === uid || (plan.admins || []).includes(uid));
   const timeOpen = isTimeUnlocked(plan);
+  const rsvpTally = rsvpCounts(plan ?? {});
+  const myRsvp = rsvpOf(plan ?? {}, uid);
+  const showVoteBar = isParticipant && !timeOpen;
   const locked = plan?.lockedOptionId ? lockedOption(plan) : null;
   const myWaitPos = plan ? waitlistPosition(plan, uid) : null;
   // Not in the plan but queued, or looking at a full public plan.
@@ -1361,13 +1371,6 @@ export default function PlanDetailScreen() {
         <View style={styles.quorumBarWrap}>
           <QuorumProgressBar votes={voteCount} required={required} />
         </View>
-        <AnimatedButton
-          label={hasVoted ? "You're In — Withdraw" : "I'm In"}
-          onPress={handleVote}
-          variant={hasVoted ? 'secondary' : 'primary'}
-          loading={voting}
-          disabled={voting}
-        />
         {/* Host rating prompt */}
         {plan.status === 'confirmed' &&
           plan.dateTimestamp &&
@@ -1840,7 +1843,7 @@ export default function PlanDetailScreen() {
   return (
     <ScreenWrapper>
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, showVoteBar && { paddingBottom: VOTE_BAR_SPACE + 40 }]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -1973,6 +1976,34 @@ export default function PlanDetailScreen() {
 
       {/* Quorum reached: the voters converge on the plan (monochrome, no confetti) */}
       <QuorumBurst ref={burstRef} />
+      {showVoteBar && (
+        <StickyVoteBar
+          counts={rsvpTally}
+          mine={myRsvp}
+          confirmed={plan.status === 'confirmed'}
+          busy={voting}
+          onChoose={handleRsvp}
+          onAddToCalendar={plan.dateTimestamp ? handleAddToCalendar : undefined}
+        />
+      )}
+      <QuorumTakeover
+        visible={takeover}
+        title={plan.title}
+        when={planDateLabel(plan.date, plan.dateTimestamp)}
+        where={plan.location}
+        cover={{
+          category: plan.category,
+          seed: plan.id,
+          photoRef: plan.place?.photoRef,
+          coverGifUrl: plan.coverGifUrl,
+          coverStillUrl: plan.coverStillUrl,
+          coverImageUrl: plan.coverImageUrl,
+        }}
+        going={plan.votes ?? []}
+        onAddToCalendar={plan.dateTimestamp ? () => { setTakeover(false); handleAddToCalendar(); } : undefined}
+        onOpenChat={() => { setTakeover(false); router.push({ pathname: '/chat', params: { planId: plan.id, planTitle: plan.title } }); }}
+        onClose={() => setTakeover(false)}
+      />
 
       <StickerPicker
         visible={showStickerPicker}
