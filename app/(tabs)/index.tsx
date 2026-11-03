@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
-  Animated,
   FlatList,
   Image,
   RefreshControl,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -59,6 +59,7 @@ import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 import { isPastPlan } from '../../lib/planExpiry';
 import { leavePlanFields, setRsvp } from '../../lib/rsvp';
+import { inviteShareMessage } from '../../lib/invite';
 import { awaitingMe, type RsvpChoice } from '../../lib/rsvpCore';
 import { Ionicons } from '@expo/vector-icons';
 import Avatar from '../../components/Avatar';
@@ -91,7 +92,6 @@ export default function HomeScreen() {
     auth.currentUser?.displayName || auth.currentUser?.email?.split('@')[0] || ''
   );
 
-  const contextSheetY = useRef(new Animated.Value(300)).current;
   const [photoURL, setPhotoURL] = useState<string | null>(
     auth.currentUser?.photoURL || null
   );
@@ -386,28 +386,15 @@ export default function HomeScreen() {
   );
 
   // ---- Context sheet ----
-  const showContextMenu = useCallback(
-    (plan: Plan) => {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-      setContextPlan(plan);
-      contextSheetY.setValue(300);
-      Animated.spring(contextSheetY, {
-        toValue: 0,
-        tension: 80,
-        friction: 12,
-        useNativeDriver: true,
-      }).start();
-    },
-    [contextSheetY]
-  );
-
-  const hideContextMenu = useCallback(() => {
-    Animated.timing(contextSheetY, {
-      toValue: 300,
-      duration: 200,
-      useNativeDriver: true,
-    }).start(() => setContextPlan(null));
-  }, [contextSheetY]);
+  const showContextMenu = useCallback((plan: Plan) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    setContextPlan(plan);
+  }, []);
+  const hideContextMenu = useCallback(() => setContextPlan(null), []);
+  const handleShareInvite = useCallback((p: Plan) => {
+    if (!p.inviteCode) return;
+    Share.share({ message: inviteShareMessage(p.title, p.inviteCode) }).catch(() => {});
+  }, []);
 
   // ---- Navigation helpers ----
   const openPlan = useCallback(
@@ -697,7 +684,6 @@ export default function HomeScreen() {
       <ContextSheet
         plan={contextPlan}
         uid={uid}
-        translateY={contextSheetY}
         isPinned={contextPlan ? isPinnedForMe(contextPlan) : false}
         isArchived={contextPlan ? isArchivedForMe(contextPlan) : false}
         onClose={hideContextMenu}
@@ -709,6 +695,8 @@ export default function HomeScreen() {
         onUnarchive={handleUnarchive}
         onDelete={handleDeletePlan}
         onLeave={handleLeavePlan}
+        onShare={handleShareInvite}
+        onRsvp={(p, c) => { handleAnswer(p, c).catch(() => {}); }}
       />
     </ScreenWrapper>
   );
