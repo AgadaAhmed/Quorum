@@ -40,6 +40,10 @@ export type Plan = {
   voteDeadline?: string;
   maxParticipants?: number;
   participants?: string[];
+  declines?: string[];
+  inviteCode?: string;
+  timeOptions?: unknown[] | null;
+  lockedOptionId?: string | null;
 };
 
 export type FriendPlan = {

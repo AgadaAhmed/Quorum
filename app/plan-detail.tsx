@@ -127,6 +127,7 @@ import {
 } from '../lib/coordination';
 import { addOrUpdatePlanEvent, calendarPromptState, dismissCalendarPrompt } from '../lib/planCalendar';
 import { activeTrip, stopTrip } from '../lib/onMyWay';
+import { leavePlanFields, setRsvp } from '../lib/rsvp';
 
 const ALL_REACTIONS = '__all__';
 
@@ -485,10 +486,7 @@ export default function PlanDetailScreen() {
         onPress: async () => {
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
           try {
-            await updateDoc(doc(db, 'plans', plan.id), {
-              participants: arrayRemove(uid),
-              votes: arrayRemove(uid),
-            });
+            await updateDoc(doc(db, 'plans', plan.id), leavePlanFields(uid));
             // My times, +1s and any "on my way" go with me; a spot may open
             // for the waitlist (the server moves the next person in).
             const trip = await activeTrip();

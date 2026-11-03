@@ -57,6 +57,7 @@ import {
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 import { isPastPlan } from '../../lib/planExpiry';
+import { leavePlanFields, setRsvp } from '../../lib/rsvp';
 import { Ionicons } from '@expo/vector-icons';
 import Avatar from '../../components/Avatar';
 import NotificationDot from '../../components/NotificationDot';
@@ -370,10 +371,7 @@ export default function HomeScreen() {
           onPress: async () => {
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
             try {
-              await updateDoc(doc(db, 'plans', item.id), {
-                participants: arrayRemove(uid),
-                votes: arrayRemove(uid),
-              });
+              await updateDoc(doc(db, 'plans', item.id), leavePlanFields(uid));
               showToast('Left plan');
             } catch {
               showToast('Failed to leave plan', 'error');
