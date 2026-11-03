@@ -44,6 +44,7 @@ import { useNextPlanWidget } from '../../hooks/useNextPlanWidget';
 import PlanCardSkeleton from '../../components/home/PlanCardSkeleton';
 import SwipeablePlanCard from '../../components/home/SwipeablePlanCard';
 import ContextSheet from '../../components/home/ContextSheet';
+import WaitingDeck from '../../components/home/WaitingDeck';
 import { FirstRunEmptyState, FilteredEmptyState } from '../../components/home/EmptyStates';
 import {
   FILTER_PILLS,
@@ -58,6 +59,7 @@ import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 import { isPastPlan } from '../../lib/planExpiry';
 import { leavePlanFields, setRsvp } from '../../lib/rsvp';
+import { awaitingMe, type RsvpChoice } from '../../lib/rsvpCore';
 import { Ionicons } from '@expo/vector-icons';
 import Avatar from '../../components/Avatar';
 import NotificationDot from '../../components/NotificationDot';
@@ -485,9 +487,24 @@ export default function HomeScreen() {
 
   const showFriendCarousel = friendPlans.length > 0 && !search && filter === 'all';
 
+  // Plans waiting on your answer: the swipe deck at the top.
+  const waiting = useMemo(() => awaitingMe(plans, uid), [plans, uid]);
+  const handleAnswer = useCallback(async (p: Plan, choice: RsvpChoice) => {
+    try {
+      const { confirmed, next } = await setRsvp(p, uid, choice);
+      showToast(confirmed ? `"${p.title}" is on!` : next === 'in' ? "You're in" : next === 'out' ? "Marked can't make it" : 'Answer cleared');
+    } catch (e) {
+      showToast("Couldn't save that", 'error');
+      throw e;
+    }
+  }, [uid, showToast]);
+
   // Everything under the top bar scrolls with the plans (not pinned in place).
   const listHeader = (
     <View style={styles.listHeader}>
+      {!search && filter === 'all' && (
+        <WaitingDeck plans={waiting} onAnswer={handleAnswer} onOpen={openPlan} />
+      )}
       <View style={styles.greetingWrap}>
         {/* Greeting row */}
         <View style={styles.greetingRow}>
