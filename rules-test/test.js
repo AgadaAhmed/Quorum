@@ -1133,6 +1133,52 @@ async function check(name, promise) {
   await check('others in the plan CANNOT move everyone on',
     assertFails(updateDoc(doc(bob, 'plans/priv1'), { currentStop: 0 })));
 
+  // ── Can't make it (declines) ──
+  console.log('\nDeclines');
+  await seed();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'plans/rsvp1'), {
+      createdBy: 'alice', isPublic: false, participants: ['alice', 'bob', 'carol'], votes: ['alice'],
+      requiredVotes: 3, status: 'pending', title: 'RSVP',
+    });
+    await setDoc(doc(db, 'plans/rsvpft'), {
+      createdBy: 'alice', isPublic: false, participants: ['alice', 'bob'], votes: [],
+      requiredVotes: 2, status: 'pending', title: 'FT', timeOptions: [{ id: 'a' }, { id: 'b' }],
+    });
+    await setDoc(doc(db, 'plans/rsvppub'), {
+      createdBy: 'alice', isPublic: true, participants: ['alice'], votes: ['alice'],
+      requiredVotes: 3, status: 'pending', title: 'Pub',
+    });
+  });
+  await check('a member CAN say they cannot make it',
+    assertSucceeds(updateDoc(doc(bob, 'plans/rsvp1'), { declines: arrayUnion('bob') })));
+  await check('they CAN switch to in (one write: vote in, decline out)',
+    assertSucceeds(updateDoc(doc(bob, 'plans/rsvp1'), { votes: arrayUnion('bob'), declines: arrayRemove('bob') })));
+  await check('and back to out',
+    assertSucceeds(updateDoc(doc(bob, 'plans/rsvp1'), { votes: arrayRemove('bob'), declines: arrayUnion('bob') })));
+  await check('they CANNOT be in and out at once',
+    assertFails(updateDoc(doc(bob, 'plans/rsvp1'), { votes: arrayUnion('bob') })));
+  await check('nobody CAN decline for someone else',
+    assertFails(updateDoc(doc(bob, 'plans/rsvp1'), { declines: arrayUnion('carol') })));
+  await check("nobody CAN clear someone else's decline",
+    assertFails(updateDoc(doc(carol, 'plans/rsvp1'), { declines: [] })));
+  await check('an outsider CANNOT decline a public plan they are not in',
+    assertFails(updateDoc(doc(carol, 'plans/rsvppub'), { declines: arrayUnion('carol') })));
+  await check('a find-a-time plan before lock refuses declines',
+    assertFails(updateDoc(doc(bob, 'plans/rsvpft'), { declines: arrayUnion('bob') })));
+  await check('leaving CAN clear your decline',
+    assertSucceeds(updateDoc(doc(bob, 'plans/rsvp1'), { participants: arrayRemove('bob'), votes: arrayRemove('bob'), declines: arrayRemove('bob') })));
+  await check('a plain vote still works with no declines change',
+    assertSucceeds(updateDoc(doc(carol, 'plans/rsvp1'), { votes: arrayUnion('carol') })));
+  await check('vote toggle plus arrayRemove on declines you are not in works',
+    assertSucceeds(updateDoc(doc(carol, 'plans/rsvp1'), { votes: arrayRemove('carol'), declines: arrayRemove('carol') })));
+  await check('the host CAN remove a member and their decline',
+    assertSucceeds((async () => {
+      await updateDoc(doc(carol, 'plans/rsvp1'), { declines: arrayUnion('carol') });
+      await updateDoc(doc(alice, 'plans/rsvp1'), { participants: arrayRemove('carol'), declines: arrayRemove('carol') });
+    })()));
+
   await testEnv.cleanup();
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed === 0 ? 0 : 1);

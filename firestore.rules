@@ -138,6 +138,25 @@ service cloud.firestore {
         );
       }
 
+      // Your own uid toggled in one list (missing list = []).
+      function selfToggled(field) {
+        let before = existing().get(field, []);
+        let after = incoming().get(field, []);
+        return (uid() in after && !(uid() in before)
+                  && after.size() == before.size() + 1 && after.hasAll(before))
+            || (!(uid() in after) && uid() in before
+                  && before.size() == after.size() + 1 && before.hasAll(after));
+      }
+      function untouched(field) { return incoming().get(field, []) == existing().get(field, []); }
+      // In / can't make it: only your own uid moves, never in both lists, and
+      // only people in the plan can say they're out.
+      function rsvpChange() {
+        return (selfToggled('votes') || untouched('votes'))
+          && (selfToggled('declines') || untouched('declines'))
+          && !(uid() in incoming().get('votes', []) && uid() in incoming().get('declines', []))
+          && (untouched('declines') || isParticipant());
+      }
+
       // ── Coordination (find a time, waitlist, reminders) ──
       // Fields only Cloud Functions write. timeOptions and timeZone are set once
       // by the creator at create; after that the server owns them.
@@ -262,9 +281,10 @@ service cloud.firestore {
               && incoming().currentStop < incoming().get('stops', []).size()))
           && !(othersCommitted() && changedKeys().hasAny(['requiredVotes', 'voteDeadline']))) ||
 
-        // 2. Vote: toggle only your own vote (public plans or plans you're in).
-        //    Not on a find-a-time plan before its time locks (people tick times).
-        (changedKeys().hasOnly(['votes']) && canAccess() && votesSelfToggle() && !timeUnlocked()) ||
+        // 2. Vote in / can't make it: toggle only your own uid (public plans or
+        //    plans you're in). Not on a find-a-time plan before its time locks
+        //    (people tick times).
+        (changedKeys().hasOnly(['votes', 'declines']) && canAccess() && rsvpChange() && !timeUnlocked()) ||
 
         // 3. Confirm the plan once quorum is actually reached (find-a-time
         //    plans confirm when the server locks a time).
@@ -289,14 +309,16 @@ service cloud.firestore {
           && existing().get('waitlist', []).size() == 0
           && (!changedKeys().hasAny(['votes']) || (votesSelfToggle() && !timeUnlocked()))) ||
 
-        // 5. Leave a plan: remove only yourself from participants (and drop your vote).
-        (changedKeys().hasOnly(['participants', 'votes'])
+        // 5. Leave a plan: remove only yourself from participants (and drop your vote and decline).
+        (changedKeys().hasOnly(['participants', 'votes', 'declines'])
           && isParticipant()
           && !(uid() in incoming().participants)
           && incoming().participants.size() == existing().participants.size() - 1
           && existing().participants.hasAll(incoming().participants)
-          && !(uid() in incoming().votes)
-          && existing().votes.hasAll(incoming().votes)) ||
+          && !(uid() in incoming().get('votes', []))
+          && existing().get('votes', []).hasAll(incoming().get('votes', []))
+          && !(uid() in incoming().get('declines', []))
+          && existing().get('declines', []).hasAll(incoming().get('declines', []))) ||
 
         // 6. Collaborative content — participants only, and never protected fields
         //    (title, isPublic, requiredVotes, inviteCode, createdBy, participants…).
@@ -317,10 +339,12 @@ service cloud.firestore {
         //    Votes may only shrink, and only by people no longer in the plan —
         //    never added or reshuffled.
         (isAdmin()
-          && changedKeys().hasOnly(['participants', 'admins', 'votes'])
+          && changedKeys().hasOnly(['participants', 'admins', 'votes', 'declines'])
           && existing().createdBy in incoming().participants
           && existing().votes.hasAll(incoming().votes)
-          && !existing().votes.removeAll(incoming().votes).hasAny(incoming().participants))
+          && !existing().votes.removeAll(incoming().votes).hasAny(incoming().participants)
+          && existing().get('declines', []).hasAll(incoming().get('declines', []))
+          && !existing().get('declines', []).removeAll(incoming().get('declines', [])).hasAny(incoming().participants))
       ) && surpriseOk(incoming()) && !changedKeys().hasAny(['surpriseFor']);
 
       allow delete: if isAuth() && isCreator();
