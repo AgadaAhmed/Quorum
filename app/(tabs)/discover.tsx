@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
   RefreshControl,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -10,6 +11,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Location from 'expo-location';
 import {
@@ -26,6 +28,9 @@ import {
 } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth, db } from '../../lib/firebase';
+import AvatarStack from '../../components/AvatarStack';
+import ContextSheet from '../../components/home/ContextSheet';
+import { inviteShareMessage } from '../../lib/invite';
 import CategoryPillRow from '../../components/CategoryPill';
 import GlassCard from '../../components/GlassCard';
 import PlacesCarousel from '../../components/places/PlacesCarousel';
@@ -148,7 +153,13 @@ interface PlanCardProps {
   joining: boolean;
   onPress: (id: string) => void;
   onJoin: (item: Plan) => void;
+  onLongPress: (item: Plan) => void;
+  friendIds: string[];
 }
+
+/** Friends first, so a familiar face leads the row. */
+const goingFirst = (uids: string[], friendIds: string[]) =>
+  [...uids].sort((a, b) => Number(friendIds.includes(b)) - Number(friendIds.includes(a)));
 
 const PlanCard = React.memo(function PlanCard({
   item,
@@ -161,6 +172,8 @@ const PlanCard = React.memo(function PlanCard({
   joining,
   onPress,
   onJoin,
+  onLongPress,
+  friendIds,
 }: PlanCardProps) {
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
@@ -170,6 +183,8 @@ const PlanCard = React.memo(function PlanCard({
   const confirmed = item.status === 'confirmed';
 
   const handleCardPress = useCallback(() => onPress(item.id), [onPress, item.id]);
+  const handleLongPress = useCallback(() => onLongPress(item), [onLongPress, item]);
+  const going = useMemo(() => goingFirst(item.votes ?? [], friendIds), [item.votes, friendIds]);
 
   const waiting = waitPosition != null;
   const handleAction = useCallback(() => {
@@ -192,7 +207,7 @@ const PlanCard = React.memo(function PlanCard({
   const secondary = joined || waiting;
 
   return (
-    <GlassCard index={index} onPress={handleCardPress} style={styles.card}>
+    <GlassCard index={index} onPress={handleCardPress} onLongPress={handleLongPress} style={styles.card}>
       <View style={styles.coverWrap}>
         <PlanCover
           category={item.category}
@@ -282,6 +297,7 @@ const PlanCard = React.memo(function PlanCard({
           {/* QuorumProgressBar renders its own votes/percent header row. */}
           <Text style={styles.progressLabel}>QUORUM</Text>
           <QuorumProgressBar votes={votes} required={required} />
+          {going.length > 0 && <AvatarStack uids={going} size={22} />}
         </View>
 
         <TouchableOpacity
@@ -356,6 +372,24 @@ export default function DiscoverScreen() {
 
   // Keep uid in sync with auth state — queries must not fire unauthenticated
   useEffect(() => onAuthStateChanged(auth, (u) => setUid(u?.uid || '')), []);
+
+  // Your friends, so their faces lead each card's row.
+  const [friendIds, setFriendIds] = useState<string[]>([]);
+  useEffect(() => {
+    if (!uid) return;
+    return onSnapshot(doc(db, 'users', uid), (snap) => setFriendIds(snap.data()?.friends ?? []), () => {});
+  }, [uid]);
+
+  // Long-press a card: Join / View / Share.
+  const [sheetPlan, setSheetPlan] = useState<Plan | null>(null);
+  const openSheet = useCallback((p: Plan) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    setSheetPlan(p);
+  }, []);
+  const sharePlan = useCallback((p: { title: string; inviteCode?: string }) => {
+    const msg = p.inviteCode ? inviteShareMessage(p.title, p.inviteCode) : `Check out "${p.title}" on Quorum — quorums.co.za`;
+    Share.share({ message: msg }).catch(() => {});
+  }, []);
 
   // Request location permission and get coords for distance calculation
   useEffect(() => {
@@ -546,10 +580,12 @@ export default function DiscoverScreen() {
           joining={joiningId === item.id}
           onPress={goToPlan}
           onJoin={handleJoin}
+          onLongPress={openSheet}
+          friendIds={friendIds}
         />
       );
     },
-    [uid, geoCenter, joiningId, goToPlan, handleJoin]
+    [uid, geoCenter, joiningId, goToPlan, handleJoin, openSheet, friendIds]
   );
 
   const listHeader = useMemo(
@@ -702,6 +738,16 @@ export default function DiscoverScreen() {
         when={new Date()}
         onConfirm={(title) => venue && goToCreatePlan(venue, title)}
         onClose={closeTitlePopup}
+      />
+      <ContextSheet
+        mode="discover"
+        plan={sheetPlan as any}
+        uid={uid}
+        joined={!!sheetPlan?.participants?.includes(uid)}
+        onClose={() => setSheetPlan(null)}
+        onView={goToPlan}
+        onShare={sharePlan}
+        onJoin={(p) => handleJoin(p as unknown as Plan)}
       />
     </ScreenWrapper>
   );

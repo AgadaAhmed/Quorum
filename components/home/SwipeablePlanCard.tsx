@@ -6,6 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import GlassCard from '../GlassCard';
 import PlanCover from '../PlanCover';
 import QuorumProgressBar from '../QuorumProgressBar';
+import AvatarStack from '../AvatarStack';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 import { getCountdown, Plan } from './shared';
@@ -236,6 +237,11 @@ const SwipeablePlanCard = React.memo(function SwipeablePlanCard({
           )}
 
           <QuorumProgressBar votes={item.votes?.length || 0} required={item.requiredVotes || 3} />
+          {(item.votes?.length ?? 0) > 0 && (
+            <View style={styles.facesRow}>
+              <AvatarStack uids={item.votes} size={22} />
+            </View>
+          )}
         </View>
       </GlassCard>
     </Swipeable>
@@ -243,6 +249,7 @@ const SwipeablePlanCard = React.memo(function SwipeablePlanCard({
 });
 
 const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
+  facesRow: { marginTop: Spacing.xs },
   // Plan card
   coverWrap: { position: 'relative' },
   coverImage: {

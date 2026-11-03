@@ -1,3 +1,4 @@
+jest.mock('../../lib/peopleCache', () => ({ usePeople: () => ({}) }));
 import React from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react-native';
 import SwipeablePlanCard from '../../components/home/SwipeablePlanCard';
