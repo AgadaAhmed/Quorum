@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   FlatList,
@@ -45,6 +45,9 @@ import PlanCardSkeleton from '../../components/home/PlanCardSkeleton';
 import SwipeablePlanCard from '../../components/home/SwipeablePlanCard';
 import ContextSheet from '../../components/home/ContextSheet';
 import WaitingDeck from '../../components/home/WaitingDeck';
+import EmptyState from '../../components/EmptyState';
+import { subscribeSquads } from '../../lib/hangouts';
+import { planPrefill, type Squad } from '../../lib/hangoutsCore';
 import { FirstRunEmptyState, FilteredEmptyState } from '../../components/home/EmptyStates';
 import {
   FILTER_PILLS,
@@ -408,6 +411,25 @@ export default function HomeScreen() {
   );
   const openCreatePlan = useCallback(() => router.push('/create-plan'), [router]);
 
+  // The squad you planned with most recently (else your newest), for the
+  // empty state's "Plan something with …".
+  const [squads, setSquads] = useState<Squad[]>([]);
+  useEffect(() => (uid ? subscribeSquads(uid, setSquads) : undefined), [uid]);
+  const lastSquad = useMemo(() => {
+    const used = plans.map((p: any) => p.squadId as string | undefined).filter(Boolean);
+    return squads.find((s) => s.id === used[0])
+      ?? squads.find((s) => used.includes(s.id))
+      ?? [...squads].sort((a, b) => b.createdAtMs - a.createdAtMs)[0]
+      ?? null;
+  }, [plans, squads]);
+  const planWithSquad = useCallback(() => {
+    if (!lastSquad) { openCreatePlan(); return; }
+    router.push({
+      pathname: '/create-plan',
+      params: planPrefill({ invite: lastSquad.members.filter((m) => m !== uid), inviteLabel: `${lastSquad.name} squad`, squadId: lastSquad.id }),
+    } as any);
+  }, [lastSquad, uid, router, openCreatePlan]);
+
   // ---- Filtered + sorted list ----
   const filteredPlans = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -672,7 +694,17 @@ export default function HomeScreen() {
                 ))}
               </View>
             ) : filter === 'all' && !search ? (
-              <FirstRunEmptyState onCreate={openCreatePlan} onProfile={() => router.push('/profile')} />
+              lastSquad ? (
+                <EmptyState
+                  icon="calendar-outline"
+                  title="No plans yet"
+                  body="Get something on the go. Your squad's a tap away."
+                  primary={{ label: `Plan something with ${lastSquad.name}`, onPress: planWithSquad }}
+                  secondary={{ label: 'Create a plan', onPress: openCreatePlan }}
+                />
+              ) : (
+                <FirstRunEmptyState onCreate={openCreatePlan} onProfile={() => router.push('/profile')} />
+              )
             ) : (
               <FilteredEmptyState search={search} filter={filter} />
             )

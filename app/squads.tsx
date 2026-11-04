@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
+import EmptyState from '../components/EmptyState';
 import ScreenWrapper from '../components/ScreenWrapper';
 import ScreenHeader from '../components/hangouts/ScreenHeader';
 import Avatar from '../components/Avatar';
@@ -142,13 +143,12 @@ export default function SquadsScreen() {
         )}
 
         {squads.length === 0 && !creating ? (
-          <View style={styles.emptyWrap}>
-            <Text style={styles.emptyTitle}>No squads yet</Text>
-            <Text style={styles.hint}>Group the friends you always plan with — 5-a-side, the book club, the braai crew. Invite them in one tap, and set plans that repeat every week.</Text>
-            <TouchableOpacity style={styles.primary} onPress={() => setCreating(true)} accessibilityRole="button">
-              <Text style={styles.primaryText}>Make a squad</Text>
-            </TouchableOpacity>
-          </View>
+          <EmptyState
+            icon="people-outline"
+            title="No squads yet"
+            body="Group the friends you always plan with — 5-a-side, the book club, the braai crew. Invite them in one tap, and set plans that repeat every week."
+            primary={{ label: 'Make one from your friends', onPress: () => setCreating(true) }}
+          />
         ) : squads.map((s) => (
           <TouchableOpacity
             key={s.id}

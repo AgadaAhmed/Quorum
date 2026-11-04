@@ -1,6 +1,7 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react-native';
 import { FirstRunEmptyState, FilteredEmptyState } from '../../components/home/EmptyStates';
+import EmptyState from '../../components/EmptyState';
 
 describe('FirstRunEmptyState', () => {
   it('walks through the three onboarding steps', () => {
@@ -34,5 +35,22 @@ describe('FilteredEmptyState', () => {
     render(<FilteredEmptyState search="" filter={filter} />);
     expect(screen.getByText(title)).toBeOnTheScreen();
     expect(screen.getByText('Try a different filter')).toBeOnTheScreen();
+  });
+});
+
+describe('EmptyState', () => {
+  it('shows the title and body and fires its actions', () => {
+    const primary = jest.fn();
+    const secondary = jest.fn();
+    render(
+      <EmptyState icon="people-outline" title="No squads yet" body="Your crew, one tap away."
+        primary={{ label: 'Make one', onPress: primary }} secondary={{ label: 'Later', onPress: secondary }} />
+    );
+    expect(screen.getByText('No squads yet')).toBeOnTheScreen();
+    expect(screen.getByText('Your crew, one tap away.')).toBeOnTheScreen();
+    fireEvent.press(screen.getByText('Make one'));
+    fireEvent.press(screen.getByText('Later'));
+    expect(primary).toHaveBeenCalled();
+    expect(secondary).toHaveBeenCalled();
   });
 });

@@ -30,6 +30,7 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { auth, db } from '../../lib/firebase';
 import AvatarStack from '../../components/AvatarStack';
 import ContextSheet from '../../components/home/ContextSheet';
+import EmptyState from '../../components/EmptyState';
 import { inviteShareMessage } from '../../lib/invite';
 import CategoryPillRow from '../../components/CategoryPill';
 import GlassCard from '../../components/GlassCard';
@@ -673,31 +674,22 @@ export default function DiscoverScreen() {
 
   const listEmpty = useMemo(
     () =>
-      loading ? null : (
-        <View style={styles.empty}>
-          <View style={styles.emptyIconWrap}>
-            <Ionicons name="compass-outline" size={32} color={Colors.textMuted} />
-          </View>
-          <Text style={styles.emptyTitle}>No plans found</Text>
-          <Text style={styles.emptySubtitle}>
-            {hasFilters
-              ? 'No plans match your search and filters. Try broadening them.'
-              : 'There are no public plans yet. Pull down to refresh, or check back soon.'}
-          </Text>
-          {hasFilters ? (
-            <TouchableOpacity
-              style={styles.emptyAction}
-              onPress={clearFilters}
-              activeOpacity={0.85}
-              accessibilityRole="button"
-              accessibilityLabel="Clear filters"
-            >
-              <Text style={styles.emptyActionText}>Clear filters</Text>
-            </TouchableOpacity>
-          ) : null}
-        </View>
+      loading ? null : hasFilters ? (
+        <EmptyState
+          icon="compass-outline"
+          title="No plans match"
+          body="Try broadening your search and filters."
+          primary={{ label: 'Clear filters', onPress: clearFilters }}
+        />
+      ) : (
+        <EmptyState
+          icon="compass-outline"
+          title="Nothing near you yet"
+          body="Be the first: start a public plan and people nearby can join."
+          primary={{ label: 'Start a public plan', onPress: () => router.push('/create-plan') }}
+        />
       ),
-    [loading, hasFilters, clearFilters, styles, Colors]
+    [loading, hasFilters, clearFilters, router]
   );
 
   const contentContainerStyle = useMemo(
@@ -933,49 +925,4 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   },
   actionBtnTextSecondary: { color: Colors.text },
   actionBtnTextDisabled: { color: Colors.textMuted },
-  empty: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.sm,
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.xl * 2,
-  },
-  emptyIconWrap: {
-    width: 64,
-    height: 64,
-    borderRadius: Radius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.surfaceRaised,
-    marginBottom: Spacing.xs,
-  },
-  emptyTitle: {
-    color: Colors.text,
-    fontSize: FontSize.lg,
-    fontWeight: FontWeight.heavy,
-    letterSpacing: -0.3,
-  },
-  emptySubtitle: {
-    color: Colors.textSecondary,
-    fontSize: FontSize.md,
-    textAlign: 'center',
-    lineHeight: 22,
-    maxWidth: 320,
-  },
-  emptyAction: {
-    minHeight: 44,
-    justifyContent: 'center',
-    paddingHorizontal: Spacing.md,
-    marginTop: Spacing.xs,
-    borderRadius: Radius.md,
-    borderWidth: 2,
-    borderColor: Colors.borderStrong,
-  },
-  emptyActionText: {
-    fontSize: FontSize.sm,
-    fontWeight: FontWeight.bold,
-    color: Colors.text,
-    letterSpacing: 0.2,
-  },
 });
