@@ -14,7 +14,8 @@ import PlanCover from './PlanCover';
 import { PersonAvatar } from './AvatarStack';
 import ConfettiParticles, { type ConfettiRef } from './ConfettiParticles';
 import { usePeople, type PersonLite } from '../lib/peopleCache';
-import { FontSize, FontWeight, Radius, Spacing } from '../lib/theme';
+import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../lib/theme';
+import { useThemedStyles } from '../lib/ThemeContext';
 
 type CoverProps = React.ComponentProps<typeof PlanCover>;
 
@@ -37,6 +38,7 @@ const FACE_GAP_MS = 40;
 const MAX_FACES = 8;
 
 function Face({ index, person, reduced }: { index: number; person?: PersonLite; reduced: boolean }) {
+  const styles = useThemedStyles(makeStyles);
   const s = useSharedValue(reduced ? 1 : 0);
   useEffect(() => {
     if (reduced) return;
@@ -55,6 +57,7 @@ function Face({ index, person, reduced }: { index: number; person?: PersonLite; 
 }
 
 export default function QuorumTakeover({ visible, title, when, where, cover, going, onAddToCalendar, onOpenChat, onClose }: Props) {
+  const styles = useThemedStyles(makeStyles);
   const reduced = useReducedMotion();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
@@ -116,7 +119,7 @@ export default function QuorumTakeover({ visible, title, when, where, cover, goi
         <GestureDetector gesture={pan}>
           <Animated.View style={[styles.sheet, sheetStyle]}>
             <Animated.View style={[StyleSheet.absoluteFill, zoomStyle]}>
-              <PlanCover {...cover} variant="hero" style={StyleSheet.absoluteFill} />
+              <PlanCover {...cover} variant="hero" style={styles.cover} />
             </Animated.View>
             <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, scrimStyle]} />
             <View style={[styles.content, { paddingTop: insets.top + Spacing.md, paddingBottom: insets.bottom + Spacing.lg }]}>
@@ -153,8 +156,10 @@ export default function QuorumTakeover({ visible, title, when, where, cover, goi
   );
 }
 
-// The takeover sits on a photo, so it's light-on-dark in every theme.
-const styles = StyleSheet.create({
+// The takeover sits on a photo, so it's light-on-dark in every theme (the
+// palette is ignored; the theme still supplies the type).
+const makeStyles = (_: ThemePalette) => StyleSheet.create({
+  cover: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, height: '100%' },
   fill: { flex: 1 },
   sheet: { flex: 1, backgroundColor: '#000', overflow: 'hidden' },
   scrim: { backgroundColor: '#000' },

@@ -62,7 +62,7 @@ export default function StickyVoteBar({ counts, mine, confirmed, busy, onChoose,
     const t = Math.min(1, counts.in / Math.max(1, counts.required));
     fill.value = reduced ? t : withSpring(t, SPRING);
   }, [counts.in, counts.required, reduced, fill]);
-  const fillStyle = useAnimatedStyle(() => ({ width: `${fill.value * 100}%` }));
+  const fillStyle = useAnimatedStyle(() => ({ transform: [{ scaleX: fill.value }] }));
 
   const choose = (c: RsvpChoice) => {
     const heavy = c === 'in' && mine !== 'in';
@@ -122,8 +122,8 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   countsRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
   count: { fontSize: FontSize.sm, fontWeight: FontWeight.black, color: Colors.text },
   countLabel: { fontSize: FontSize.xs, color: Colors.textSecondary },
-  track: { height: 3, backgroundColor: Colors.border, marginTop: 6, overflow: 'hidden' },
-  fill: { height: 3, backgroundColor: Colors.text },
+  track: { height: 3, backgroundColor: Colors.surfaceOverlay, marginTop: 6, overflow: 'hidden' },
+  fill: { height: 3, width: '100%', backgroundColor: Colors.text, transformOrigin: 'left' },
   choices: { flexDirection: 'row', gap: 6 },
   choice: { paddingVertical: 10, paddingHorizontal: 12, borderWidth: 1, borderColor: Colors.text, borderRadius: Radius.md, minHeight: 44, justifyContent: 'center' },
   choiceActive: { backgroundColor: Colors.text },
