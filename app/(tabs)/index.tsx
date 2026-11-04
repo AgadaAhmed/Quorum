@@ -56,6 +56,7 @@ import {
   StatusFilter,
   Plan,
   FriendPlan,
+  pickFriendPlans,
   getGreeting,
 } from '../../components/home/shared';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../lib/theme';
@@ -212,23 +213,13 @@ export default function HomeScreen() {
             limit(30)
           )
         );
-        const results: FriendPlan[] = [];
-        friendPlanSnap.docs.forEach((d) => {
-          const data = d.data();
-          const participants: string[] = data.participants || [];
-          if (participants.includes(uid)) return;
-          const friendMatch = friendIds.find((fid) => participants.includes(fid));
-          if (friendMatch) {
-            results.push({
-              id: d.id,
-              title: data.title,
-              friendName: nameMap[friendMatch] || 'Friend',
-              status: data.status,
-              category: data.category,
-            });
-          }
-        });
-        if (active) setFriendPlans(results.slice(0, 8));
+        const picks = pickFriendPlans(
+          friendPlanSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+          uid,
+          friendIds,
+          nameMap,
+        );
+        if (active) setFriendPlans(picks);
       } catch {
         if (active) setFriendPlans([]);
       }

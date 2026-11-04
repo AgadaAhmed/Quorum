@@ -1,3 +1,4 @@
+import { isPastPlan } from '../lib/planExpiry';
 import { savedInterests } from '../lib/interestsCore';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -194,11 +195,15 @@ export default function UserProfileScreen() {
       where('createdBy', '==', userId),
       where('isPublic', '==', true),
       orderBy('createdAt', 'desc'),
-      limit(5)
+      limit(20)
     );
+    // Their upcoming public plans only — over ones live in their history.
     const unsub = onSnapshot(
       q,
-      (snap) => setTheirPlans(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PlanSummary, 'id'>) }))),
+      (snap) => setTheirPlans(snap.docs
+        .filter((d) => d.data().status !== 'cancelled' && !isPastPlan(d.data()))
+        .slice(0, 5)
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<PlanSummary, 'id'>) }))),
       () => setTheirPlans([])
     );
     return unsub;

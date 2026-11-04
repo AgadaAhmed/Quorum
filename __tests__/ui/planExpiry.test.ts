@@ -5,18 +5,18 @@ const NOW = 1_700_000_000_000;
 
 describe('isPublicPlanExpired', () => {
   it('hides a plan whose event date is more than 3 days past', () => {
-    const date = new Date(NOW - 4 * DAY).toISOString();
-    expect(isPublicPlanExpired({ date }, NOW)).toBe(true);
+    const dateTimestamp = new Date(NOW - 4 * DAY).toISOString();
+    expect(isPublicPlanExpired({ dateTimestamp }, NOW)).toBe(true);
   });
 
   it('keeps a plan whose event date is within 3 days', () => {
-    const date = new Date(NOW - 2 * DAY).toISOString();
-    expect(isPublicPlanExpired({ date }, NOW)).toBe(false);
+    const dateTimestamp = new Date(NOW - 2 * DAY).toISOString();
+    expect(isPublicPlanExpired({ dateTimestamp }, NOW)).toBe(false);
   });
 
   it('keeps a future-dated plan', () => {
-    const date = new Date(NOW + 5 * DAY).toISOString();
-    expect(isPublicPlanExpired({ date }, NOW)).toBe(false);
+    const dateTimestamp = new Date(NOW + 5 * DAY).toISOString();
+    expect(isPublicPlanExpired({ dateTimestamp }, NOW)).toBe(false);
   });
 
   it('falls back to createdAt when there is no event date', () => {
@@ -24,6 +24,17 @@ describe('isPublicPlanExpired', () => {
     const recent = { createdAt: { seconds: (NOW - 1 * DAY) / 1000 } };
     expect(isPublicPlanExpired(old, NOW)).toBe(true);
     expect(isPublicPlanExpired(recent, NOW)).toBe(false);
+  });
+
+  it('dates by the real start time, not the display label', () => {
+    // An old edit bug saved the label as "Invalid Date"; labels like
+    // "Sat, 26 Sept" also parse as 2001. The plan is still upcoming.
+    const created = { seconds: (NOW - 60 * DAY) / 1000 };
+    const upcoming = { date: 'Invalid Date', dateTimestamp: { seconds: (NOW + 10 * DAY) / 1000 }, createdAt: created };
+    expect(isPublicPlanExpired(upcoming, NOW)).toBe(false);
+    const labelOnly = { date: 'Sat, 26 Sept', dateTimestamp: new Date(NOW + 2 * DAY).toISOString(), createdAt: created };
+    expect(isPublicPlanExpired(labelOnly, NOW)).toBe(false);
+    expect(isPublicPlanExpired({ startAt: { seconds: (NOW - 4 * DAY) / 1000 }, createdAt: created }, NOW)).toBe(true);
   });
 
   it('does not hide a plan with no date and no createdAt', () => {
