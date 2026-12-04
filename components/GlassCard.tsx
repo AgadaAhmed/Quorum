@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Animated, StyleSheet, TouchableOpacity, ViewStyle } from 'react-native';
-import { Radius, Spacing, type ThemePalette } from '../lib/theme';
-import { useTheme, useThemedStyles } from '../lib/ThemeContext';
+import { Radius, Spacing, blockShadow, type ThemePalette } from '../lib/theme';
+import { useThemedStyles } from '../lib/ThemeContext';
 
 interface Props {
   children: React.ReactNode;
@@ -9,16 +9,10 @@ interface Props {
   onPress?: () => void;
   onLongPress?: () => void;
   style?: ViewStyle | ViewStyle[];
-  /** Border tint. Accepts a 6-digit hex (#rrggbb); ignored for other formats. */
+  /** No longer used — cards are monochrome ink blocks like the website. Kept so callers compile. */
   glowColor?: string;
   noAnimate?: boolean;
   accessibilityLabel?: string;
-}
-
-/** Apply a fixed alpha to a 6-digit hex color. Returns null for unsupported formats. */
-function withAlpha(hex: string | undefined, alphaHex: string): string | null {
-  if (!hex || !/^#[0-9a-fA-F]{6}$/.test(hex)) return null;
-  return hex + alphaHex;
 }
 
 function GlassCard({
@@ -27,11 +21,9 @@ function GlassCard({
   onPress,
   onLongPress,
   style,
-  glowColor,
   noAnimate = false,
   accessibilityLabel,
 }: Props) {
-  const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
   const opacity = useRef(new Animated.Value(noAnimate ? 1 : 0)).current;
   const translateY = useRef(new Animated.Value(noAnimate ? 0 : 16)).current;
@@ -56,7 +48,6 @@ function GlassCard({
     Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 50, bounciness: 12 }).start();
   }, [scale]);
 
-  const borderColor = useMemo(() => withAlpha(glowColor, '40') ?? Colors.border, [glowColor]);
 
   const animatedStyle = useMemo(
     () => ({ opacity, transform: [{ translateY }, { scale }] }),
@@ -64,7 +55,7 @@ function GlassCard({
   );
 
   const inner = (
-    <Animated.View style={[styles.card, { borderColor }, style, animatedStyle]}>
+    <Animated.View style={[styles.card, style, animatedStyle]}>
       {children}
     </Animated.View>
   );
@@ -90,10 +81,13 @@ function GlassCard({
 export default React.memo(GlassCard);
 
 const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
+  // A website block: 2px ink border and a hard offset shadow.
   card: {
     backgroundColor: Colors.backgroundAlt,
     borderRadius: Radius.md,
-    borderWidth: 1,
+    borderWidth: 2,
+    borderColor: Colors.border,
+    ...blockShadow(Colors),
     overflow: 'hidden',
     marginBottom: Spacing.sm,
   },

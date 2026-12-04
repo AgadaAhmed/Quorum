@@ -8,6 +8,8 @@ jest.mock('firebase/functions', () => ({
   httpsCallable: jest.fn(() => jest.fn()),
 }));
 jest.mock('../../lib/firebase', () => ({ app: {}, functions: {} }));
+// The full reviews sheet reads Firestore; it has its own tests-by-helper. Stub it.
+jest.mock('../../components/places/VenueReviewsSheet', () => () => null);
 
 import TitlePopup from '../../components/places/TitlePopup';
 
@@ -64,5 +66,22 @@ describe('TitlePopup', () => {
 
     fireEvent.press(getByLabelText('Close'));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('shows the best review and a See-all-reviews entry when given the place', () => {
+    const place = {
+      placeId: 'p1', name: 'Menya', address: '', lat: 0, lng: 0, category: 'Food', source: 'google' as const,
+      reviews: [
+        { author: 'Ann', rating: 2, text: 'slow service', relativeTime: '' },
+        { author: 'Ben', rating: 5, text: 'best ramen in joburg', relativeTime: '' },
+      ],
+    };
+    const { getByText, queryByText, getByLabelText } = render(
+      <TitlePopup visible venueName="Menya" when={new Date()} onConfirm={jest.fn()} onClose={jest.fn()}
+        rating={4.4} reviews={place.reviews} place={place} />,
+    );
+    expect(getByText('best ramen in joburg')).toBeTruthy();
+    expect(queryByText('slow service')).toBeNull();
+    expect(getByLabelText('See all reviews')).toBeTruthy();
   });
 });

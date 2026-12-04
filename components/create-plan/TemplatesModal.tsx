@@ -143,7 +143,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     backgroundColor: Colors.background,
     borderRadius: Radius.md,
     padding: Spacing.md,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
   },
   templateItemTitle: { fontSize: FontSize.md, fontWeight: FontWeight.bold, color: Colors.text },

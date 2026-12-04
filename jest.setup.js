@@ -48,3 +48,10 @@ jest.mock('react-native-reanimated', () => ({
   ...require('react-native-reanimated/mock'),
   useReducedMotion: () => false,
 }));
+
+// Avatar reads the decoration catalog; default to an empty, loaded catalog so
+// suites that render avatars never touch Firebase. A test file's own
+// jest.mock of this module still overrides it.
+jest.mock('./hooks/useCatalog', () => ({
+  useCatalog: () => ({ status: 'ready', decorations: new Map(), stickers: [], retry: jest.fn() }),
+}));

@@ -1,12 +1,5 @@
-/** IDs of the curated avatar decorations. Assets are wired up in a later plan. */
-export type DecorationId = 'cat-ears' | 'glitch' | 'sparkle';
-
-/**
- * Registry of decoration overlays: id -> { asset (require()'d image), animated }.
- * Intentionally EMPTY here — populated in a later plan once the art exists.
- * The Avatar component treats a missing id as "no decoration".
- */
-export const DECORATIONS: Partial<Record<DecorationId, { asset: number; animated: boolean }>> = {};
+/** Id of a decoration in the online catalog (Firestore `decorations/{id}`). */
+export type DecorationId = string;
 
 /** All optional profile-customization fields stored on the Firestore user doc. */
 export type ProfileCustomization = {
@@ -27,7 +20,8 @@ export type AvatarSource =
 
 /**
  * Decide which source an avatar renders.
- * Precedence: animated gif (profile screens only) -> still frame -> uploaded avatar -> initials.
+ * Precedence: animated gif (unless the caller asked for a still) -> still frame
+ * -> uploaded avatar -> initials.
  */
 export function resolveAvatarSource(opts: {
   animated?: boolean;

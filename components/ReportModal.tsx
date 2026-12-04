@@ -159,13 +159,13 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     paddingHorizontal: Spacing.md,
     paddingBottom: Spacing.xl,
     paddingTop: Spacing.sm,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
   },
   handle: {
     width: 40,
     height: 4,
-    borderRadius: 2,
+    borderRadius: 0,
     backgroundColor: Colors.borderStrong,
     alignSelf: 'center',
     marginBottom: Spacing.md,
@@ -220,7 +220,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   radio: {
     width: 20,
     height: 20,
-    borderRadius: Radius.full,
+    borderRadius: Radius.round,
     borderWidth: 2,
     borderColor: Colors.borderStrong,
     alignItems: 'center',
@@ -232,7 +232,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   radioDot: {
     width: 10,
     height: 10,
-    borderRadius: Radius.full,
+    borderRadius: Radius.round,
     backgroundColor: Colors.primary,
   },
   optionText: {

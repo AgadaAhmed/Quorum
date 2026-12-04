@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
   RefreshControl,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -10,6 +11,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Location from 'expo-location';
 import {
@@ -26,6 +28,10 @@ import {
 } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth, db } from '../../lib/firebase';
+import AvatarStack from '../../components/AvatarStack';
+import ContextSheet from '../../components/home/ContextSheet';
+import EmptyState from '../../components/EmptyState';
+import { inviteShareMessage } from '../../lib/invite';
 import CategoryPillRow from '../../components/CategoryPill';
 import GlassCard from '../../components/GlassCard';
 import PlacesCarousel from '../../components/places/PlacesCarousel';
@@ -44,6 +50,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 import OrbitLoader from '../../components/motion/OrbitLoader';
+import { isTimeUnlocked, joinWaitlist, joinWouldQueue, waitlistPosition } from '../../lib/coordination';
 
 function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number) {
   const R = 6371;
@@ -104,6 +111,9 @@ interface Plan {
   isPublic?: boolean;
   poll?: { question: string; options: string[]; votes: Record<string, string> };
   maxParticipants?: number;
+  waitlist?: string[];
+  timeOptions?: { id: string; start: string; count?: number }[] | null;
+  lockedOptionId?: string | null;
   inviteCode?: string;
   createdAt?: { seconds: number } | string;
   isPaid?: boolean;
@@ -127,6 +137,7 @@ const CATEGORIES = [
   { label: 'Travel', value: 'Travel' },
   { label: 'Party', value: 'Party' },
   { label: 'Study', value: 'Study' },
+  { label: 'Movies', value: 'Movies' },
 ];
 
 // ── Card (memoized) ──────────────────────────────────────────────────────────
@@ -134,24 +145,36 @@ interface PlanCardProps {
   item: Plan;
   index: number;
   joined: boolean;
+  /** Joining now would queue: full, or people already waiting. */
   full: boolean;
+  /** My place on its waitlist, if I'm on it. */
+  waitPosition: number | null;
   isOwn: boolean;
   distKm: number | null;
   joining: boolean;
   onPress: (id: string) => void;
   onJoin: (item: Plan) => void;
+  onLongPress: (item: Plan) => void;
+  friendIds: string[];
 }
+
+/** Friends first, so a familiar face leads the row. */
+const goingFirst = (uids: string[], friendIds: string[]) =>
+  [...uids].sort((a, b) => Number(friendIds.includes(b)) - Number(friendIds.includes(a)));
 
 const PlanCard = React.memo(function PlanCard({
   item,
   index,
   joined,
   full,
+  waitPosition,
   isOwn,
   distKm,
   joining,
   onPress,
   onJoin,
+  onLongPress,
+  friendIds,
 }: PlanCardProps) {
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
@@ -161,26 +184,31 @@ const PlanCard = React.memo(function PlanCard({
   const confirmed = item.status === 'confirmed';
 
   const handleCardPress = useCallback(() => onPress(item.id), [onPress, item.id]);
+  const handleLongPress = useCallback(() => onLongPress(item), [onLongPress, item]);
+  const going = useMemo(() => goingFirst(item.votes ?? [], friendIds), [item.votes, friendIds]);
 
+  const waiting = waitPosition != null;
   const handleAction = useCallback(() => {
-    if (joined) onPress(item.id);
-    else if (!full) onJoin(item);
-  }, [joined, full, onPress, onJoin, item]);
+    if (joined || waiting) onPress(item.id);
+    else onJoin(item);
+  }, [joined, waiting, onPress, onJoin, item]);
 
   const actionLabel = joining
     ? 'Joining'
     : joined
     ? 'View plan'
+    : waiting
+    ? `On the waitlist · #${waitPosition}`
     : full
-    ? 'Plan full'
+    ? 'Join waitlist'
     : 'Join plan';
 
-  const disabled = joining || (full && !joined);
-  // Joined plans are a return action, not the primary CTA — render them quietly.
-  const secondary = joined;
+  const disabled = joining;
+  // Joined (or queued) plans are a return action, not the primary CTA — render them quietly.
+  const secondary = joined || waiting;
 
   return (
-    <GlassCard index={index} onPress={handleCardPress} style={styles.card}>
+    <GlassCard index={index} onPress={handleCardPress} onLongPress={handleLongPress} style={styles.card}>
       <View style={styles.coverWrap}>
         <PlanCover
           category={item.category}
@@ -270,6 +298,7 @@ const PlanCard = React.memo(function PlanCard({
           {/* QuorumProgressBar renders its own votes/percent header row. */}
           <Text style={styles.progressLabel}>QUORUM</Text>
           <QuorumProgressBar votes={votes} required={required} />
+          {going.length > 0 && <AvatarStack uids={going} size={22} />}
         </View>
 
         <TouchableOpacity
@@ -299,7 +328,7 @@ const PlanCard = React.memo(function PlanCard({
                 {actionLabel}
               </Text>
               <Ionicons
-                name={joined ? 'arrow-forward' : full ? 'lock-closed' : 'add'}
+                name={joined || waiting ? 'arrow-forward' : full ? 'hourglass-outline' : 'add'}
                 size={16}
                 color={
                   disabled
@@ -344,6 +373,24 @@ export default function DiscoverScreen() {
 
   // Keep uid in sync with auth state — queries must not fire unauthenticated
   useEffect(() => onAuthStateChanged(auth, (u) => setUid(u?.uid || '')), []);
+
+  // Your friends, so their faces lead each card's row.
+  const [friendIds, setFriendIds] = useState<string[]>([]);
+  useEffect(() => {
+    if (!uid) return;
+    return onSnapshot(doc(db, 'users', uid), (snap) => setFriendIds(snap.data()?.friends ?? []), () => {});
+  }, [uid]);
+
+  // Long-press a card: Join / View / Share.
+  const [sheetPlan, setSheetPlan] = useState<Plan | null>(null);
+  const openSheet = useCallback((p: Plan) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    setSheetPlan(p);
+  }, []);
+  const sharePlan = useCallback((p: { title: string; inviteCode?: string }) => {
+    const msg = p.inviteCode ? inviteShareMessage(p.title, p.inviteCode) : `Check out "${p.title}" on Quorum — quorums.co.za`;
+    Share.share({ message: msg }).catch(() => {});
+  }, []);
 
   // Request location permission and get coords for distance calculation
   useEffect(() => {
@@ -420,11 +467,18 @@ export default function DiscoverScreen() {
       if (joiningId || !uid) return;
       setJoiningId(item.id);
       try {
-        await updateDoc(doc(db, 'plans', item.id), {
-          participants: arrayUnion(uid),
-          votes: arrayUnion(uid),
-        });
-        showToast(`Joined "${item.title}"`, 'success');
+        if (joinWouldQueue(item) || isTimeUnlocked(item)) {
+          // Full (or people waiting): queue — the server moves people in as
+          // spots open. Find-a-time plans join without a vote (you tick times).
+          const r = await joinWaitlist(item.id);
+          showToast(r.waitlisted ? `You're #${r.position} on the waitlist` : `Joined "${item.title}"`, 'success');
+        } else {
+          await updateDoc(doc(db, 'plans', item.id), {
+            participants: arrayUnion(uid),
+            votes: arrayUnion(uid),
+          });
+          showToast(`Joined "${item.title}"`, 'success');
+        }
         goToPlan(item.id);
       } catch {
         showToast('Failed to join plan', 'error');
@@ -520,24 +574,26 @@ export default function DiscoverScreen() {
           item={item}
           index={index}
           joined={!!item.participants?.includes(uid)}
-          full={
-            !!item.maxParticipants &&
-            (item.participants?.length || 0) >= item.maxParticipants
-          }
+          full={joinWouldQueue(item)}
+          waitPosition={waitlistPosition(item, uid)}
           isOwn={item.createdBy === uid}
           distKm={distKm}
           joining={joiningId === item.id}
           onPress={goToPlan}
           onJoin={handleJoin}
+          onLongPress={openSheet}
+          friendIds={friendIds}
         />
       );
     },
-    [uid, geoCenter, joiningId, goToPlan, handleJoin]
+    [uid, geoCenter, joiningId, goToPlan, handleJoin, openSheet, friendIds]
   );
 
   const listHeader = useMemo(
     () => (
-      <>
+      // The list pads its sides for the cards; the header undoes that so its
+      // own padding (and the pill row's) lines up with the other tabs.
+      <View style={styles.listHeader}>
         <View style={styles.header}>
           <View style={styles.topRow}>
             <LocationSwitcher
@@ -593,7 +649,7 @@ export default function DiscoverScreen() {
             <SkeletonCard />
           </View>
         ) : null}
-      </>
+      </View>
     ),
     [
       search,
@@ -618,31 +674,22 @@ export default function DiscoverScreen() {
 
   const listEmpty = useMemo(
     () =>
-      loading ? null : (
-        <View style={styles.empty}>
-          <View style={styles.emptyIconWrap}>
-            <Ionicons name="compass-outline" size={32} color={Colors.textMuted} />
-          </View>
-          <Text style={styles.emptyTitle}>No plans found</Text>
-          <Text style={styles.emptySubtitle}>
-            {hasFilters
-              ? 'No plans match your search and filters. Try broadening them.'
-              : 'There are no public plans yet. Pull down to refresh, or check back soon.'}
-          </Text>
-          {hasFilters ? (
-            <TouchableOpacity
-              style={styles.emptyAction}
-              onPress={clearFilters}
-              activeOpacity={0.85}
-              accessibilityRole="button"
-              accessibilityLabel="Clear filters"
-            >
-              <Text style={styles.emptyActionText}>Clear filters</Text>
-            </TouchableOpacity>
-          ) : null}
-        </View>
+      loading ? null : hasFilters ? (
+        <EmptyState
+          icon="compass-outline"
+          title="No plans match"
+          body="Try broadening your search and filters."
+          primary={{ label: 'Clear filters', onPress: clearFilters }}
+        />
+      ) : (
+        <EmptyState
+          icon="compass-outline"
+          title="Nothing near you yet"
+          body="Be the first: start a public plan and people nearby can join."
+          primary={{ label: 'Start a public plan', onPress: () => router.push('/create-plan') }}
+        />
       ),
-    [loading, hasFilters, clearFilters, styles, Colors]
+    [loading, hasFilters, clearFilters, router]
   );
 
   const contentContainerStyle = useMemo(
@@ -679,9 +726,20 @@ export default function DiscoverScreen() {
         rating={venue?.rating}
         reviewCount={venue?.userRatingCount}
         reviews={venue?.reviews}
+        place={venue}
         when={new Date()}
         onConfirm={(title) => venue && goToCreatePlan(venue, title)}
         onClose={closeTitlePopup}
+      />
+      <ContextSheet
+        mode="discover"
+        plan={sheetPlan as any}
+        uid={uid}
+        joined={!!sheetPlan?.participants?.includes(uid)}
+        onClose={() => setSheetPlan(null)}
+        onView={goToPlan}
+        onShare={sharePlan}
+        onJoin={(p) => handleJoin(p as unknown as Plan)}
       />
     </ScreenWrapper>
   );
@@ -691,6 +749,7 @@ const EMPTY_DATA: Plan[] = [];
 const HIT_SLOP = { top: 12, bottom: 12, left: 12, right: 12 };
 
 const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
+  listHeader: { marginHorizontal: -Spacing.container },
   header: {
     paddingHorizontal: Spacing.container,
     paddingTop: Spacing.xs,
@@ -724,11 +783,9 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.sm,
     minHeight: 48,
-    backgroundColor: Colors.surfaceRaised,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.sm,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    // An underline, not a box — the site's inputs (same as Home).
+    borderBottomWidth: 2,
+    borderBottomColor: Colors.border,
   },
   searchInput: {
     flex: 1,
@@ -746,7 +803,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     paddingBottom: Spacing.sm,
   },
   sectionHeading: {
-    fontSize: FontSize.sm,
+    fontSize: 11,
     fontWeight: FontWeight.heavy,
     color: Colors.textSecondary,
     textTransform: 'uppercase',
@@ -853,7 +910,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   },
   actionBtnSecondary: {
     backgroundColor: Colors.background,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.borderStrong,
   },
   actionBtnDisabled: {
@@ -868,49 +925,4 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   },
   actionBtnTextSecondary: { color: Colors.text },
   actionBtnTextDisabled: { color: Colors.textMuted },
-  empty: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.sm,
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.xl * 2,
-  },
-  emptyIconWrap: {
-    width: 64,
-    height: 64,
-    borderRadius: Radius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.surfaceRaised,
-    marginBottom: Spacing.xs,
-  },
-  emptyTitle: {
-    color: Colors.text,
-    fontSize: FontSize.lg,
-    fontWeight: FontWeight.heavy,
-    letterSpacing: -0.3,
-  },
-  emptySubtitle: {
-    color: Colors.textSecondary,
-    fontSize: FontSize.md,
-    textAlign: 'center',
-    lineHeight: 22,
-    maxWidth: 320,
-  },
-  emptyAction: {
-    minHeight: 44,
-    justifyContent: 'center',
-    paddingHorizontal: Spacing.md,
-    marginTop: Spacing.xs,
-    borderRadius: Radius.md,
-    borderWidth: 1,
-    borderColor: Colors.borderStrong,
-  },
-  emptyActionText: {
-    fontSize: FontSize.sm,
-    fontWeight: FontWeight.bold,
-    color: Colors.text,
-    letterSpacing: 0.2,
-  },
 });

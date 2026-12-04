@@ -1,5 +1,6 @@
-import { arrayUnion, doc, getDoc, updateDoc } from 'firebase/firestore';
-import { db } from './firebase';
+import { arrayRemove, arrayUnion, doc, getDoc, writeBatch } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
+import { db, functions } from './firebase';
 
 export type FriendRequest = { fromId: string; fromName: string };
 
@@ -15,9 +16,31 @@ export type FriendRequest = { fromId: string; fromName: string };
 export async function sendFriendRequest(myUid: string, toId: string): Promise<void> {
   const mySnap = await getDoc(doc(db, 'users', myUid));
   const myName = mySnap.data()?.displayName || 'Someone';
-  await updateDoc(doc(db, 'users', toId), {
-    friendRequests: arrayUnion({ fromId: myUid, fromName: myName }),
-  });
+  // `sentRequests` on your own doc (only you can write it) is what proves to
+  // acceptFriendRequest that you really asked.
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'users', myUid), { sentRequests: arrayUnion(toId) });
+  batch.update(doc(db, 'users', toId), { friendRequests: arrayUnion({ fromId: myUid, fromName: myName }) });
+  await batch.commit();
+}
+
+/** Take back a request you sent: off their list and off your sentRequests. */
+export async function cancelFriendRequest(myUid: string, toId: string): Promise<void> {
+  const toSnap = await getDoc(doc(db, 'users', toId));
+  const exact = ((toSnap.data()?.friendRequests || []) as FriendRequest[]).find((r) => r.fromId === myUid);
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'users', myUid), { sentRequests: arrayRemove(toId) });
+  if (exact) batch.update(doc(db, 'users', toId), { friendRequests: arrayRemove(exact) });
+  await batch.commit();
+}
+
+/**
+ * Accept `fromId`'s request. Both friends lists are written by the
+ * acceptFriendRequest function — the rules no longer let you add yourself to
+ * someone else's friends.
+ */
+export async function acceptFriendRequest(fromId: string): Promise<void> {
+  await httpsCallable(functions, 'acceptFriendRequest')({ fromId });
 }
 
 /**

@@ -18,7 +18,7 @@ import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 
 /**
  * The chat message bar. One roomy pill for typing, a single "+" that opens an
- * attachment tray (photo, GIF, place, location) instead of four buttons
+ * attachment tray (sticker, photo, GIF, place, location) instead of four buttons
  * squeezing the input, and a send button that appears inside the pill once
  * there's something to send.
  */
@@ -36,13 +36,16 @@ type Props = {
   placeholder?: string;
   onPhoto: () => void;
   onGif: () => void;
+  onSticker: () => void;
   onPlace: () => void;
   onLocation: () => void;
+  /** Shows a mic (record a voice note) while there's nothing typed. */
+  onVoice?: () => void;
 };
 
 export default function Composer({
   value, onChangeText, onSend, canSend, uploading, placeholder = 'Message',
-  onPhoto, onGif, onPlace, onLocation,
+  onPhoto, onGif, onSticker, onPlace, onLocation, onVoice,
 }: Props) {
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
@@ -74,6 +77,7 @@ export default function Composer({
     <View style={styles.wrap}>
       {trayOpen && (
         <Animated.View entering={TRAY_IN} exiting={TRAY_OUT} style={styles.tray}>
+          <TrayItem icon="happy-outline" label="Sticker" onPress={() => pick(onSticker)} styles={styles} color={Colors.text} />
           <TrayItem icon="image-outline" label="Photo" onPress={() => pick(onPhoto)} styles={styles} color={Colors.text} />
           <TrayItem label="GIF" onPress={() => pick(onGif)} styles={styles} color={Colors.text} />
           <TrayItem icon="map-outline" label="Place" onPress={() => pick(onPlace)} styles={styles} color={Colors.text} />
@@ -92,7 +96,7 @@ export default function Composer({
           hitSlop={6}
           disabled={uploading}
           accessibilityRole="button"
-          accessibilityLabel={trayOpen ? 'Close attachments' : 'Add a photo, GIF, place or location'}
+          accessibilityLabel={trayOpen ? 'Close attachments' : 'Add a sticker, photo, GIF, place or location'}
           accessibilityState={{ expanded: trayOpen, disabled: !!uploading }}
         >
           {uploading ? (
@@ -116,6 +120,24 @@ export default function Composer({
             textAlignVertical="center"
             accessibilityLabel="Message"
           />
+          {onVoice && !canSend ? (
+            <View style={styles.sendSlot}>
+              <PressableScale
+                style={styles.micBtn}
+                pressedScale={0.9}
+                onPress={() => {
+                  setTrayOpen(false);
+                  onVoice();
+                }}
+                disabled={uploading}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel="Record a voice note"
+              >
+                <Ionicons name="mic-outline" size={21} color={Colors.text} />
+              </PressableScale>
+            </View>
+          ) : (
           <Animated.View style={[styles.sendSlot, sendStyle]} pointerEvents={canSend ? 'auto' : 'none'}>
             <PressableScale
               style={styles.sendBtn}
@@ -130,6 +152,7 @@ export default function Composer({
               <Ionicons name="arrow-up" size={20} color={Colors.background} />
             </PressableScale>
           </Animated.View>
+          )}
         </View>
       </View>
     </View>
@@ -178,9 +201,9 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   trayIcon: {
     width: 52,
     height: 52,
-    borderRadius: 26,
+    borderRadius: 0,
     backgroundColor: Colors.surfaceRaised,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
     alignItems: 'center',
     justifyContent: 'center',
@@ -197,9 +220,9 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   plusBtn: {
     width: 44,
     height: 44,
-    borderRadius: 22,
+    borderRadius: 0,
     backgroundColor: Colors.surfaceRaised,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
     alignItems: 'center',
     justifyContent: 'center',
@@ -210,9 +233,9 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-end',
     minHeight: 44,
-    borderRadius: 22,
+    borderRadius: 0,
     backgroundColor: Colors.surfaceRaised,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
     paddingLeft: Spacing.md,
     paddingRight: 4,
@@ -229,6 +252,13 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     lineHeight: 21,
   },
   sendSlot: { paddingBottom: 3 },
+  micBtn: {
+    width: SEND,
+    height: SEND,
+    borderRadius: SEND / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   sendBtn: {
     width: SEND,
     height: SEND,

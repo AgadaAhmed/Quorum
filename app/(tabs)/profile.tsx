@@ -13,26 +13,37 @@ import {
   TextInput,
   TouchableOpacity,
   View,
+  type StyleProp,
+  type ViewStyle,
 } from 'react-native';
-import * as ImagePicker from 'expo-image-picker';
 import { doc, getDoc, updateDoc, collection, query, where, getDocs, orderBy, limit, onSnapshot } from 'firebase/firestore';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { statsFromDoc, subscribeUserStats, type UserStats } from '../../lib/afterplan';
+import BirthdayRow from '../../components/profile/BirthdayRow';
+import { getPrivateProfile, setPrivateProfile, type PrivateProfile } from '../../lib/privateProfile';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { onAuthStateChanged } from 'firebase/auth';
-import { auth, db, storage } from '../../lib/firebase';
+import { auth, db } from '../../lib/firebase';
 import { useToast } from '../../components/Toast';
+import InterestsEditor from '../../components/profile/InterestsEditor';
+import { savedInterests } from '../../lib/interestsCore';
+import { isPastPlan } from '../../lib/planExpiry';
+import { useSosLinks } from '../../hooks/useSosLinks';
+import { useUsers } from '../../hooks/useUsers';
 import ScreenWrapper from '../../components/ScreenWrapper';
 import AnimatedButton from '../../components/AnimatedButton';
 import PlanBanner from '../../components/PlanBanner';
 import Avatar from '../../components/Avatar';
 import GifPicker from '../../components/GifPicker';
 import ProfileBanner from '../../components/ProfileBanner';
+import BannerPicker, { type BannerChoice } from '../../components/profile/BannerPicker';
 import { useSubscription } from '../../hooks/useSubscription';
 import { GifResult } from '../../lib/gifProvider';
-import { bioMaxFor, resolveColor } from '../../lib/profileCustomization';
+import { bioMaxFor, resolveColor, TAGLINE_MAX } from '../../lib/profileCustomization';
+import { pickAndUploadAvatar } from '../../lib/avatarUpload';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
+import { isValidUsername, USERNAME_RULE } from '../../lib/username';
 
 type UserProfile = {
   displayName: string;
@@ -46,6 +57,7 @@ type UserProfile = {
   avatarUrl?: string;
   avatarGifUrl?: string;
   avatarStillUrl?: string;
+  decorationId?: string | null;
   bannerGifUrl?: string;
   bannerStillUrl?: string;
   emergencyContact?: { name: string; phone: string };
@@ -54,6 +66,8 @@ type UserProfile = {
   ratingAvg?: number;
   tagline?: string;
   nameColor?: string;
+  /** Picked on the profile (up to 8); until then they're guessed from your plans. */
+  interests?: string[];
 };
 
 type Plan = {
@@ -65,6 +79,9 @@ type Plan = {
   coverUrl?: string;
   location?: string;
   date?: { seconds: number } | null;
+  startAt?: { seconds: number } | string | null;
+  dateTimestamp?: string | null;
+  createdAt?: { seconds: number } | null;
 };
 
 const DEFAULT_INTERESTS = ['Music', 'Food', 'Sports', 'Art', 'Gaming', 'Travel'];
@@ -99,6 +116,25 @@ const ProfileStatItem = React.memo(function ProfileStatItem({
   );
 });
 
+/** Plans that actually happened: all time, this year, and the week streak. */
+function OutingStats({ stats, rowStyle, dividerStyle }: {
+  stats: UserStats; rowStyle: StyleProp<ViewStyle>; dividerStyle: StyleProp<ViewStyle>;
+}) {
+  return (
+    <View style={rowStyle}>
+      <ProfileStatItem label="Happened" value={stats.happened} />
+      <View style={dividerStyle} />
+      <ProfileStatItem label="This year" value={stats.thisYear} />
+      <View style={dividerStyle} />
+      <ProfileStatItem
+        label="Week streak"
+        value={stats.weekStreak >= 2 ? `🔥 ${stats.weekStreak}` : stats.weekStreak}
+        sub={stats.bestWeekStreak > stats.weekStreak ? `best ${stats.bestWeekStreak}` : undefined}
+      />
+    </View>
+  );
+}
+
 const makeProfileStatStyles = (Colors: ThemePalette) => StyleSheet.create({
   badge: { flex: 1, alignItems: 'center', paddingVertical: Spacing.sm },
   value: {
@@ -114,7 +150,8 @@ const makeProfileStatStyles = (Colors: ThemePalette) => StyleSheet.create({
     color: Colors.textMuted,
     fontWeight: FontWeight.heavy,
     textTransform: 'uppercase',
-    letterSpacing: 1,
+    letterSpacing: 0.5,
+    textAlign: 'center',
     marginTop: 4,
   },
 });
@@ -173,6 +210,7 @@ export default function ProfileScreen() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [editing, setEditing] = useState(false);
   const [bio, setBio] = useState('');
+  const [tagline, setTagline] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [username, setUsername] = useState('');
   const [city, setCity] = useState('');
@@ -190,12 +228,19 @@ export default function ProfileScreen() {
   const { showToast } = useToast();
   const { isPro } = useSubscription();
   const [gifTarget, setGifTarget] = useState<null | 'avatar' | 'banner'>(null);
+  const [showBanners, setShowBanners] = useState(false);
   const avatarScale = useRef(new Animated.Value(0)).current;
   const [uid, setUid] = useState(auth.currentUser?.uid || '');
+  const [outings, setOutings] = useState<UserStats>(() => statsFromDoc(null));
 
   useEffect(() => {
     return onAuthStateChanged(auth, (u) => setUid(u?.uid || ''));
   }, []);
+  useEffect(() => (uid ? subscribeUserStats(uid, setOutings) : undefined), [uid]);
+  // The people you asked to be SOS contacts (Settings → SOS contacts), minus anyone who said no.
+  const { mine: sosLinks } = useSosLinks(uid);
+  const sosContacts = useMemo(() => sosLinks.filter((l) => l.status !== 'declined'), [sosLinks]);
+  const sosPeople = useUsers(useMemo(() => sosContacts.map((l) => l.contactId), [sosContacts]));
 
   const loadProfile = useCallback(async () => {
     if (!uid) return;
@@ -204,12 +249,15 @@ export default function ProfileScreen() {
       const data = (snap.exists() ? snap.data() : {}) as UserProfile;
       setProfile(data);
       setBio(data.bio || '');
+      setTagline(data.tagline || '');
       setDisplayName(data.displayName || '');
       setUsername(data.username || '');
       setCity(data.city || '');
       setCountry(data.country || '');
-      setEmergencyName(data.emergencyContact?.name || '');
-      setEmergencyPhone(data.emergencyContact?.phone || '');
+      const priv = await getPrivateProfile(uid).catch((): PrivateProfile => ({}));
+      const ec = priv.emergencyContact || data.emergencyContact;
+      setEmergencyName(ec?.name || '');
+      setEmergencyPhone(ec?.phone || '');
     } catch {
       showToast('Failed to load profile', 'error');
     }
@@ -290,7 +338,7 @@ export default function ProfileScreen() {
     const trimmedUsername = username.trim();
     if (trimmedUsername !== profile?.username) {
       if (!trimmedUsername) { setUsernameError('Username cannot be empty'); return; }
-      if (!/^[a-zA-Z0-9_]+$/.test(trimmedUsername)) { setUsernameError('Only letters, numbers, and underscores'); return; }
+      if (!isValidUsername(trimmedUsername)) { setUsernameError(USERNAME_RULE); return; }
       const taken = await getDocs(query(collection(db, 'users'), where('usernameLower', '==', trimmedUsername.toLowerCase())));
       if (!taken.empty) {
         const base = trimmedUsername.replace(/\d+$/, '');
@@ -306,28 +354,34 @@ export default function ProfileScreen() {
     const updates: Partial<UserProfile> = {
       displayName: trimmedName,
       bio,
+      tagline: tagline.trim().slice(0, TAGLINE_MAX),
       city: trimmedCity,
       country: trimmedCountry,
-      emergencyContact: { name: emergencyName.trim(), phone: emergencyPhone.trim() },
     };
     if (trimmedUsername !== profile?.username && trimmedUsername) {
       updates.username = trimmedUsername;
       updates.usernameLower = trimmedUsername.toLowerCase();
     }
-    // Customization (tagline / accent / name color) is edited only on the
-    // Customize screen now — Edit profile must not write those fields.
+    // Words about you (incl. tagline) are edited here; how the profile LOOKS
+    // (picture, banner, decoration, name colour) is on the Customize screen.
     try {
-      await updateDoc(doc(db, 'users', uid), updates);
+      await Promise.all([
+        updateDoc(doc(db, 'users', uid), updates),
+        // Owner-only: every signed-in user can read the public profile doc.
+        setPrivateProfile(uid, {
+          emergencyContact: { name: emergencyName.trim(), phone: emergencyPhone.trim() },
+        }),
+      ]);
       setProfile((p) =>
         p
           ? {
               ...p,
               displayName: trimmedName,
               bio,
+              tagline: tagline.trim().slice(0, TAGLINE_MAX),
               username: trimmedUsername || p.username,
               city: trimmedCity,
               country: trimmedCountry,
-              emergencyContact: { name: emergencyName.trim(), phone: emergencyPhone.trim() },
             }
           : p
       );
@@ -340,6 +394,7 @@ export default function ProfileScreen() {
     }
   }, [
     uid,
+    tagline,
     saving,
     displayName,
     username,
@@ -354,33 +409,16 @@ export default function ProfileScreen() {
 
   const handleAvatarPick = useCallback(async () => {
     if (!uid || uploadingAvatar) return;
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') {
-      showToast('Photo permission is required', 'error');
-      return;
-    }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images' as ImagePicker.MediaType],
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.7,
-    });
-    if (result.canceled || !result.assets[0]) return;
     setUploadingAvatar(true);
-    try {
-      const uri = result.assets[0].uri;
-      const response = await fetch(uri);
-      const blob = await response.blob();
-      const storageRef = ref(storage, `avatars/${uid}`);
-      await uploadBytes(storageRef, blob);
-      const url = await getDownloadURL(storageRef);
-      await updateDoc(doc(db, 'users', uid), { avatarUrl: url });
-      setProfile((p) => (p ? { ...p, avatarUrl: url } : p));
+    const res = await pickAndUploadAvatar(uid);
+    setUploadingAvatar(false);
+    if (res.ok) {
+      setProfile((p) => (p ? { ...p, avatarUrl: res.url, avatarGifUrl: '', avatarStillUrl: '' } : p));
       showToast('Avatar updated!');
-    } catch {
+    } else if (res.reason === 'permission') {
+      showToast('Photo permission is required', 'error');
+    } else if (res.reason === 'failed') {
       showToast('Failed to upload photo', 'error');
-    } finally {
-      setUploadingAvatar(false);
     }
   }, [uid, uploadingAvatar, showToast]);
 
@@ -394,8 +432,26 @@ export default function ProfileScreen() {
   }, [uploadingAvatar, handleAvatarPick]);
 
   const onEditBanner = useCallback(() => {
-    setGifTarget('banner');
+    setShowBanners(true);
   }, []);
+
+  // Catalog banner picked from the hero's banner button: saves straight away,
+  // like a GIF banner does.
+  const onBannerPicked = useCallback(
+    async (choice: BannerChoice) => {
+      setShowBanners(false);
+      if (!uid) return;
+      const fields = { bannerGifUrl: choice?.gifUrl ?? '', bannerStillUrl: choice?.stillUrl ?? '' };
+      try {
+        await updateDoc(doc(db, 'users', uid), fields);
+        setProfile((p) => (p ? { ...p, ...fields } : p));
+        showToast(choice ? 'Banner updated!' : 'Banner removed');
+      } catch {
+        showToast('Failed to update', 'error');
+      }
+    },
+    [uid, showToast]
+  );
 
   const onGifSelected = useCallback(
     async (result: GifResult) => {
@@ -430,6 +486,9 @@ export default function ProfileScreen() {
   const goToSettings = useCallback(() => router.push('/settings' as any), [router]);
   const goToCustomize = useCallback(() => router.push('/customize-profile' as any), [router]);
   const goToFriends = useCallback(() => router.push('/social' as any), [router]);
+  // Over plans live on the History screen, not here.
+  const activePlans = useMemo(() => myPlans.filter((p) => !isPastPlan(p)), [myPlans]);
+
   const openPlan = useCallback(
     (id: string) => router.push({ pathname: '/plan-detail', params: { id } } as any),
     [router]
@@ -480,6 +539,23 @@ export default function ProfileScreen() {
       .map(([cat]) => cat);
     return (interests.length > 0 ? interests : DEFAULT_INTERESTS).slice(0, 8);
   }, [myPlans]);
+  // Yours once you've picked them; the guess above until then.
+  const pickedInterests = useMemo(() => savedInterests(profile?.interests), [profile?.interests]);
+  const shownInterests = pickedInterests ?? displayInterests;
+  const [editingInterests, setEditingInterests] = useState(false);
+  const saveInterests = useCallback(async (next: string[]) => {
+    setEditingInterests(false);
+    if (!uid) return;
+    const before = profile?.interests;
+    setProfile((p) => (p ? { ...p, interests: next } : p));
+    try {
+      await updateDoc(doc(db, 'users', uid), { interests: next });
+      showToast('Interests saved');
+    } catch {
+      setProfile((p) => (p ? { ...p, interests: before } : p));
+      showToast('Couldn’t save your interests', 'error');
+    }
+  }, [uid, profile?.interests, showToast]);
 
   const achievements = useMemo<Achievement[]>(
     () => [
@@ -510,25 +586,6 @@ export default function ProfileScreen() {
           />
         }
       >
-        {/* ── Stats Grid ── */}
-        <View style={styles.statsContainer}>
-          <ProfileStatItem label="Plans" value={planCount} />
-          <View style={styles.statDivider} />
-          <ProfileStatItem label="Votes" value={voteCount} />
-          <View style={styles.statDivider} />
-          <ProfileStatItem label="Friends" value={friendCount} />
-        </View>
-        <View style={styles.statsContainerNoTop}>
-          <ProfileStatItem
-            label="Rating"
-            value={profile?.ratingAvg ? profile.ratingAvg.toFixed(1) : '—'}
-          />
-          <View style={styles.statDivider} />
-          <ProfileStatItem label="Hosted" value={hostedCount} />
-          <View style={styles.statDivider} />
-          <ProfileStatItem label="Confirmed" value={confirmedCount} />
-        </View>
-
         {/* ── Hero ── */}
         <View style={[styles.heroContainer, styles.heroClip]}>
           {/* Full-bleed background: a banner GIF fills the whole hero when set. */}
@@ -575,6 +632,7 @@ export default function ProfileScreen() {
                   uploadUrl={profile?.avatarUrl}
                   gifUrl={profile?.avatarGifUrl}
                   stillUrl={profile?.avatarStillUrl}
+                  decorationId={profile?.decorationId ?? null}
                   animated
                   imageStyle={styles.avatarImage}
                   fallbackStyle={styles.avatarFallback}
@@ -668,11 +726,52 @@ export default function ProfileScreen() {
           />
         </View>
 
+        {/* ── Stats Grid ── */}
+        <View style={styles.statsContainer}>
+          <ProfileStatItem label="Plans" value={planCount} />
+          <View style={styles.statDivider} />
+          <ProfileStatItem label="Votes" value={voteCount} />
+          <View style={styles.statDivider} />
+          <ProfileStatItem label="Friends" value={friendCount} />
+        </View>
+        <View style={styles.statsContainerNoTop}>
+          <ProfileStatItem
+            label="Rating"
+            value={profile?.ratingAvg ? profile.ratingAvg.toFixed(1) : '—'}
+          />
+          <View style={styles.statDivider} />
+          <ProfileStatItem label="Hosted" value={hostedCount} />
+          <View style={styles.statDivider} />
+          <ProfileStatItem label="Confirmed" value={confirmedCount} />
+        </View>
+        <OutingStats stats={outings} rowStyle={styles.statsContainerNoTop} dividerStyle={styles.statDivider} />
+        {uid ? <BirthdayRow uid={uid} /> : null}
+        <TouchableOpacity style={styles.linkRow} onPress={() => router.push('/wrapped' as any)} accessibilityRole="button" accessibilityLabel="Your year in plans">
+          <Text style={{ flex: 1, color: Colors.text, fontSize: FontSize.md, fontWeight: FontWeight.bold }}>🎉 Your {new Date().getFullYear()} in plans</Text>
+          <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.linkRow} onPress={() => router.push('/balances' as any)} accessibilityRole="button" accessibilityLabel="Balances: who owes who across your plans">
+          <Ionicons name="cash-outline" size={18} color={Colors.text} />
+          <Text style={{ flex: 1, color: Colors.text, fontSize: FontSize.md, fontWeight: FontWeight.bold, marginLeft: 8 }}>Balances</Text>
+          <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.linkRow} onPress={() => router.push('/history' as any)} accessibilityRole="button" accessibilityLabel="History: your past plans">
+          <Ionicons name="time-outline" size={18} color={Colors.text} />
+          <Text style={{ flex: 1, color: Colors.text, fontSize: FontSize.md, fontWeight: FontWeight.bold, marginLeft: 8 }}>History</Text>
+          <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
+        </TouchableOpacity>
+
         {/* ── Social Interests ── */}
         <View style={styles.interestsSection}>
-          <Text style={styles.sectionLabel}>Social Interests</Text>
+          <View style={styles.interestsHead}>
+            <Text style={[styles.sectionLabel, styles.interestsLabel]}>Social Interests</Text>
+            <TouchableOpacity onPress={() => setEditingInterests(true)} hitSlop={10} accessibilityRole="button"
+              accessibilityLabel={pickedInterests ? 'Edit your interests' : 'Pick your interests'}>
+              <Text style={styles.interestsEdit}>{pickedInterests ? 'Edit' : 'Pick yours'}</Text>
+            </TouchableOpacity>
+          </View>
           <View style={styles.interestsTags}>
-            {displayInterests.map((tag) => (
+            {shownInterests.map((tag) => (
               <View key={tag} style={styles.interestTag}>
                 <Text style={styles.interestTagText}>{tag}</Text>
               </View>
@@ -682,7 +781,7 @@ export default function ProfileScreen() {
 
         {/* ── Achievements ── */}
         <View style={styles.achievementsSection}>
-          <Text style={styles.sectionLabel}>Achievements</Text>
+          <Text style={[styles.sectionLabel, styles.interestsLabel]}>Achievements</Text>
           <View style={styles.achievementsRow}>
             {achievements.map((a) => (
               <View
@@ -705,10 +804,10 @@ export default function ProfileScreen() {
         </View>
 
         {/* ── My Plans ── */}
-        {myPlans.length > 0 && (
+        {activePlans.length > 0 && (
           <View style={styles.plansSection}>
             <Text style={styles.sectionLabel}>Active Plans</Text>
-            {myPlans.map((plan) => (
+            {activePlans.map((plan) => (
               <PlanRow key={plan.id} plan={plan} onPress={openPlan} />
             ))}
           </View>
@@ -716,7 +815,7 @@ export default function ProfileScreen() {
 
         {/* Recent Posts */}
         <View style={styles.recentPostsSection}>
-          <Text style={styles.sectionLabel}>Recent Posts</Text>
+          <Text style={[styles.sectionLabel, styles.interestsLabel]}>Recent Posts</Text>
           <View style={styles.emptyState}>
             <View style={styles.emptyStateIcon}>
               <Ionicons name="images-outline" size={22} color={Colors.textMuted} />
@@ -728,12 +827,29 @@ export default function ProfileScreen() {
           </View>
         </View>
 
-        {/* ── Emergency Contact Card ── */}
+        {/* ── Emergency Contacts Card: your SOS contacts, then the typed-in one ── */}
         <View style={styles.card}>
           <View style={styles.cardHeader}>
             <Ionicons name="shield-checkmark-outline" size={16} color={Colors.success} />
-            <Text style={styles.cardTitle}>Emergency Contact</Text>
+            <Text style={[styles.cardTitle, styles.flex1]}>Emergency Contacts</Text>
+            <TouchableOpacity onPress={() => router.push('/sos-contacts' as any)} hitSlop={10}
+              accessibilityRole="button" accessibilityLabel="Manage your SOS contacts">
+              <Text style={styles.interestsEdit}>Manage</Text>
+            </TouchableOpacity>
           </View>
+          {sosContacts.length > 0 ? (
+            <View style={[styles.infoGroup, (emergencyName || emergencyPhone) ? styles.sosGap : null]}>
+              {sosContacts.map((l) => (
+                <View key={l.id} style={styles.infoRow}>
+                  <Ionicons name="person-outline" size={14} color={Colors.textMuted} />
+                  <Text style={[styles.infoText, styles.flex1]} numberOfLines={1}>
+                    {sosPeople[l.contactId]?.displayName || l.contactName || 'Friend'}
+                  </Text>
+                  <Text style={styles.infoText}>{l.status === 'accepted' ? 'SOS contact' : 'Waiting to accept'}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
           {emergencyName || emergencyPhone ? (
             <View style={styles.infoGroup}>
               {emergencyName ? (
@@ -749,9 +865,9 @@ export default function ProfileScreen() {
                 </View>
               ) : null}
             </View>
-          ) : (
-            <Text style={styles.emptyText}>No emergency contact set.</Text>
-          )}
+          ) : sosContacts.length === 0 ? (
+            <Text style={styles.emptyText}>No emergency contacts yet. Tap Manage to add your SOS contacts.</Text>
+          ) : null}
         </View>
 
         {/* ── Sign Out ── */}
@@ -833,8 +949,18 @@ export default function ProfileScreen() {
               />
               <Text style={styles.charCount}>{bio.length}/{bioMaxFor(isPro)}</Text>
 
-              {/* Tagline, name color & profile accent live on the Customize
-                  screen (color-wand button) — not here. */}
+              {/* Tagline — a short line under your name */}
+              <Text style={styles.fieldLabel}>Tagline</Text>
+              <TextInput
+                style={styles.fieldInput}
+                value={tagline}
+                onChangeText={setTagline}
+                placeholder="A short line under your name"
+                placeholderTextColor={Colors.textMuted}
+                maxLength={TAGLINE_MAX}
+                testID="edit-tagline"
+              />
+              <Text style={styles.charCount}>{tagline.length}/{TAGLINE_MAX}</Text>
 
               {/* Location */}
               <Text style={styles.fieldLabel}>City</Text>
@@ -899,6 +1025,32 @@ export default function ProfileScreen() {
         onSelect={onGifSelected}
         onClose={() => setGifTarget(null)}
       />
+      <BannerPicker
+        visible={showBanners}
+        current={profile?.bannerGifUrl ? { gifUrl: profile.bannerGifUrl, stillUrl: profile.bannerStillUrl ?? '' } : null}
+        draft={{
+          displayName: profile?.displayName,
+          avatarUrl: profile?.avatarUrl,
+          avatarGifUrl: profile?.avatarGifUrl,
+          avatarStillUrl: profile?.avatarStillUrl,
+          decorationId: profile?.decorationId ?? null,
+          tagline: profile?.tagline,
+          bio: profile?.bio,
+          nameColor: profile?.nameColor,
+        }}
+        onPick={onBannerPicked}
+        onSearchGifs={() => {
+          setShowBanners(false);
+          setGifTarget('banner');
+        }}
+        onClose={() => setShowBanners(false)}
+      />
+      <InterestsEditor
+        visible={editingInterests}
+        initial={pickedInterests ?? []}
+        onSave={saveInterests}
+        onClose={() => setEditingInterests(false)}
+      />
     </ScreenWrapper>
   );
 }
@@ -936,7 +1088,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     top: Spacing.sm,
     right: Spacing.sm,
     backgroundColor: 'rgba(0,0,0,0.55)',
-    borderRadius: 999,
+    borderRadius: 0,
     padding: Spacing.xs,
     zIndex: 2,
   },
@@ -956,18 +1108,20 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     width: 72,
     height: 72,
     borderRadius: 36,
-    overflow: 'hidden',
+    // No overflow:'hidden' — a decoration frame extends past the circle.
     borderWidth: 2,
     borderColor: Colors.borderStrong,
   },
+  // Fill the circle's content box (inside its 2px border) so the photo and any
+  // decoration are centred on the ring — a fixed 72 overflowed it by the border.
   avatarImage: {
-    width: 72,
-    height: 72,
+    width: '100%',
+    height: '100%',
     borderRadius: 36,
   },
   avatarFallback: {
-    width: 72,
-    height: 72,
+    width: '100%',
+    height: '100%',
     borderRadius: 36,
     backgroundColor: Colors.surfaceRaised,
     alignItems: 'center',
@@ -991,7 +1145,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     right: 0,
     width: 24,
     height: 24,
-    borderRadius: 12,
+    borderRadius: 0,
     backgroundColor: Colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1037,9 +1191,10 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   },
 
   // Stats
+  // Stat rows stay tight — three of them stacked used to fill the screen.
   statsContainer: {
     flexDirection: 'row',
-    paddingVertical: Spacing.md,
+    paddingVertical: Spacing.xs,
     paddingHorizontal: Spacing.container,
     borderTopWidth: 1,
     borderBottomWidth: 1,
@@ -1048,7 +1203,17 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   },
   statsContainerNoTop: {
     flexDirection: 'row',
-    paddingVertical: Spacing.md,
+    paddingVertical: Spacing.xs,
+    paddingHorizontal: Spacing.container,
+    borderBottomWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.backgroundAlt,
+  },
+  // Wrapped / Balances / History: plain list rows under the stats.
+  linkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 52,
     paddingHorizontal: Spacing.container,
     borderBottomWidth: 1,
     borderColor: Colors.border,
@@ -1061,8 +1226,10 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   },
 
   // Actions
+  // Four buttons don't fit one row on a phone — two by two.
   actionsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     paddingHorizontal: Spacing.container,
     paddingVertical: Spacing.md,
     gap: Spacing.sm,
@@ -1070,7 +1237,8 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderBottomColor: Colors.border,
   },
   actionBtn: {
-    flex: 1,
+    flexBasis: '45%',
+    flexGrow: 1,
   },
 
   // Card
@@ -1079,7 +1247,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     marginBottom: Spacing.md,
     backgroundColor: Colors.surface,
     borderRadius: Radius.lg,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
     padding: Spacing.md,
   },
@@ -1115,6 +1283,8 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     fontSize: FontSize.sm,
     color: Colors.textSecondary,
   },
+  flex1: { flex: 1 },
+  sosGap: { marginBottom: Spacing.sm },
 
   // Sign out
   signOutBtn: {
@@ -1185,7 +1355,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   fieldInput: {
     backgroundColor: Colors.surface,
     borderRadius: Radius.md,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.borderStrong,
     paddingHorizontal: Spacing.sm,
     paddingVertical: 12,
@@ -1273,7 +1443,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderRadius: 0,
     width: '100%',
     overflow: 'hidden',
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
   },
   consensusFill: {
@@ -1338,6 +1508,10 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: Colors.border,
   },
+  interestsHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  // For a label inside a section that already pads itself (no double indent).
+  interestsLabel: { paddingHorizontal: 0, paddingTop: 0, paddingBottom: 0 },
+  interestsEdit: { fontSize: FontSize.sm, fontWeight: FontWeight.heavy, color: Colors.text, textDecorationLine: 'underline' },
   interestsTags: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -1348,7 +1522,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     paddingHorizontal: Spacing.sm,
     paddingVertical: 8,
     borderRadius: Radius.md,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: Colors.borderStrong,
     backgroundColor: Colors.surface,
     minHeight: 36,

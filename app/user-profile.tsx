@@ -1,3 +1,5 @@
+import { isPastPlan } from '../lib/planExpiry';
+import { savedInterests } from '../lib/interestsCore';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
@@ -14,7 +16,6 @@ import {
   doc,
   getDoc,
   updateDoc,
-  arrayUnion,
   arrayRemove,
   collection,
   query,
@@ -27,6 +28,7 @@ import {
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { auth, db } from '../lib/firebase';
+import { statsFromDoc, subscribeUserStats, type UserStats } from '../lib/afterplan';
 import ScreenWrapper from '../components/ScreenWrapper';
 import AnimatedCard from '../components/AnimatedCard';
 import AnimatedButton from '../components/AnimatedButton';
@@ -39,18 +41,22 @@ import ConfettiParticles, { ConfettiRef } from '../components/ConfettiParticles'
 import { useCelebration } from '../hooks/useCelebration';
 import Avatar from '../components/Avatar';
 import ProfileBanner from '../components/ProfileBanner';
+import { acceptFriendRequest, sendFriendRequest } from '../lib/friendActions';
 import { resolveColor } from '../lib/profileCustomization';
 
 type Profile = {
   displayName: string;
   username?: string;
   bio?: string;
+  /** Social interests they picked on their profile. */
+  interests?: string[];
   city?: string;
   country?: string;
   friends?: string[];
   avatarUrl?: string;
   avatarGifUrl?: string;
   avatarStillUrl?: string;
+  decorationId?: string | null;
   bannerGifUrl?: string;
   bannerStillUrl?: string;
   tagline?: string;
@@ -99,8 +105,10 @@ export default function UserProfileScreen() {
   const [actionLoading, setActionLoading] = useState(false);
   const [mutualCount, setMutualCount] = useState(0);
   const [theirPlans, setTheirPlans] = useState<PlanSummary[]>([]);
+  const [outings, setOutings] = useState<UserStats>(() => statsFromDoc(null));
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
+  useEffect(() => (userId ? subscribeUserStats(userId, setOutings) : undefined), [userId]);
 
   const avatarScale = useRef(new Animated.Value(0)).current;
   const contentOpacity = useRef(new Animated.Value(0)).current;
@@ -187,11 +195,15 @@ export default function UserProfileScreen() {
       where('createdBy', '==', userId),
       where('isPublic', '==', true),
       orderBy('createdAt', 'desc'),
-      limit(5)
+      limit(20)
     );
+    // Their upcoming public plans only — over ones live in their history.
     const unsub = onSnapshot(
       q,
-      (snap) => setTheirPlans(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PlanSummary, 'id'>) }))),
+      (snap) => setTheirPlans(snap.docs
+        .filter((d) => d.data().status !== 'cancelled' && !isPastPlan(d.data()))
+        .slice(0, 5)
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<PlanSummary, 'id'>) }))),
       () => setTheirPlans([])
     );
     return unsub;
@@ -203,11 +215,7 @@ export default function UserProfileScreen() {
     setActionLoading(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     try {
-      const mySnap = await getDoc(doc(db, 'users', uid));
-      const myName = mySnap.data()?.displayName || 'Someone';
-      await updateDoc(doc(db, 'users', userId), {
-        friendRequests: arrayUnion({ fromId: uid, fromName: myName }),
-      });
+      await sendFriendRequest(uid, userId);
       setRelation('pending_outgoing');
       showToast(`Request sent to ${profile?.displayName ?? 'user'}`);
     } catch {
@@ -240,10 +248,7 @@ export default function UserProfileScreen() {
     setActionLoading(true);
     try {
       const filtered = myRequests.filter((r) => r.fromId !== userId);
-      await Promise.all([
-        updateDoc(doc(db, 'users', uid), { friends: arrayUnion(userId), friendRequests: filtered }),
-        updateDoc(doc(db, 'users', userId), { friends: arrayUnion(uid) }),
-      ]);
+      await acceptFriendRequest(userId);
       setRelation('friend');
       setMyRequests(filtered);
       celebrate(confettiRef);
@@ -366,6 +371,7 @@ export default function UserProfileScreen() {
                 uploadUrl={profile.avatarUrl}
                 gifUrl={profile.avatarGifUrl}
                 stillUrl={profile.avatarStillUrl}
+                decorationId={profile.decorationId ?? null}
                 animated
                 imageStyle={styles.avatarImage}
                 initialStyle={styles.avatarText}
@@ -504,12 +510,31 @@ export default function UserProfileScreen() {
           </AnimatedCard>
         )}
 
+        {/* Their interests (when they've picked some) */}
+        {savedInterests(profile.interests) ? (
+          <AnimatedCard index={0} style={styles.cardSpacing}>
+            <View style={styles.sectionHeader}>
+              <Ionicons name="sparkles-outline" size={16} color={Colors.primary} />
+              <Text style={styles.sectionTitle}>Into</Text>
+            </View>
+            <View style={styles.interestChips}>
+              {savedInterests(profile.interests)!.map((tag) => (
+                <View key={tag} style={styles.interestChip}><Text style={styles.interestChipText}>{tag}</Text></View>
+              ))}
+            </View>
+          </AnimatedCard>
+        ) : null}
+
         {/* Stats */}
         <AnimatedCard index={1} accentColor={Colors.gold}>
           <View style={styles.statsRow}>
             <StatBox label="Friends" value={friendCount} />
             <View style={styles.statDivider} />
             <StatBox label="Plans" value={planCount} />
+            <View style={styles.statDivider} />
+            <StatBox label="Happened" value={outings.happened} />
+            <View style={styles.statDivider} />
+            <StatBox label="Week streak" value={outings.weekStreak >= 2 ? `🔥 ${outings.weekStreak}` : outings.weekStreak} />
           </View>
         </AnimatedCard>
 
@@ -563,14 +588,14 @@ const ProfileHeader = React.memo(function ProfileHeader({
   );
 });
 
-const StatBox = React.memo(function StatBox({ label, value }: { label: string; value: number }) {
+const StatBox = React.memo(function StatBox({ label, value }: { label: string; value: number | string }) {
   const styles = useThemedStyles(makeStyles);
   return (
     <View style={styles.statBox}>
       <Text style={styles.statValue} numberOfLines={1} allowFontScaling={false}>
         {value}
       </Text>
-      <Text style={styles.statLabel}>{label}</Text>
+      <Text style={styles.statLabel} numberOfLines={2}>{label}</Text>
     </View>
   );
 });
@@ -673,11 +698,12 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
 
   // ── Avatar + identity ───────────────────────────────────────────────────────
   avatarSection: { alignItems: 'center', paddingTop: Spacing.lg, paddingBottom: Spacing.md },
+  // No overflow:'hidden' — the avatar's decoration frame (e.g. a crown) pokes
+  // out above the photo and was being sliced off.
   identityWrap: {
     width: '100%',
     alignItems: 'center',
     position: 'relative',
-    overflow: 'hidden',
   },
   avatarCircle: {
     width: 96,
@@ -687,7 +713,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: Spacing.sm,
-    overflow: 'hidden',
+    // No overflow:'hidden' — a decoration frame extends past the circle.
     borderWidth: 3,
     borderColor: Colors.primaryGlow,
     ...Shadow.primaryStrong,
@@ -747,6 +773,9 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     fontWeight: FontWeight.bold,
     color: Colors.text,
   },
+  interestChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  interestChip: { paddingHorizontal: Spacing.sm, paddingVertical: 6, borderRadius: Radius.md, borderWidth: 2, borderColor: Colors.borderStrong },
+  interestChipText: { fontSize: FontSize.xs, fontWeight: FontWeight.bold, color: Colors.text },
   bioText: {
     fontSize: FontSize.md,
     fontFamily: Fonts.body,
@@ -771,7 +800,9 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     fontWeight: FontWeight.heavy,
     color: Colors.textSecondary,
     textTransform: 'uppercase',
-    letterSpacing: 1.5,
+    // Four columns: wide tracking pushed "WEEK STREAK" onto two left-aligned lines.
+    letterSpacing: 0.5,
+    textAlign: 'center',
   },
   statDivider: { width: 1, height: 36, backgroundColor: Colors.borderStrong },
 
@@ -793,7 +824,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     backgroundColor: Colors.surfaceRaised,
     borderRadius: Radius.md,
     overflow: 'hidden',
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
   },
   planRowGap: { marginTop: Spacing.xs },
@@ -818,7 +849,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderRadius: Radius.full,
     marginLeft: Spacing.sm,
     backgroundColor: Colors.glassStrong,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
   },
   planStatusText: {
@@ -839,7 +870,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     gap: Spacing.xs,
     backgroundColor: Colors.surfaceRaised,
     borderRadius: Radius.md,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
   },
   plansEmptyText: {

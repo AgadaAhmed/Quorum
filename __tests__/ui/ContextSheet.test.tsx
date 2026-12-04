@@ -1,5 +1,4 @@
 import React from 'react';
-import { Animated } from 'react-native';
 import { render, screen, fireEvent } from '@testing-library/react-native';
 import ContextSheet from '../../components/home/ContextSheet';
 import { Plan } from '../../components/home/shared';
@@ -16,7 +15,7 @@ const plan: Plan = {
   status: 'pending',
 };
 
-function renderSheet(overrides: Partial<React.ComponentProps<typeof ContextSheet>> = {}) {
+function renderSheet(overrides: Record<string, unknown> = {}) {
   const handlers = {
     onClose: jest.fn(),
     onView: jest.fn(),
@@ -32,7 +31,6 @@ function renderSheet(overrides: Partial<React.ComponentProps<typeof ContextSheet
     <ContextSheet
       plan={plan}
       uid="creator1"
-      translateY={new Animated.Value(0)}
       isPinned={false}
       isArchived={false}
       {...handlers}
@@ -79,6 +77,32 @@ describe('ContextSheet', () => {
     const h2 = renderSheet({ uid: 'someoneElse' });
     fireEvent.press(screen.getByText('Leave Plan'));
     expect(h2.onLeave).toHaveBeenCalledWith(plan);
+  });
+
+  it('shows in / out with your current answer ticked, when RSVPs are on', () => {
+    renderSheet({ plan: { ...plan, votes: ['creator1'] }, onRsvp: jest.fn() });
+    expect(screen.getByText("I'm in")).toBeOnTheScreen();
+    expect(screen.getByText("Can't make it")).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: "I'm in", selected: true })).toBeOnTheScreen();
+  });
+
+  it('offers Share Invite only when the plan has an invite code', () => {
+    renderSheet({ onShare: jest.fn() });
+    expect(screen.queryByText('Share Invite')).toBeNull();
+    renderSheet({ plan: { ...plan, inviteCode: 'ABC123' }, onShare: jest.fn() });
+    expect(screen.getByText('Share Invite')).toBeOnTheScreen();
+  });
+
+  it('discover mode shows Join, View and Share only', () => {
+    const onJoin = jest.fn();
+    render(
+      <ContextSheet mode="discover" plan={plan} uid="me" joined={false}
+        onClose={jest.fn()} onView={jest.fn()} onShare={jest.fn()} onJoin={onJoin} />
+    );
+    expect(screen.getByText('Share')).toBeOnTheScreen();
+    expect(screen.queryByText('Delete Plan')).toBeNull();
+    fireEvent.press(screen.getByText('Join'));
+    expect(onJoin).toHaveBeenCalledWith(plan);
   });
 
   it('renders nothing when no plan is selected', () => {

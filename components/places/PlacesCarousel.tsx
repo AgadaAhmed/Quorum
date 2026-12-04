@@ -119,7 +119,7 @@ const makeStyles = (Colors: ThemePalette) =>
       width: 96,
       height: CAROUSEL_HEIGHT,
       borderRadius: Radius.md,
-      borderWidth: 1,
+      borderWidth: 2,
       borderColor: Colors.border,
       backgroundColor: Colors.surfaceRaised,
       alignItems: 'center',

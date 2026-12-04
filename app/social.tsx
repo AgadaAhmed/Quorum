@@ -26,8 +26,8 @@ import {
   Timestamp,
 } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
-import { httpsCallable } from 'firebase/functions';
-import { auth, db, functions } from '../lib/firebase';
+import { auth, db } from '../lib/firebase';
+import { joinByCode } from '../lib/coordination';
 import ScreenWrapper from '../components/ScreenWrapper';
 import AnimatedCard from '../components/AnimatedCard';
 import AnimatedButton from '../components/AnimatedButton';
@@ -38,9 +38,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image as ExpoImage } from 'expo-image';
 import ConfettiParticles, { ConfettiRef } from '../components/ConfettiParticles';
 import { useCelebration } from '../hooks/useCelebration';
-import { sendFriendRequest as sendFriendRequestData } from '../lib/friendActions';
+import { acceptFriendRequest, cancelFriendRequest, sendFriendRequest as sendFriendRequestData } from '../lib/friendActions';
+import PeopleYouMayKnow from '../components/social/PeopleYouMayKnow';
 import { resolveAvatarSource } from '../lib/profileCustomization';
 import OrbitLoader from '../components/motion/OrbitLoader';
+import { useCatalog } from '../hooks/useCatalog';
+import { resolveDecoration } from '../lib/catalogCore';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 type UserResult = {
@@ -53,6 +56,7 @@ type UserResult = {
   avatarUrl?: string;
   avatarGifUrl?: string;
   avatarStillUrl?: string;
+  decorationId?: string | null;
 };
 type FriendRequest = { fromId: string; fromName: string };
 type Tab = 'friends' | 'search' | 'requests';
@@ -87,6 +91,7 @@ const Avatar = React.memo(function Avatar({
   uploadUrl,
   gifUrl,
   stillUrl,
+  decorationId,
 }: {
   name?: string;
   online?: boolean;
@@ -95,8 +100,11 @@ const Avatar = React.memo(function Avatar({
   uploadUrl?: string;
   gifUrl?: string;
   stillUrl?: string;
+  decorationId?: string | null;
 }) {
   const styles = useThemedStyles(makeStyles);
+  const { decorations } = useCatalog();
+  const decoration = resolveDecoration(decorationId, decorations);
   // Show the person's actual pfp/GIF when they have one; animate GIFs so they're
   // visible in the list, else fall back to the tinted initials circle.
   const src = resolveAvatarSource({ animated: true, gifUrl, stillUrl, uploadUrl });
@@ -117,6 +125,18 @@ const Avatar = React.memo(function Avatar({
           <Text style={[styles.avatarText, tint ? { color: tint } : null]}>{initials(name)}</Text>
         </View>
       )}
+      {decoration ? (
+        // Animated like everywhere else (components/Avatar.tsx).
+        <ExpoImage
+          source={{ uri: decoration.url }}
+          style={styles.avatarDecoration}
+          contentFit="contain"
+          cachePolicy="memory-disk"
+          recyclingKey={decoration.id}
+          autoplay
+          pointerEvents="none"
+        />
+      ) : null}
       {online ? (
         <View style={styles.presenceRing}>
           <View style={styles.presenceDot} />
@@ -413,10 +433,10 @@ export default function SocialScreen() {
       // client can't read a private plan to find it by code, and security rules
       // only allow self-join to PUBLIC plans, so the function validates the code
       // and adds the caller server-side via the Admin SDK.
-      const join = httpsCallable<{ code: string }, { planId: string }>(functions, 'joinPlanByCode');
-      const { data } = await join({ code });
+      // A full plan puts you on its waitlist instead.
+      const data = await joinByCode(code);
       setJoinCode('');
-      showToast('Joined plan!');
+      showToast(data.waitlisted ? `It's full. You're #${data.position} on the waitlist` : 'Joined plan!');
       router.push({ pathname: '/plan-detail', params: { id: data.planId } });
     } catch (e: any) {
       showToast(e?.message || 'Something went wrong', 'error');
@@ -452,12 +472,7 @@ export default function SocialScreen() {
   const cancelRequest = useCallback(
     async (toId: string) => {
       try {
-        const toSnap = await getDoc(doc(db, 'users', toId));
-        const theirRequests: FriendRequest[] = toSnap.data()?.friendRequests || [];
-        const exact = theirRequests.find((r) => r.fromId === uid);
-        if (exact) {
-          await updateDoc(doc(db, 'users', toId), { friendRequests: arrayRemove(exact) });
-        }
+        await cancelFriendRequest(uid, toId);
         setSentRequests((prev) => {
           const next = new Set(prev);
           next.delete(toId);
@@ -474,11 +489,7 @@ export default function SocialScreen() {
   const acceptRequest = useCallback(
     async (req: FriendRequest) => {
       try {
-        await updateDoc(doc(db, 'users', uid), {
-          friends: arrayUnion(req.fromId),
-          friendRequests: arrayRemove(req),
-        });
-        await updateDoc(doc(db, 'users', req.fromId), { friends: arrayUnion(uid) });
+        await acceptFriendRequest(req.fromId);
         celebrate(confettiRef);
         showToast(`You and ${req.fromName} are now friends`);
       } catch {
@@ -611,6 +622,7 @@ export default function SocialScreen() {
                 uploadUrl={item.avatarUrl}
                 gifUrl={item.avatarGifUrl}
                 stillUrl={item.avatarStillUrl}
+                decorationId={item.decorationId ?? null}
               />
               <View style={styles.userInfo}>
                 <Text style={styles.userName} numberOfLines={1}>
@@ -716,6 +728,7 @@ export default function SocialScreen() {
               uploadUrl={item.avatarUrl}
               gifUrl={item.avatarGifUrl}
               stillUrl={item.avatarStillUrl}
+              decorationId={item.decorationId ?? null}
             />
             <View style={styles.userInfo}>
               <Text style={styles.userName} numberOfLines={1}>
@@ -756,6 +769,7 @@ export default function SocialScreen() {
               uploadUrl={u.avatarUrl}
               gifUrl={u.avatarGifUrl}
               stillUrl={u.avatarStillUrl}
+              decorationId={u.decorationId ?? null}
             />
             <View style={styles.userInfo}>
               <Text style={styles.userName} numberOfLines={1}>
@@ -1003,6 +1017,29 @@ export default function SocialScreen() {
             contentContainerStyle={LIST_CONTENT}
             renderItem={renderFriendItem}
             removeClippedSubviews
+            ListHeaderComponent={
+              friendFilter.trim() ? null : (
+                <>
+                <TouchableOpacity
+                  style={styles.squadsRow}
+                  onPress={() => router.push('/squads' as any)}
+                  activeOpacity={0.8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Squads"
+                >
+                  <View style={styles.squadsIcon}>
+                    <Ionicons name="people-circle-outline" size={22} color={Colors.text} />
+                  </View>
+                  <View style={styles.squadsText}>
+                    <Text style={styles.squadsTitle}>Squads</Text>
+                    <Text style={styles.squadsSub}>Group the friends you always plan with</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} />
+                </TouchableOpacity>
+                <PeopleYouMayKnow uid={uid} />
+                </>
+              )
+            }
             ListEmptyComponent={
               friendFilter.trim() ? (
                 <EmptyState
@@ -1029,6 +1066,21 @@ export default function SocialScreen() {
 }
 
 const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
+  squadsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    padding: Spacing.md,
+    marginBottom: Spacing.sm,
+    borderRadius: Radius.md,
+    borderWidth: 2,
+    borderColor: Colors.border,
+    backgroundColor: Colors.backgroundAlt,
+  },
+  squadsIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.surfaceRaised },
+  squadsText: { flex: 1 },
+  squadsTitle: { color: Colors.text, fontSize: FontSize.md, fontWeight: FontWeight.bold },
+  squadsSub: { color: Colors.textSecondary, fontSize: FontSize.xs, marginTop: 1 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1057,7 +1109,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     marginBottom: Spacing.sm,
     backgroundColor: Colors.surfaceRaised,
     borderRadius: Radius.full,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
     padding: 4,
     position: 'relative',
@@ -1068,11 +1120,6 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     height: 36,
     backgroundColor: Colors.primary,
     borderRadius: Radius.full,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.4,
-    shadowRadius: 8,
-    elevation: 4,
   },
   tab: { flex: 1, paddingVertical: 8, alignItems: 'center', borderRadius: Radius.full, zIndex: 1 },
   tabInner: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
@@ -1091,7 +1138,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
 
   badge: {
     backgroundColor: Colors.background,
-    borderRadius: Radius.full,
+    borderRadius: Radius.round,
     minWidth: 18,
     height: 18,
     alignItems: 'center',
@@ -1114,7 +1161,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     gap: Spacing.sm,
     marginBottom: Spacing.md,
     backgroundColor: Colors.surfaceRaised,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.borderStrong,
     borderRadius: Radius.md,
     paddingHorizontal: Spacing.md,
@@ -1143,7 +1190,10 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   userInfo: { flex: 1, gap: 2 },
   flexOne: { flex: 1 },
 
-  avatarWrap: { position: 'relative' },
+  // Fixed to the avatar's size: unsized, the wrapper stretched to the row's height
+  // and the decoration (a % of the wrapper) sat low and squashed.
+  avatarWrap: { position: 'relative', width: 44, height: 44 },
+  avatarDecoration: { position: 'absolute', top: '-15%', left: '-15%', width: '130%', height: '130%' },
   avatar: {
     width: 44,
     height: 44,
@@ -1207,7 +1257,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     paddingHorizontal: Spacing.sm,
     paddingVertical: 7,
     borderRadius: Radius.full,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.borderStrong,
   },
   pendingTag: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: FontWeight.semibold },
@@ -1229,7 +1279,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     paddingHorizontal: Spacing.sm,
     paddingVertical: 7,
     borderRadius: Radius.full,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.borderStrong,
   },
   unfriendBtnText: { color: Colors.textSecondary, fontSize: FontSize.xs, fontWeight: FontWeight.semibold },
@@ -1262,7 +1312,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     paddingHorizontal: Spacing.sm,
     paddingVertical: 7,
     borderRadius: Radius.full,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.borderStrong,
   },
   unblockBtnText: { color: Colors.text, fontSize: FontSize.sm, fontWeight: FontWeight.semibold },
@@ -1277,9 +1327,9 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   emptyIconWrap: {
     width: 72,
     height: 72,
-    borderRadius: 36,
+    borderRadius: 0,
     backgroundColor: Colors.surfaceRaised,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1304,7 +1354,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   joinCodeCard: {
     backgroundColor: Colors.surfaceRaised,
     borderRadius: Radius.lg,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
     padding: Spacing.md,
     marginBottom: Spacing.md,
@@ -1327,7 +1377,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     flex: 1,
     height: 48,
     backgroundColor: Colors.background,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.borderStrong,
     borderRadius: Radius.md,
     paddingHorizontal: Spacing.md,

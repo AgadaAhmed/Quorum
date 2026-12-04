@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
+  Easing,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -13,7 +14,7 @@ import * as Haptics from 'expo-haptics';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, onSnapshot, Unsubscribe } from 'firebase/firestore';
 import { auth, db } from '../../lib/firebase';
-import { Spacing, type ThemePalette } from '../../lib/theme';
+import { Spacing, blockShadow, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 
 // Profile is intentionally NOT a bottom tab — it's reached via the pfp avatar
@@ -22,8 +23,8 @@ import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 const TABS = [
   { name: 'index',    label: 'Home',     icon: 'home-outline' as const,          iconActive: 'home' as const },
   { name: 'discover', label: 'Discover', icon: 'compass-outline' as const,       iconActive: 'compass' as const },
-  { name: 'places',   label: 'Places',   icon: 'location-outline' as const,      iconActive: 'location' as const },
-  // Social holds Map / Chat / Friends / Activity (activity is no longer its own
+  { name: 'map',      label: 'Map',      icon: 'map-outline' as const,           iconActive: 'map' as const },
+  // Social holds Chat / Friends / Activity (activity is no longer its own
   // tab, but its route stays registered below so deep links still work).
   { name: 'connect',  label: 'Social',   icon: 'people-outline' as const,        iconActive: 'people' as const },
 ];
@@ -111,6 +112,8 @@ function CustomTabBar() {
   );
 }
 
+const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
+
 function TabBtn({
   tab,
   isActive,
@@ -136,9 +139,11 @@ function TabBtn({
   }, [isActive, indicatorOpacity]);
 
   const press = () => {
+    // Tabs are tapped constantly — keep the press crisp and small (no bounce),
+    // or it starts to feel slow and toy-like.
     Animated.sequence([
-      Animated.spring(scale, { toValue: 0.82, useNativeDriver: true, speed: 80, bounciness: 2 }),
-      Animated.spring(scale, { toValue: 1,    useNativeDriver: true, speed: 50, bounciness: 14 }),
+      Animated.timing(scale, { toValue: 0.92, duration: 90, easing: EASE_OUT, useNativeDriver: true }),
+      Animated.timing(scale, { toValue: 1, duration: 140, easing: EASE_OUT, useNativeDriver: true }),
     ]).start();
     Haptics.selectionAsync();
     onPress();
@@ -175,7 +180,7 @@ export default function TabsLayout() {
     >
       <Tabs.Screen name="index" />
       <Tabs.Screen name="discover" />
-      <Tabs.Screen name="places" />
+      <Tabs.Screen name="map" />
       <Tabs.Screen name="connect" />
       <Tabs.Screen name="activity" />
       <Tabs.Screen name="profile" />
@@ -186,7 +191,7 @@ export default function TabsLayout() {
 const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   barWrap: {
     backgroundColor: Colors.background,
-    borderTopWidth: 1,
+    borderTopWidth: 2,
     borderTopColor: Colors.border,
   },
   topBorder: { height: 0 },
@@ -217,11 +222,13 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderTopColor: Colors.primary,
     borderWidth: 0,
   },
+  // Mono caps, like the website's nav links.
   tabLabel: {
-    fontSize: 10,
+    fontSize: 9,
     color: Colors.textMuted,
     fontWeight: '600',
-    letterSpacing: 0.2,
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
   },
   tabLabelActive: {
     color: Colors.primary,
@@ -250,10 +257,13 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   createBtn: {
     width: 52,
     height: 52,
-    borderRadius: 4,
+    borderRadius: 0,
     backgroundColor: Colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 0,
+    borderWidth: 2,
+    borderColor: Colors.border,
+    // The one raised block in the bar, like the website's shadowed buttons.
+    ...blockShadow(Colors, 3),
   },
 });

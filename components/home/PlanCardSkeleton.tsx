@@ -27,7 +27,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   skeletonCard: {
     backgroundColor: Colors.backgroundAlt,
     borderRadius: Radius.md,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
     overflow: 'hidden',
     marginBottom: Spacing.sm,

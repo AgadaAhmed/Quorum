@@ -13,7 +13,10 @@
       "ignore": [
         "node_modules",
         ".git",
-        "*.log"
+        "*.log",
+        "test",
+        "integration",
+        ".secret.local"
       ]
     }
   ],

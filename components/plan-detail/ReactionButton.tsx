@@ -18,9 +18,11 @@ import { REACTION_ICON } from './shared';
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
 
 const ReactionButton = React.memo(function ReactionButton({
-  emoji, count, reacted, onPress,
+  emoji, count, reacted, onPress, onLongPress,
 }: {
   emoji: string; count: number; reacted: boolean; onPress: (emoji: string) => void;
+  /** Press and hold → who reacted. */
+  onLongPress?: (emoji: string) => void;
 }) {
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
@@ -48,8 +50,10 @@ const ReactionButton = React.memo(function ReactionButton({
       style={[styles.reactionBtn, reacted && styles.reactionBtnActive]}
       pressedScale={0.94}
       onPress={() => onPress(emoji)}
+      onLongPress={onLongPress ? () => onLongPress(emoji) : undefined}
       accessibilityRole="button"
       accessibilityLabel={`React ${emoji}${count > 0 ? `, ${count}` : ''}`}
+      accessibilityHint={onLongPress ? 'Press and hold to see who reacted' : undefined}
       accessibilityState={{ selected: reacted }}
     >
       <Animated.View style={popStyle}>
@@ -63,7 +67,7 @@ const ReactionButton = React.memo(function ReactionButton({
 const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   reactionBtn: {
     flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 6,
-    borderRadius: Radius.md, backgroundColor: Colors.background, borderWidth: 1, borderColor: Colors.border,
+    borderRadius: Radius.md, backgroundColor: Colors.background, borderWidth: 2, borderColor: Colors.border,
   },
   reactionBtnActive: { backgroundColor: Colors.primary + '22', borderColor: Colors.primary },
   reactionCount: { fontSize: FontSize.sm, color: Colors.textSecondary, fontWeight: '600' },

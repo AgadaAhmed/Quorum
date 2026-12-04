@@ -1,6 +1,6 @@
 {
   "name": "quorum",
-  "main": "expo-router/entry",
+  "main": "index.ts",
   "version": "1.0.0",
   "scripts": {
     "start": "expo start",
@@ -14,6 +14,20 @@
     "test:storage": "firebase emulators:exec --only firestore,storage \"node rules-test/storage.test.js\""
   },
   "dependencies": {
+    "@expo-google-fonts/anton": "^0.4.2",
+    "@expo-google-fonts/archivo": "^0.4.2",
+    "@expo-google-fonts/bangers": "^0.4.1",
+    "@expo-google-fonts/cinzel": "^0.4.2",
+    "@expo-google-fonts/comic-neue": "^0.4.1",
+    "@expo-google-fonts/exo-2": "^0.4.2",
+    "@expo-google-fonts/fredoka": "^0.4.1",
+    "@expo-google-fonts/jetbrains-mono": "^0.4.1",
+    "@expo-google-fonts/josefin-sans": "^0.4.2",
+    "@expo-google-fonts/kalam": "^0.4.1",
+    "@expo-google-fonts/orbitron": "^0.4.2",
+    "@expo-google-fonts/permanent-marker": "^0.4.0",
+    "@expo-google-fonts/press-start-2p": "^0.4.1",
+    "@expo-google-fonts/vt323": "^0.4.1",
     "@expo/vector-icons": "^15.0.3",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-native-community/datetimepicker": "8.6.0",
@@ -25,11 +39,15 @@
     "@react-navigation/native": "^7.1.8",
     "@sentry/react-native": "~7.11.0",
     "expo": "~55.0.26",
+    "expo-audio": "~55.0.18",
     "expo-blur": "~55.0.14",
     "expo-calendar": "~55.0.15",
+    "expo-clipboard": "~55.0.17",
     "expo-constants": "~55.0.16",
     "expo-dev-client": "~55.0.35",
     "expo-device": "~55.0.17",
+    "expo-document-picker": "~55.0.17",
+    "expo-file-system": "~55.0.26",
     "expo-font": "~55.0.8",
     "expo-haptics": "~55.0.14",
     "expo-image": "~55.0.11",
@@ -44,18 +62,22 @@
     "expo-status-bar": "~55.0.6",
     "expo-symbols": "~55.0.9",
     "expo-system-ui": "~55.0.18",
+    "expo-task-manager": "~55.0.20",
     "expo-web-browser": "~55.0.18",
     "firebase": "^12.10.0",
     "react": "19.2.0",
     "react-dom": "19.2.0",
     "react-native": "0.83.6",
+    "react-native-android-widget": "^0.22.1",
     "react-native-country-picker-modal": "^2.0.0",
     "react-native-gesture-handler": "~2.30.0",
     "react-native-maps": "1.27.2",
     "react-native-purchases": "^10.0.1",
+    "react-native-qrcode-svg": "^6.3.26",
     "react-native-reanimated": "4.2.1",
     "react-native-safe-area-context": "~5.6.0",
     "react-native-screens": "~4.23.0",
+    "react-native-svg": "15.15.3",
     "react-native-web": "~0.21.0",
     "react-native-worklets": "0.7.4"
   },
@@ -82,7 +104,8 @@
     ],
     "testPathIgnorePatterns": [
       "/node_modules/",
-      "/rules-test/"
+      "/rules-test/",
+      "/functions/"
     ],
     "transformIgnorePatterns": [
       "node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@unimodules/.*|unimodules|sentry-expo|native-base|react-native-svg)"

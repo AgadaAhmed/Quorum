@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import VenueTimeCheck from '../components/create-plan/VenueTimeCheck';
 import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
@@ -23,6 +24,7 @@ import GifPicker from '../components/GifPicker';
 import type { GifResult } from '../lib/gifProvider';
 import { moderatePlanText } from '../lib/scamDetection';
 import { titleForTime } from '../lib/places';
+import { mutualFriends, surpriseTitle } from '../lib/birthdaysCore';
 import { useCelebration } from '../hooks/useCelebration';
 import ScreenWrapper from '../components/ScreenWrapper';
 import AnimatedButton from '../components/AnimatedButton';
@@ -33,6 +35,15 @@ import { useTheme, useThemedStyles } from '../lib/ThemeContext';
 import { Ionicons } from '@expo/vector-icons';
 import { Label, SectionHeading, PickerModal } from '../components/create-plan/FormBits';
 import TemplatesModal from '../components/create-plan/TemplatesModal';
+import TimeOptionsEditor, { startingTimes } from '../components/create-plan/TimeOptionsEditor';
+import { parseInvite } from '../lib/hangoutsCore';
+import {
+  FINDING_A_TIME,
+  buildTimeOptions,
+  deviceTimeZone,
+  setAvailability,
+  validateTimeOptions,
+} from '../lib/coordination';
 import {
   CATEGORIES,
   VOTE_OPTIONS,
@@ -50,8 +61,23 @@ type Friend = { id: string; displayName: string; username?: string };
 
 export default function CreatePlanScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ title?: string; placeJson?: string; fromRoomId?: string }>();
+  const params = useLocalSearchParams<{
+    title?: string;
+    placeJson?: string;
+    fromRoomId?: string;
+    // Pre-fills from the planner, ideas board and squads (lib/hangoutsCore planPrefill).
+    when?: string;
+    invite?: string;
+    inviteLabel?: string;
+    squadId?: string;
+    fromIdeaId?: string;
+    // A friend's birthday: a surprise plan they can't see (birthday nudges).
+    surpriseFor?: string;
+  }>();
+  const surpriseFor = typeof params.surpriseFor === 'string' ? params.surpriseFor : '';
+  const [surpriseName, setSurpriseName] = useState('');
   const fromRoomId = params.fromRoomId;
+  const prefillInvite = useMemo(() => parseInvite(params.invite), [params.invite]);
   const confettiRef = useRef<ConfettiRef>(null);
   const { celebrate, glowStyle } = useCelebration();
   const Colors = useTheme();
@@ -76,6 +102,9 @@ export default function CreatePlanScreen() {
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [time, setTime] = useState<Date>(() => new Date());
   const [showTimePicker, setShowTimePicker] = useState(false);
+  // "Find a time": the host offers 2–5 times and friends tick the ones they can make.
+  const [findTime, setFindTime] = useState(false);
+  const [timeChoices, setTimeChoices] = useState<(Date | null)[]>([]);
   const [requiredVotes, setRequiredVotes] = useState('3');
   const [isPaid, setIsPaid] = useState(false);
   const [price, setPrice] = useState('');
@@ -177,6 +206,50 @@ export default function CreatePlanScreen() {
     if (!auth.currentUser) router.replace('/(auth)/login');
   }, [router]);
 
+  // Pre-fills (planner / ideas / squads): title, time and who to invite, once.
+  const prefilledRef = useRef(false);
+  const [prefillOn, setPrefillOn] = useState(prefillInvite.length > 0);
+  useEffect(() => {
+    if (prefilledRef.current) return;
+    prefilledRef.current = true;
+    if (params.title && !seededPlace) {
+      titleEditedRef.current = true;
+      setTitle(String(params.title).slice(0, 80));
+    }
+    const when = params.when ? new Date(String(params.when)) : null;
+    if (when && !Number.isNaN(when.getTime()) && when.getTime() > Date.now()) {
+      setDate(when);
+      setTime(when);
+    }
+    if (prefillInvite.length) setSelectedFriends((prev) => [...new Set([...prev, ...prefillInvite])]);
+    // Seed once, from the params the screen opened with.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Surprise: title from their name, invite the friends we share, keep it private.
+  useEffect(() => {
+    if (!surpriseFor || !uid) return;
+    let live = true;
+    (async () => {
+      const [them, me] = await Promise.all([getDoc(doc(db, 'users', surpriseFor)), getDoc(doc(db, 'users', uid))]);
+      if (!live) return;
+      const name = String(them.data()?.displayName || them.data()?.username || '');
+      setSurpriseName(name);
+      if (!titleEditedRef.current) {
+        titleEditedRef.current = true;
+        setTitle(surpriseTitle(name));
+      }
+      const mutual = mutualFriends((me.data()?.friends as string[]) || [], (them.data()?.friends as string[]) || [], surpriseFor);
+      setSelectedFriends((prev) => [...new Set([...prev, ...mutual])].filter((id) => id !== surpriseFor));
+      setIsPublic(false);
+    })().catch(() => {});
+    return () => { live = false; };
+  }, [surpriseFor, uid]);
+
+  const dropPrefillInvite = useCallback(() => {
+    setPrefillOn(false);
+    setSelectedFriends((prev) => prev.filter((id) => !prefillInvite.includes(id)));
+  }, [prefillInvite]);
+
   const toggleFriend = useCallback((id: string) => {
     setSelectedFriends((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
@@ -271,6 +344,13 @@ export default function CreatePlanScreen() {
         return;
       }
     }
+    if (findTime) {
+      const timeError = validateTimeOptions(timeChoices);
+      if (timeError) {
+        setError(timeError);
+        return;
+      }
+    }
 
     setLoading(true);
     try {
@@ -327,25 +407,36 @@ export default function CreatePlanScreen() {
             time.getMinutes()
           ).toISOString()
         : null;
+      // Find a time: no date yet — the server locks one when an option reaches
+      // the quorum, and keeps `votes` as the people who can make the leading one.
+      const timeOptions = findTime ? buildTimeOptions(timeChoices.filter((d): d is Date => !!d)) : null;
 
       const inviteCode = makeInviteCode();
       await setDoc(planRef, {
         title: trimmedTitle.slice(0, 80),
         description: description.trim().slice(0, 500),
         location: trimmedLocation.slice(0, 150),
-        date: formatDate(date) || '',
-        dateTimestamp,
+        date: timeOptions ? FINDING_A_TIME : formatDate(date) || '',
+        dateTimestamp: timeOptions ? null : dateTimestamp,
+        ...(timeOptions ? { timeOptions } : {}),
+        // Reminders go out at 18:00 the day before in the plan's own zone.
+        timeZone: deviceTimeZone(),
+        // Made with a squad / from an idea on the ideas board (the server marks
+        // the idea as planned).
+        ...(params.squadId ? { squadId: String(params.squadId) } : {}),
+        ...(params.fromIdeaId ? { fromIdeaId: String(params.fromIdeaId) } : {}),
         category: category.trim() || null,
         requiredVotes: parseInt(requiredVotes, 10) || 3,
         isPaid,
         price: isPaid ? parseFloat(price) || 0 : 0,
-        votes: [uid],
+        votes: timeOptions ? [] : [uid],
         // Seed the plan with the creator plus any friends they picked to invite.
         // They can read it (participants can read private plans) and leave anytime;
         // the onPlanCreate function pings them. Dedupe in case of overlap.
-        participants: [...new Set([uid, ...selectedFriends])],
+        participants: [...new Set([uid, ...selectedFriends])].filter((id) => id !== surpriseFor),
+        ...(surpriseFor ? { surpriseFor } : {}),
         createdBy: uid,
-        isPublic,
+        isPublic: surpriseFor ? false : isPublic,
         status: 'pending',
         createdAt: serverTimestamp(),
         poll,
@@ -362,7 +453,8 @@ export default function CreatePlanScreen() {
               lat: seededPlace.lat,
               lng: seededPlace.lng,
               photoRef: seededPlace.photoRef || null,
-              source: 'google',
+              // 'pin' = dropped on the map (no Google place behind it).
+              source: seededPlace.source === 'pin' ? 'pin' : 'google',
               featured: false,
             }
           : null,
@@ -370,6 +462,10 @@ export default function CreatePlanScreen() {
         coverStillUrl: coverGif?.stillUrl ?? null,
         coverImageUrl,
       });
+      if (timeOptions) {
+        // The host can make every time they offered (they can untick on the plan).
+        await setAvailability(planRef.id, uid, timeOptions.map((o) => o.id)).catch(() => {});
+      }
       if (fromRoomId) {
         // Drop a plan link into the DM this quorum was started from.
         try {
@@ -423,6 +519,10 @@ export default function CreatePlanScreen() {
     seededPlace,
     fromRoomId,
     selectedFriends,
+    findTime,
+    timeChoices,
+    params.squadId,
+    params.fromIdeaId,
   ]);
 
   const togglePoll = useCallback(() => {
@@ -634,6 +734,50 @@ export default function CreatePlanScreen() {
 
           <SectionHeading text="When" />
 
+          <View style={[styles.toggleRow, styles.whenModeRow]}>
+            {([false, true] as const).map((mode) => {
+              const active = findTime === mode;
+              return (
+                <TouchableOpacity
+                  key={String(mode)}
+                  style={[styles.toggleBtn, active && styles.toggleBtnActive]}
+                  activeOpacity={0.7}
+                  onPress={() => {
+                    if (mode && timeChoices.length === 0) {
+                      const picked = date
+                        ? new Date(date.getFullYear(), date.getMonth(), date.getDate(), time.getHours(), time.getMinutes())
+                        : null;
+                      setTimeChoices(startingTimes(picked));
+                    }
+                    setFindTime(mode);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                >
+                  <Ionicons
+                    name={mode ? 'calendar-number-outline' : 'time-outline'}
+                    size={16}
+                    color={active ? Colors.primary : Colors.textSecondary}
+                    style={styles.mr8}
+                  />
+                  <Text style={[styles.toggleText, active && styles.toggleTextActive]}>
+                    {mode ? 'Find a time' : 'One time'}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {findTime ? (
+            <>
+              <Label text="Times to choose from" />
+              <TimeOptionsEditor value={timeChoices} onChange={setTimeChoices} />
+              <Text style={styles.helperText}>
+                Friends tick every time they can make. The first time that reaches the quorum locks in.
+              </Text>
+            </>
+          ) : (
+          <>
           <Label text="Date" />
           <TouchableOpacity
             style={[styles.input, styles.timeRow]}
@@ -717,6 +861,12 @@ export default function CreatePlanScreen() {
                 style={styles.pickerSpinner}
               />
             </PickerModal>
+          )}
+          <VenueTimeCheck
+            placeId={seededPlace && seededPlace.source !== 'pin' ? seededPlace.placeId : null}
+            startMs={date ? new Date(date.getFullYear(), date.getMonth(), date.getDate(), time.getHours(), time.getMinutes()).getTime() : null}
+          />
+          </>
           )}
 
           <Label text="Vote Deadline (optional)" />
@@ -964,6 +1114,24 @@ export default function CreatePlanScreen() {
           )}
 
           <SectionHeading text="Invite friends (optional)" />
+          {surpriseFor ? (
+            <View style={styles.prefillChip}>
+              <Text style={styles.prefillText} numberOfLines={2}>
+                🤫 A surprise for {surpriseName.split(' ')[0] || 'them'}. They won’t see this plan, and it stays private.
+              </Text>
+            </View>
+          ) : null}
+          {prefillOn && prefillInvite.length > 0 && (
+            <View style={styles.prefillChip}>
+              <Ionicons name="people" size={16} color={Colors.primary} />
+              <Text style={styles.prefillText} numberOfLines={1}>
+                Inviting {params.inviteLabel ? `${params.inviteLabel} ` : ''}({prefillInvite.length})
+              </Text>
+              <TouchableOpacity onPress={dropPrefillInvite} hitSlop={HIT_SLOP} accessibilityRole="button" accessibilityLabel="Don't invite them">
+                <Ionicons name="close" size={16} color={Colors.textMuted} />
+              </TouchableOpacity>
+            </View>
+          )}
           {friends.length === 0 ? (
             <Text style={styles.helperText}>
               Add friends to invite them straight into a plan. You can also share the
@@ -1105,7 +1273,7 @@ export default function CreatePlanScreen() {
           onDone={() => setShowInviteModal(false)}
         >
           <ScrollView style={styles.inviteList} keyboardShouldPersistTaps="handled">
-            {friends.map((f) => {
+            {friends.filter((f) => f.id !== surpriseFor).map((f) => {
               const sel = selectedFriends.includes(f.id);
               return (
                 <TouchableOpacity
@@ -1167,7 +1335,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   form: { paddingHorizontal: Spacing.container, paddingTop: Spacing.sm, gap: Spacing.xs, paddingBottom: Spacing.xxl },
   input: {
     backgroundColor: Colors.backgroundAlt,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: Colors.border,
     borderRadius: Radius.md,
     paddingHorizontal: Spacing.gutter,
@@ -1190,7 +1358,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     gap: Spacing.sm,
     paddingVertical: Spacing.sm,
     paddingHorizontal: Spacing.md,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.borderStrong,
     borderRadius: Radius.md,
     backgroundColor: Colors.surfaceRaised,
@@ -1221,7 +1389,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     paddingVertical: 10,
     borderRadius: Radius.md,
     backgroundColor: Colors.backgroundAlt,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: Colors.borderStrong,
   },
   categoryChipActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
@@ -1237,13 +1405,28 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     justifyContent: 'center',
     borderRadius: Radius.full,
     backgroundColor: Colors.surfaceRaised,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: Colors.borderStrong,
   },
   voteChipActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
   voteChipText: { color: Colors.textSecondary, fontWeight: FontWeight.bold, fontSize: FontSize.md },
   voteChipTextActive: { color: Colors.background },
   toggleRow: { flexDirection: 'row', gap: Spacing.sm },
+  prefillChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: Radius.full,
+    borderWidth: 2,
+    borderColor: Colors.primary,
+    backgroundColor: Colors.primaryDim,
+    marginBottom: Spacing.sm,
+  },
+  prefillText: { color: Colors.primary, fontSize: FontSize.sm, fontWeight: FontWeight.bold, flexShrink: 1 },
+  whenModeRow: { marginBottom: Spacing.sm },
   venueBanner: {
     height: 160,
     borderRadius: Radius.md,
@@ -1277,7 +1460,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     backgroundColor: Colors.surfaceRaised,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
     borderStyle: 'dashed',
   },
@@ -1290,7 +1473,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     paddingHorizontal: Spacing.sm,
     paddingVertical: Spacing.xs,
     borderRadius: Radius.md,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
     backgroundColor: Colors.surfaceRaised,
   },
@@ -1299,7 +1482,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     marginTop: Spacing.sm,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.borderStrong,
     borderRadius: Radius.md,
     paddingHorizontal: Spacing.sm,
@@ -1316,7 +1499,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     justifyContent: 'center',
     borderRadius: Radius.md,
     backgroundColor: Colors.surfaceRaised,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: Colors.borderStrong,
   },
   toggleBtnActive: { backgroundColor: Colors.primaryDim, borderColor: Colors.primary },
@@ -1328,7 +1511,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     paddingHorizontal: Spacing.md,
     backgroundColor: Colors.backgroundAlt,
     borderRadius: Radius.md,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: Colors.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1340,7 +1523,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     backgroundColor: Colors.surfaceRaised,
     borderRadius: Radius.md,
     padding: Spacing.md,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
   },
   pollSectionLabel: {
@@ -1380,7 +1563,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: Colors.errorDim,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.borderStrong,
     borderRadius: Radius.md,
     paddingHorizontal: Spacing.sm,
@@ -1388,7 +1571,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     marginTop: Spacing.sm,
   },
   error: { flex: 1, color: Colors.error, fontSize: FontSize.sm, fontWeight: FontWeight.semibold, lineHeight: 18 },
-  inputError: { borderColor: Colors.borderStrong, borderWidth: 1.5 },
+  inputError: { borderColor: Colors.borderStrong, borderWidth: 2 },
   submitBtn: { marginTop: Spacing.md, paddingVertical: 16 },
   submitText: { fontWeight: FontWeight.heavy, letterSpacing: 1 },
   templateBtn: {

@@ -1,5 +1,8 @@
 // Shared types, constants, and helpers for the Home tab and its components.
 
+import { planStartMs } from '../../lib/mapCore';
+import { isPastPlan } from '../../lib/planExpiry';
+
 export const FILTER_PILLS: { label: string; value: string }[] = [
   { label: 'All', value: 'all' },
   { label: 'Pending', value: 'pending' },
@@ -32,11 +35,16 @@ export type Plan = {
   archivedBy?: string[];
   coverUrl?: string;
   category?: string;
-  dateTimestamp?: string;
+  /** ISO string (app) or Firestore Timestamp (website). */
+  dateTimestamp?: string | { seconds: number } | null;
   pinnedBy?: string[];
   voteDeadline?: string;
   maxParticipants?: number;
   participants?: string[];
+  declines?: string[];
+  inviteCode?: string;
+  timeOptions?: unknown[] | null;
+  lockedOptionId?: string | null;
 };
 
 export type FriendPlan = {
@@ -47,10 +55,33 @@ export type FriendPlan = {
   category?: string;
 };
 
-export const getCountdown = (dateTimestamp?: string): string | null => {
-  if (!dateTimestamp) return null;
-  const time = new Date(dateTimestamp).getTime();
-  if (Number.isNaN(time)) return null;
+/**
+ * The Friends' Plans row: public plans a friend is in and you're not, that
+ * aren't over or cancelled (newest first, as given), at most 8.
+ */
+export function pickFriendPlans(
+  plans: ({ id: string; [k: string]: any })[],
+  uid: string,
+  friendIds: string[],
+  friendNames: Record<string, string>,
+  now: number = Date.now(),
+): FriendPlan[] {
+  const out: FriendPlan[] = [];
+  for (const p of plans) {
+    const participants: string[] = p.participants || [];
+    if (participants.includes(uid) || p.status === 'cancelled' || isPastPlan(p as any, now)) continue;
+    const friend = friendIds.find((f) => participants.includes(f));
+    if (!friend) continue;
+    out.push({ id: p.id, title: p.title, friendName: friendNames[friend] || 'Friend', status: p.status, category: p.category });
+    if (out.length === 8) break;
+  }
+  return out;
+}
+
+export const getCountdown = (dateTimestamp?: unknown): string | null => {
+  // App plans store an ISO string, website plans a Firestore Timestamp.
+  const time = planStartMs(dateTimestamp);
+  if (time == null) return null;
   const diff = time - Date.now();
   if (diff < 0) return null;
   const days = Math.floor(diff / (1000 * 60 * 60 * 24));

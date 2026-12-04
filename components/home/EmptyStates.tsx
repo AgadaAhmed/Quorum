@@ -3,7 +3,7 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, { Easing, FadeInDown } from 'react-native-reanimated';
 import GlassCard from '../GlassCard';
-import QuorumMark from '../motion/QuorumMark';
+import AppLogo from '../AppLogo';
 import { FontSize, FontWeight, Radius, Shadow, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 import { ONBOARDING_STEPS, StatusFilter } from './shared';
@@ -27,8 +27,8 @@ export const FirstRunEmptyState = React.memo(function FirstRunEmptyState({
   const styles = useThemedStyles(makeStyles);
   return (
     <View style={styles.onboarding}>
-      {/* First run only: the living brand mark greets a brand-new user. */}
-      <QuorumMark size={112} />
+      {/* First run only: the logo greets a brand-new user. */}
+      <AppLogo size={112} />
       <Text style={styles.onboardingTitle}>Welcome to Quorum</Text>
       <Text style={styles.onboardingSubtitle}>Plan together, decide together.</Text>
       {onProfile ? (
@@ -133,7 +133,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: Radius.full,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
     backgroundColor: Colors.surfaceRaised,
     marginBottom: 4,

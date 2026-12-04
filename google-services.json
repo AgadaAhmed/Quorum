@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "567473106597",
+    "project_id": "quorum-323e1",
+    "storage_bucket": "quorum-323e1.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:567473106597:android:39d0ac5515440ccd00a74c",
+        "android_client_info": {
+          "package_name": "quorums.co.za"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "567473106597-fvjc9pjicmgm94bsq89ptifb862bf7om.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyColuYATVKAhU0vzrXEBPf36Ux5YdqT-64"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "567473106597-fvjc9pjicmgm94bsq89ptifb862bf7om.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

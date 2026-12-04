@@ -1,6 +1,6 @@
 import React, { useCallback } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity } from 'react-native';
-import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../lib/theme';
+import { FontWeight, Radius, Spacing, type ThemePalette } from '../lib/theme';
 import { useThemedStyles } from '../lib/ThemeContext';
 
 interface Pill {
@@ -29,6 +29,7 @@ const PillItem = React.memo(function PillItem({ pill, active, onSelect }: PillIt
       onPress={handlePress}
       style={[styles.pill, active && styles.pillActive]}
       activeOpacity={0.75}
+      hitSlop={PILL_SLOP}
       accessibilityRole="button"
       accessibilityLabel={pill.label}
       accessibilityState={{ selected: active }}
@@ -37,6 +38,10 @@ const PillItem = React.memo(function PillItem({ pill, active, onSelect }: PillIt
     </TouchableOpacity>
   );
 });
+
+// The pill is drawn slim (32px) like the site's filter tabs; the slop keeps a
+// 44px touch target.
+const PILL_SLOP = { top: 6, bottom: 6, left: 0, right: 0 };
 
 function CategoryPillRow({ pills, selected, onSelect }: Props) {
   const styles = useThemedStyles(makeStyles);
@@ -58,27 +63,31 @@ export default React.memo(CategoryPillRow);
 const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   row: {
     paddingHorizontal: Spacing.container,
-    gap: Spacing.sm,
-    paddingVertical: Spacing.xs,
+    gap: 8,
+    paddingVertical: Spacing.xs + 2,
   },
   pill: {
     paddingHorizontal: Spacing.sm,
     paddingVertical: 6,
     borderRadius: Radius.md,
     backgroundColor: Colors.surfaceRaised,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    minHeight: 44,
+    // Website chips: 2px, light grey until picked (then solid ink).
+    borderWidth: 2,
+    borderColor: Colors.border + '33',
+    minHeight: 32,
     justifyContent: 'center',
   },
   pillActive: {
     backgroundColor: Colors.primary,
     borderColor: Colors.primary,
   },
+  // Mono caps, like the website's filter tabs.
   label: {
-    fontSize: FontSize.sm,
-    fontWeight: FontWeight.semibold,
+    fontSize: 11,
+    fontWeight: FontWeight.bold,
     color: Colors.textMuted,
+    textTransform: 'uppercase',
+    letterSpacing: 1.2,
   },
   labelActive: {
     color: Colors.background,

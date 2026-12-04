@@ -12,9 +12,10 @@ import {
   FlatList,
   Image,
   KeyboardAvoidingView,
-  Linking,
   ListRenderItemInfo,
   Modal,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   Platform,
   StyleSheet,
   Text,
@@ -62,6 +63,7 @@ import {
 } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { auth, db, storage } from '../lib/firebase';
+import { markFeedRead } from '../lib/notificationFeed';
 import { dmParticipantsOf } from '../lib/dm';
 import { getChatHistoryCutoff } from '../lib/subscription';
 import { useSubscription } from '../hooks/useSubscription';
@@ -72,6 +74,18 @@ import { Fonts, FontSize, FontWeight, Radius, Spacing, type ThemePalette } from 
 import { useTheme, useThemedStyles } from '../lib/ThemeContext';
 import { Ionicons } from '@expo/vector-icons';
 import Composer from '../components/chat/Composer';
+import { previewOf } from '../lib/chatPreview';
+import { openInMaps } from '../lib/openInMaps';
+import StickerMessage, { type StickerRef } from '../components/chat/StickerMessage';
+import StickerPicker from '../components/StickerPicker';
+import ReactionsSheet from '../components/chat/ReactionsSheet';
+import MuteSheet from '../components/chat/MuteSheet';
+import VoiceRecorderBar, { type RecorderEnd } from '../components/chat/VoiceRecorderBar';
+import VoiceMessage, { VoicePlayerContext, useVoicePlayer } from '../components/chat/VoiceMessage';
+import { subscribePrivateProfile } from '../lib/privateProfile';
+import { muteChat } from '../lib/quiet';
+import { muteLabel, type MuteOption } from '../lib/quietCore';
+import * as Clipboard from 'expo-clipboard';
 
 const REACTION_EMOJIS = ['+1', 'love', 'haha', 'wow', 'sad', 'fire'] as const;
 // The design system bans emoji, so reactions render as monochrome Ionicons.
@@ -96,10 +110,17 @@ type Reactions = { [emoji: string]: string[] };
 /** A quoted message a reply points at (denormalized so the bubble needs no lookup). */
 type ReplyRef = { id?: string; senderName: string; preview: string };
 
+/** The chat's pinned message (room doc `pinned`; plan chats and DMs). */
+type PinnedRef = { id: string; text: string; by: string; byName: string };
+
 type Message = {
   id: string;
   text?: string;
-  type?: 'text' | 'image' | 'gif' | 'place' | 'location';
+  type?: 'text' | 'image' | 'gif' | 'place' | 'location' | 'sticker' | 'voice';
+  sticker?: StickerRef;
+  /** Voice notes: the recording (chat-media/…) and its length. */
+  audioUrl?: string;
+  durationMs?: number;
   imageUrl?: string;
   gifUrl?: string;
   place?: SharedPlace;
@@ -111,14 +132,6 @@ type Message = {
   reactions?: Reactions;
 };
 
-/** Short one-line preview of a message for the reply strip / room list. */
-function previewOf(m: Message): string {
-  if (m.type === 'gif') return 'GIF';
-  if (m.type === 'image') return 'Photo';
-  if (m.type === 'place') return m.place?.name || 'Place';
-  if (m.type === 'location') return 'Location';
-  return (m.text || '').slice(0, 80);
-}
 
 type Participant = { id: string; displayName: string; username?: string };
 
@@ -201,12 +214,17 @@ type ChatBubbleProps = {
   isOwn: boolean;
   index: number;
   myUid: string;
-  roomId: string;
   onLongPress: (msg: Message) => void;
+  /** Double-tap the bubble → heart it (again to un-heart). */
+  onDoubleTap: (msg: Message) => void;
+  /** Tap a reaction pill → who reacted (that reaction's tab). */
+  onShowReactions: (msg: Message, key: string) => void;
+  /** Small line under the bubble, e.g. "Seen" on your last DM. */
+  footnote?: string;
   onPressAuthor: (userId: string) => void;
   onPressPlace: (place: SharedPlace) => void;
   onPressLocation: (loc: SharedLocation) => void;
-  avatar?: { avatarUrl?: string; avatarGifUrl?: string; avatarStillUrl?: string };
+  avatar?: { avatarUrl?: string; avatarGifUrl?: string; avatarStillUrl?: string; decorationId?: string | null };
 };
 
 const ChatBubble = memo(function ChatBubble({
@@ -214,12 +232,14 @@ const ChatBubble = memo(function ChatBubble({
   isOwn,
   index,
   myUid,
-  roomId,
   onLongPress,
+  onDoubleTap,
+  onShowReactions,
   onPressAuthor,
   onPressPlace,
   onPressLocation,
   avatar,
+  footnote,
 }: ChatBubbleProps) {
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
@@ -236,23 +256,24 @@ const ChatBubble = memo(function ChatBubble({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const toggleReaction = useCallback(
-    async (emoji: string) => {
-      if (!myUid) return;
-      const reactionRef = doc(db, 'chats', roomId, 'messages', message.id);
-      const alreadyReacted = message.reactions?.[emoji]?.includes(myUid);
-      try {
-        await updateDoc(reactionRef, {
-          [`reactions.${emoji}`]: alreadyReacted ? arrayRemove(myUid) : arrayUnion(myUid),
-        });
-      } catch {
-        // Reaction is best-effort; ignore transient write failures.
-      }
-    },
-    [message.id, message.reactions, myUid, roomId]
-  );
-
   const handleLongPress = useCallback(() => onLongPress(message), [message, onLongPress]);
+
+  // Two taps within 280 ms = heart it, with a little pop on the bubble.
+  const lastTap = useRef(0);
+  const pop = useRef(new Animated.Value(1)).current;
+  const handlePress = useCallback(() => {
+    const now = Date.now();
+    if (now - lastTap.current < 280) {
+      lastTap.current = 0;
+      onDoubleTap(message);
+      Animated.sequence([
+        Animated.timing(pop, { toValue: 1.06, duration: 90, useNativeDriver: true }),
+        Animated.spring(pop, { toValue: 1, friction: 4, useNativeDriver: true }),
+      ]).start();
+    } else {
+      lastTap.current = now;
+    }
+  }, [message, onDoubleTap, pop]);
 
   const activeReactions = useMemo(
     () =>
@@ -263,6 +284,8 @@ const ChatBubble = memo(function ChatBubble({
   );
 
   const timeLabel = formatTime(message.timestamp);
+  const bareMedia = !message.replyTo
+    && ((message.type === 'gif' && !!message.gifUrl) || (message.type === 'image' && !!message.imageUrl));
 
   return (
     <Animated.View
@@ -285,15 +308,46 @@ const ChatBubble = memo(function ChatBubble({
             uploadUrl={avatar?.avatarUrl}
             gifUrl={avatar?.avatarGifUrl}
             stillUrl={avatar?.avatarStillUrl}
+            decorationId={avatar?.decorationId ?? null}
             imageStyle={styles.senderAvatarImg}
             initialStyle={styles.senderAvatarText}
           />
         </TouchableOpacity>
       )}
-      <View style={styles.bubbleColumn}>
-        <TouchableOpacity activeOpacity={0.85} onLongPress={handleLongPress} delayLongPress={350}>
+      <View style={[styles.bubbleColumn, isOwn && styles.bubbleColumnOwn]}>
+        {/* Who and when sit above the bubble in small mono, like the website's
+            chat — the bubble itself holds only the message. */}
+        {(!isOwn || !!timeLabel) && (
+          <Text style={styles.metaLine} numberOfLines={1}>
+            {isOwn ? timeLabel : [message.senderName, timeLabel].filter(Boolean).join(' · ')}
+          </Text>
+        )}
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={handlePress}
+          onLongPress={handleLongPress}
+          delayLongPress={350}
+          accessibilityHint="Double-tap to heart, press and hold for more"
+        >
+          <Animated.View style={{ transform: [{ scale: pop }] }}>
+          {message.type === 'sticker' && message.sticker ? (
+            // Stickers stand on their own — no bubble chrome.
+            <View style={[styles.stickerWrap, isOwn && styles.stickerWrapOwn]}>
+              <StickerMessage sticker={message.sticker} />
+            </View>
+          ) : bareMedia ? (
+            // A GIF or photo is its own frame — no bubble around it.
+            <ExpoImage
+              source={{ uri: (message.gifUrl ?? message.imageUrl)! }}
+              style={styles.chatImageBare}
+              contentFit="cover"
+              cachePolicy="memory-disk"
+              recyclingKey={message.gifUrl ?? message.imageUrl}
+              autoplay
+              accessibilityIgnoresInvertColors
+            />
+          ) : (
           <View style={[styles.bubble, isOwn ? styles.ownBubble : styles.otherBubble]}>
-            {!isOwn && <Text style={styles.senderName}>{message.senderName}</Text>}
             {message.replyTo ? (
               <View style={[styles.replyStrip, isOwn && styles.replyStripOwn]}>
                 <Text style={[styles.replyName, isOwn && styles.ownBubbleText]} numberOfLines={1}>
@@ -314,6 +368,8 @@ const ChatBubble = memo(function ChatBubble({
                 autoplay
                 accessibilityIgnoresInvertColors
               />
+            ) : message.type === 'voice' && message.audioUrl ? (
+              <VoiceMessage id={message.id} url={message.audioUrl} durationMs={message.durationMs} isOwn={isOwn} />
             ) : message.type === 'image' && message.imageUrl ? (
               <Image source={{ uri: message.imageUrl }} style={styles.chatImage} resizeMode="cover" />
             ) : message.type === 'place' && message.place ? (
@@ -325,10 +381,9 @@ const ChatBubble = memo(function ChatBubble({
                 {renderTextWithMentions(message.text ?? '', isOwn, styles)}
               </Text>
             )}
-            {!!timeLabel && (
-              <Text style={[styles.timestamp, isOwn && styles.ownTimestamp]}>{timeLabel}</Text>
-            )}
           </View>
+          )}
+          </Animated.View>
         </TouchableOpacity>
 
         {activeReactions.length > 0 && (
@@ -338,14 +393,14 @@ const ChatBubble = memo(function ChatBubble({
               return (
                 <TouchableOpacity
                   key={emoji}
-                  onPress={() => toggleReaction(emoji)}
+                  onPress={() => onShowReactions(message, emoji)}
                   style={[styles.reactionPill, mine && styles.reactionPillActive]}
                   activeOpacity={0.7}
                   hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
                   accessibilityRole="button"
                   accessibilityLabel={`${emoji} reaction, ${uids.length}${
-                    mine ? ', selected' : ''
-                  }`}
+                    mine ? ', including you' : ''
+                  }. Show who reacted`}
                 >
                   <Ionicons
                     name={REACTION_ICON[emoji] ?? 'ellipse'}
@@ -358,6 +413,7 @@ const ChatBubble = memo(function ChatBubble({
             })}
           </View>
         )}
+        {footnote ? <Text style={[styles.footnote, isOwn && styles.footnoteOwn]}>{footnote}</Text> : null}
       </View>
     </Animated.View>
   );
@@ -369,7 +425,11 @@ const ChatBubble = memo(function ChatBubble({
 
 export default function ChatScreen({
   keyboardVerticalOffset = 0,
+  embedded = false,
 }: {
+  /** Inside another screen's header (the Social tab), which already clears
+   *  the status bar — so no status-bar padding on top of this header. */
+  embedded?: boolean;
   // When rendered inside a tab (e.g. the Social tab's global chat), the bottom
   // tab bar sits below this screen and the keyboard would otherwise hide the
   // input. The embedding screen passes the tab-bar height here. Pushed
@@ -397,14 +457,22 @@ export default function ChatScreen({
   const [uploading, setUploading] = useState(false);
   const [reactionPickerMsg, setReactionPickerMsg] = useState<Message | null>(null);
   const [showGifPicker, setShowGifPicker] = useState(false);
+  const [showStickerPicker, setShowStickerPicker] = useState(false);
   const [showPlacePicker, setShowPlacePicker] = useState(false);
   // The plan's venue (plan chats only), shown as a small map at the top.
   const [planPlace, setPlanPlace] = useState<SharedPlace | null>(null);
   // Cache of message senders' avatar fields, so their pfp/GIF shows on bubbles.
   const [senderAvatars, setSenderAvatars] = useState<
-    Record<string, { avatarUrl?: string; avatarGifUrl?: string; avatarStillUrl?: string }>
+    Record<string, { avatarUrl?: string; avatarGifUrl?: string; avatarStillUrl?: string; decorationId?: string | null }>
   >({});
   const [replyDraft, setReplyDraft] = useState<ReplyRef | null>(null);
+  // Your muted chats (owner-only private/info): this chat's bell shows it.
+  const [mutedChats, setMutedChats] = useState<Record<string, number>>({});
+  const [showMute, setShowMute] = useState(false);
+  const [pinned, setPinned] = useState<PinnedRef | null>(null);
+  // Voice notes: one player for the chat; the recorder replaces the composer.
+  const voicePlayer = useVoicePlayer();
+  const [recording, setRecording] = useState(false);
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
   const [typingNames, setTypingNames] = useState<Record<string, string>>({});
   const flatListRef = useRef<FlatList<Message>>(null);
@@ -475,6 +543,23 @@ export default function ChatScreen({
     [router, uid]
   );
 
+  useEffect(() => {
+    if (!uid) return;
+    return subscribePrivateProfile(uid, (p) => setMutedChats(p.mutedChats || {}));
+  }, [uid]);
+  const mutedNow = muteLabel(mutedChats, ROOM_ID);
+  const onPickMute = useCallback(async (option: MuteOption | null) => {
+    setShowMute(false);
+    if (!uid) return;
+    Haptics.selectionAsync();
+    try {
+      await muteChat(uid, ROOM_ID, option);
+      showToast(option ? 'Chat muted' : 'Chat unmuted');
+    } catch {
+      showToast('Couldn’t change that. Try again.', 'error');
+    }
+  }, [uid, ROOM_ID, showToast]);
+
   const startQuorumFromDm = useCallback(() => {
     router.push({ pathname: '/create-plan', params: { fromRoomId: ROOM_ID } } as any);
   }, [router, ROOM_ID]);
@@ -518,6 +603,14 @@ export default function ChatScreen({
       }
     },
     [ROOM_ID, replyDraft, senderName, showToast, touchRoom, uid]
+  );
+
+  const handleStickerSelected = useCallback(
+    (sticker: StickerRef) => {
+      setShowStickerPicker(false);
+      sendShareMessage({ type: 'sticker', sticker }, 'Sticker', 'Failed to send sticker');
+    },
+    [sendShareMessage]
   );
 
   const handleSharePlace = useCallback(
@@ -565,11 +658,7 @@ export default function ChatScreen({
   );
 
   const onPressLocationMessage = useCallback((loc: SharedLocation) => {
-    const url = Platform.select({
-      ios: `http://maps.apple.com/?ll=${loc.lat},${loc.lng}`,
-      default: `geo:${loc.lat},${loc.lng}?q=${loc.lat},${loc.lng}`,
-    });
-    if (url) Linking.openURL(url).catch(() => {});
+    openInMaps({ lat: loc.lat, lng: loc.lng, name: loc.label });
   }, []);
 
   // ── Messages + typing subscriptions ───────────────────────────────────────
@@ -585,23 +674,25 @@ export default function ChatScreen({
     // listener dies for good.
     if (chatKind === 'dm' && !dmReady) return;
 
+    // Newest N, newest-first, then flipped for display. Ascending + limit kept
+    // the OLDEST N, so once a room passed the limit new messages never showed.
     const cutoff = getChatHistoryCutoff(isPro ? 'pro' : 'free');
     const q = cutoff
       ? query(
           collection(db, 'chats', ROOM_ID, 'messages'),
           where('timestamp', '>=', Timestamp.fromDate(cutoff)),
-          orderBy('timestamp', 'asc'),
+          orderBy('timestamp', 'desc'),
           limit(100)
         )
       : query(
           collection(db, 'chats', ROOM_ID, 'messages'),
-          orderBy('timestamp', 'asc'),
+          orderBy('timestamp', 'desc'),
           limit(200)
         );
     const unsub = onSnapshot(
       q,
       (snap) => {
-        setMessages(snap.docs.map((d) => ({ id: d.id, ...d.data() } as Message)));
+        setMessages(snap.docs.map((d) => ({ id: d.id, ...d.data() } as Message)).reverse());
         setLoadingMessages(false);
       },
       () => setLoadingMessages(false)
@@ -610,6 +701,8 @@ export default function ChatScreen({
     // Listen to typing indicators on the room doc.
     const roomRef = doc(db, 'chats', ROOM_ID);
     const unsubRoom = onSnapshot(roomRef, (snap) => {
+      const pin = snap.data()?.pinned as PinnedRef | null | undefined;
+      setPinned(pin && pin.id ? pin : null);
       const typing = snap.data()?.typing as Record<string, number> | undefined;
       if (!typing) {
         setTypingUsers([]);
@@ -653,6 +746,14 @@ export default function ChatScreen({
     }).catch(() => {});
   }, [chatKind, dmReady, uid, ROOM_ID, messages]);
 
+  // Reading a chat clears its entry in the Activity notification list.
+  useEffect(() => {
+    if (!uid || (chatKind !== 'dm' && chatKind !== 'plan')) return;
+    const last = messages[messages.length - 1];
+    if (last && last.senderId === uid) return;
+    markFeedRead(uid, chatKind === 'dm' ? `dm-${ROOM_ID}` : `chat-${ROOM_ID}`);
+  }, [chatKind, uid, ROOM_ID, messages]);
+
   // Resolve avatar fields for any message senders we haven't looked up yet, so
   // their pfp/GIF shows on the bubble instead of just an initial.
   useEffect(() => {
@@ -664,7 +765,7 @@ export default function ChatScreen({
     Promise.all(missing.map((id) => getDoc(doc(db, 'users', id)).catch(() => null))).then(
       (snaps) => {
         if (cancelled) return;
-        const next: Record<string, { avatarUrl?: string; avatarGifUrl?: string; avatarStillUrl?: string }> = {};
+        const next: Record<string, { avatarUrl?: string; avatarGifUrl?: string; avatarStillUrl?: string; decorationId?: string | null }> = {};
         snaps.forEach((s) => {
           if (s && s.exists()) {
             const d = s.data();
@@ -672,6 +773,7 @@ export default function ChatScreen({
               avatarUrl: d?.avatarUrl,
               avatarGifUrl: d?.avatarGifUrl,
               avatarStillUrl: d?.avatarStillUrl,
+              decorationId: d?.decorationId ?? null,
             };
           }
         });
@@ -870,6 +972,49 @@ export default function ChatScreen({
     }
   }, [ROOM_ID, senderName, showToast, uid, uploading, touchRoom]);
 
+  // A recorded voice note → chat-media/{room}/… → a 'voice' message.
+  const sendVoice = useCallback(
+    async (uri: string, durationMs: number) => {
+      setRecording(false);
+      if (!uid) return;
+      const reply = replyDraft;
+      setReplyDraft(null);
+      setUploading(true);
+      try {
+        const blob = await (await fetch(uri)).blob();
+        const randomId = Math.random().toString(36).slice(2) + Date.now().toString(36);
+        const storageRef = ref(storage, `chat-media/${ROOM_ID}/${randomId}.m4a`);
+        await uploadBytes(storageRef, blob, { contentType: 'audio/mp4' });
+        const audioUrl = await getDownloadURL(storageRef);
+        await addDoc(collection(db, 'chats', ROOM_ID, 'messages'), {
+          type: 'voice',
+          audioUrl,
+          durationMs: Math.round(durationMs),
+          senderId: uid,
+          senderName: senderName || auth.currentUser?.displayName || 'User',
+          timestamp: serverTimestamp(),
+          ...(reply ? { replyTo: reply } : {}),
+        });
+        touchRoom(previewOf({ type: 'voice', durationMs }));
+      } catch {
+        setReplyDraft(reply);
+        showToast('Voice note not sent. Try again.', 'error');
+      } finally {
+        setUploading(false);
+      }
+    },
+    [uid, replyDraft, ROOM_ID, senderName, touchRoom, showToast]
+  );
+  const endRecording = useCallback(
+    (why: RecorderEnd) => {
+      setRecording(false);
+      if (why === 'denied') showToast('Allow the microphone for Quorum in your phone settings to send voice notes', 'error');
+      else if (why === 'short') showToast('Too short. Tap the mic, talk, then send.', 'info');
+      else if (why === 'error') showToast('Couldn’t start recording. Try again.', 'error');
+    },
+    [showToast]
+  );
+
   const handleGifSelected = useCallback(
     async (gif: GifResult) => {
       setShowGifPicker(false);
@@ -933,23 +1078,140 @@ export default function ChatScreen({
     [ROOM_ID, showToast]
   );
 
-  const handlePickerClose = useCallback(() => {
-    const msg = reactionPickerMsg;
+  // Dismissing the menu just closes it (it used to ask to delete your own
+  // message, which read like a trap — Delete is its own button now).
+  const handlePickerClose = useCallback(() => setReactionPickerMsg(null), []);
+
+  const confirmDelete = useCallback(
+    (msg: Message) => {
+      setReactionPickerMsg(null);
+      Alert.alert('Delete message', 'Remove this message for everyone?', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: () => deleteMessage(msg.id) },
+      ]);
+    },
+    [deleteMessage]
+  );
+
+  // Pin a message to the top of the chat (anyone in it can pin or unpin).
+  const canPin = chatKind === 'plan' || chatKind === 'dm';
+  const pinMessage = useCallback(
+    async (msg: Message | null) => {
+      setReactionPickerMsg(null);
+      if (!uid) return;
+      Haptics.selectionAsync().catch(() => {});
+      const value = msg
+        ? {
+            id: msg.id,
+            text: previewOf(msg).slice(0, 200),
+            by: uid,
+            byName: (senderName || auth.currentUser?.displayName || 'Someone').slice(0, 80),
+            at: serverTimestamp(),
+          }
+        : null;
+      try {
+        await setDoc(doc(db, 'chats', ROOM_ID), { pinned: value }, { merge: true });
+        showToast(msg ? 'Pinned' : 'Unpinned');
+      } catch {
+        showToast('Couldn’t change the pin. Try again.', 'error');
+      }
+    },
+    [uid, senderName, ROOM_ID, showToast]
+  );
+
+  const copyMessage = useCallback(
+    async (msg: Message) => {
+      setReactionPickerMsg(null);
+      if (!msg.text) return;
+      await Clipboard.setStringAsync(msg.text).catch(() => {});
+      Haptics.selectionAsync().catch(() => {});
+      showToast('Copied');
+    },
+    [showToast]
+  );
+
+  // Who reacted: the sheet follows the live message, so removing your own
+  // reaction updates it in place.
+  const [reactionsFor, setReactionsFor] = useState<{ id: string; key: string | null } | null>(null);
+  const showReactions = useCallback((msg: Message, key: string | null) => {
     setReactionPickerMsg(null);
-    // If dismissing the picker on own message, offer delete.
-    if (msg && msg.senderId === uid) {
-      setTimeout(() => {
-        Alert.alert('Delete message', 'Remove this message for everyone?', [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Delete', style: 'destructive', onPress: () => deleteMessage(msg.id) },
-        ]);
-      }, 100);
-    }
-  }, [deleteMessage, reactionPickerMsg, uid]);
+    setReactionsFor({ id: msg.id, key });
+  }, []);
+  const reactionsMsg = reactionsFor ? messages.find((m) => m.id === reactionsFor.id) : undefined;
+  const removeMyReaction = useCallback(
+    (key: string) => {
+      if (!reactionsFor || !uid) return;
+      updateDoc(doc(db, 'chats', ROOM_ID, 'messages', reactionsFor.id), {
+        [`reactions.${key}`]: arrayRemove(uid),
+      }).catch(() => showToast('Could not remove your reaction', 'error'));
+    },
+    [reactionsFor, uid, ROOM_ID, showToast]
+  );
+
+  // ── Jump to latest ─────────────────────────────────────────────────────────
+  // The list is inverted, so offset 0 is the newest message. Scrolled up more
+  // than a screenful → show the button; count what arrives meanwhile.
+  const [awayFromLatest, setAwayFromLatest] = useState(false);
+  const [unseenBelow, setUnseenBelow] = useState(0);
+  const onListScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const away = e.nativeEvent.contentOffset.y > 400;
+    setAwayFromLatest(away);
+    if (!away) setUnseenBelow(0);
+  }, []);
+  const lastCount = useRef(messages.length);
+  useEffect(() => {
+    const added = messages.length - lastCount.current;
+    lastCount.current = messages.length;
+    if (added > 0 && awayFromLatest) setUnseenBelow((n) => n + added);
+  }, [messages.length, awayFromLatest]);
+
+  // ── Double-tap a message to heart it ──────────────────────────────────────
+  const quickLove = useCallback(
+    (msg: Message) => {
+      if (!uid) return;
+      const on = msg.reactions?.love?.includes(uid);
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      updateDoc(doc(db, 'chats', ROOM_ID, 'messages', msg.id), {
+        'reactions.love': on ? arrayRemove(uid) : arrayUnion(uid),
+      }).catch(() => {});
+    },
+    [uid, ROOM_ID]
+  );
+
+  // ── "Seen" in DMs ─────────────────────────────────────────────────────────
+  // The other person stamps users/{them}.dmReads[room] when they open the DM;
+  // my newest message gets "Seen" once that's after it was sent.
+  const dmPeer = chatKind === 'dm' ? dmPeers.find((p) => p !== uid) : undefined;
+  const [peerReadMs, setPeerReadMs] = useState(0);
+  useEffect(() => {
+    if (!dmPeer) return;
+    return onSnapshot(doc(db, 'users', dmPeer), (s) => {
+      const t = s.data()?.dmReads?.[ROOM_ID];
+      setPeerReadMs(t?.toMillis?.() ?? 0);
+    }, () => {});
+  }, [dmPeer, ROOM_ID]);
+  const myLastId = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) if (messages[i].senderId === uid) return messages[i].id;
+    return null;
+  }, [messages, uid]);
+  const myLastSeen = useMemo(() => {
+    const m = messages.find((x) => x.id === myLastId);
+    const sent = m?.timestamp?.toMillis?.();
+    return !!(dmPeer && sent && peerReadMs >= sent);
+  }, [messages, myLastId, peerReadMs, dmPeer]);
 
   // ── List data + renderer ───────────────────────────────────────────────────
   // Inverted list expects newest-first; messages arrive oldest-first.
   const reversedMessages = useMemo(() => [...messages].reverse(), [messages]);
+  const jumpToPinned = useCallback(() => {
+    if (!pinned) return;
+    const i = reversedMessages.findIndex((m) => m.id === pinned.id);
+    if (i < 0) {
+      showToast('That message is further back in the chat', 'info');
+      return;
+    }
+    flatListRef.current?.scrollToIndex({ index: i, animated: true, viewPosition: 0.5 });
+  }, [pinned, reversedMessages, showToast]);
 
   const keyExtractor = useCallback((m: Message) => m.id, []);
 
@@ -960,15 +1222,17 @@ export default function ChatScreen({
         isOwn={item.senderId === uid}
         index={index}
         myUid={uid}
-        roomId={ROOM_ID}
         onLongPress={handleLongPress}
+        onDoubleTap={quickLove}
+        onShowReactions={showReactions}
         onPressAuthor={goToUser}
         onPressPlace={onPressPlaceMessage}
         onPressLocation={onPressLocationMessage}
         avatar={senderAvatars[item.senderId]}
+        footnote={item.id === myLastId && myLastSeen ? 'Seen' : undefined}
       />
     ),
-    [ROOM_ID, handleLongPress, uid, goToUser, onPressPlaceMessage, onPressLocationMessage, senderAvatars]
+    [handleLongPress, quickLove, showReactions, uid, goToUser, onPressPlaceMessage, onPressLocationMessage, senderAvatars, myLastId, myLastSeen]
   );
 
   const isOwnPickerMsg = !!reactionPickerMsg && reactionPickerMsg.senderId === uid;
@@ -976,7 +1240,7 @@ export default function ChatScreen({
 
   return (
     <ScreenWrapper edges={['left', 'right']}>
-      <View style={styles.header}>
+      <View style={[styles.header, embedded && styles.headerEmbedded]}>
         <TouchableOpacity
           onPress={() => router.back()}
           style={styles.backBtn}
@@ -995,6 +1259,19 @@ export default function ChatScreen({
             {messages.length} msg{messages.length !== 1 ? 's' : ''}
           </Text>
         </View>
+        <View style={styles.headerRight}>
+        {chatKind === 'plan' || chatKind === 'dm' ? (
+          <TouchableOpacity
+            style={styles.participantsBtn}
+            onPress={() => setShowMute(true)}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel={mutedNow ? `${mutedNow}. Change` : 'Mute this chat'}
+            hitSlop={8}
+          >
+            <Ionicons name={mutedNow ? 'notifications-off-outline' : 'notifications-outline'} size={22} color={mutedNow ? Colors.textMuted : Colors.text} />
+          </TouchableOpacity>
+        ) : null}
         {chatKind === 'plan' ? (
           <TouchableOpacity
             style={styles.participantsBtn}
@@ -1025,6 +1302,7 @@ export default function ChatScreen({
         ) : (
           <View style={styles.participantsBtn} />
         )}
+        </View>
       </View>
 
       {showParticipants && participants.length > 0 && (
@@ -1043,10 +1321,35 @@ export default function ChatScreen({
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         keyboardVerticalOffset={keyboardVerticalOffset}
       >
+        {pinned && canPin ? (
+          <View style={styles.pinnedBar}>
+            <TouchableOpacity
+              style={styles.pinnedMain}
+              onPress={jumpToPinned}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel={`Pinned by ${pinned.byName}: ${pinned.text}. Show message`}
+            >
+              <Ionicons name="pin" size={16} color={Colors.text} />
+              <View style={styles.flex}>
+                <Text style={styles.pinnedText} numberOfLines={1}>{pinned.text}</Text>
+                <Text style={styles.pinnedBy}>Pinned by {pinned.by === uid ? 'you' : pinned.byName}</Text>
+              </View>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => pinMessage(null)}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="Unpin"
+            >
+              <Ionicons name="close" size={18} color={Colors.textMuted} />
+            </TouchableOpacity>
+          </View>
+        ) : null}
         {planPlace ? (
           <PlanVenueMap
             place={planPlace}
-            onPress={() => onPressLocationMessage({ lat: planPlace.lat, lng: planPlace.lng, label: planPlace.name })}
+            onPress={() => openInMaps(planPlace)}
           />
         ) : null}
         {loadingMessages ? (
@@ -1057,6 +1360,7 @@ export default function ChatScreen({
             <SkeletonChatBubble own={true} />
           </View>
         ) : (
+          <VoicePlayerContext.Provider value={voicePlayer}>
           <FlatList
             ref={flatListRef}
             data={reversedMessages}
@@ -1072,6 +1376,11 @@ export default function ChatScreen({
             maxToRenderPerBatch={12}
             windowSize={11}
             removeClippedSubviews={Platform.OS === 'android'}
+            onScroll={onListScroll}
+            scrollEventThrottle={100}
+            onScrollToIndexFailed={(info) => {
+              flatListRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: true });
+            }}
             ListEmptyComponent={
               <View style={styles.emptyChat}>
                 <View style={styles.emptyChatIcon}>
@@ -1082,7 +1391,21 @@ export default function ChatScreen({
               </View>
             }
           />
+          </VoicePlayerContext.Provider>
         )}
+
+        {/* Scrolled up reading history → a way back down, with how many arrived. */}
+        {awayFromLatest ? (
+          <TouchableOpacity
+            style={styles.jumpLatest}
+            onPress={() => flatListRef.current?.scrollToOffset({ offset: 0, animated: true })}
+            accessibilityRole="button"
+            accessibilityLabel={unseenBelow ? `${unseenBelow} new messages. Jump to latest` : 'Jump to latest'}
+          >
+            <Ionicons name="arrow-down" size={16} color={Colors.background} />
+            {unseenBelow ? <Text style={styles.jumpLatestText}>{unseenBelow > 99 ? '99+' : unseenBelow} new</Text> : null}
+          </TouchableOpacity>
+        ) : null}
 
         {/* @mention autocomplete popup */}
         {filteredMentions.length > 0 && (
@@ -1141,7 +1464,11 @@ export default function ChatScreen({
           </View>
         ) : null}
 
+        {recording ? (
+          <VoiceRecorderBar onSend={sendVoice} onEnd={endRecording} />
+        ) : (
         <Composer
+          onVoice={chatKind === 'global' ? undefined : () => setRecording(true)}
           value={input}
           onChangeText={handleInputChange}
           onSend={sendMessage}
@@ -1150,9 +1477,11 @@ export default function ChatScreen({
           placeholder="Message · @ to mention"
           onPhoto={handleImageSend}
           onGif={() => setShowGifPicker(true)}
+          onSticker={() => setShowStickerPicker(true)}
           onPlace={() => setShowPlacePicker(true)}
           onLocation={() => handleShareLocation()}
         />
+        )}
       </KeyboardAvoidingView>
 
       {/* Reaction picker modal */}
@@ -1166,9 +1495,7 @@ export default function ChatScreen({
           <View style={styles.pickerOverlay}>
             <TouchableWithoutFeedback>
               <View style={styles.pickerCard}>
-                <Text style={styles.pickerHint}>
-                  {isOwnPickerMsg ? 'React or dismiss to delete' : 'Add a reaction'}
-                </Text>
+                <Text style={styles.pickerHint}>Add a reaction</Text>
                 <View style={styles.pickerRow}>
                   {REACTION_EMOJIS.map((emoji) => {
                     const active = reactionPickerMsg?.reactions?.[emoji]?.includes(uid);
@@ -1200,14 +1527,46 @@ export default function ChatScreen({
                   <Ionicons name="arrow-undo-outline" size={16} color={Colors.text} />
                   <Text style={styles.replyBtnText}>Reply</Text>
                 </TouchableOpacity>
+                {reactionPickerMsg?.text ? (
+                  <TouchableOpacity
+                    style={styles.replyBtn}
+                    onPress={() => reactionPickerMsg && copyMessage(reactionPickerMsg)}
+                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel="Copy message text"
+                  >
+                    <Ionicons name="copy-outline" size={16} color={Colors.text} />
+                    <Text style={styles.replyBtnText}>Copy text</Text>
+                  </TouchableOpacity>
+                ) : null}
+                {canPin && reactionPickerMsg ? (
+                  <TouchableOpacity
+                    style={styles.replyBtn}
+                    onPress={() => pinMessage(pinned?.id === reactionPickerMsg.id ? null : reactionPickerMsg)}
+                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel={pinned?.id === reactionPickerMsg.id ? 'Unpin message' : 'Pin message to the top of the chat'}
+                  >
+                    <Ionicons name="pin-outline" size={16} color={Colors.text} />
+                    <Text style={styles.replyBtnText}>{pinned?.id === reactionPickerMsg.id ? 'Unpin' : 'Pin to top'}</Text>
+                  </TouchableOpacity>
+                ) : null}
+                {reactionPickerMsg && Object.values(reactionPickerMsg.reactions ?? {}).some((u) => u.length > 0) ? (
+                  <TouchableOpacity
+                    style={styles.replyBtn}
+                    onPress={() => reactionPickerMsg && showReactions(reactionPickerMsg, null)}
+                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel="See who reacted"
+                  >
+                    <Ionicons name="people-outline" size={16} color={Colors.text} />
+                    <Text style={styles.replyBtnText}>See reactions</Text>
+                  </TouchableOpacity>
+                ) : null}
                 {isOwnPickerMsg && (
                   <TouchableOpacity
                     style={styles.deleteBtn}
-                    onPress={() => {
-                      const msg = reactionPickerMsg;
-                      setReactionPickerMsg(null);
-                      if (msg) deleteMessage(msg.id);
-                    }}
+                    onPress={() => reactionPickerMsg && confirmDelete(reactionPickerMsg)}
                     activeOpacity={0.7}
                     accessibilityRole="button"
                     accessibilityLabel="Delete message"
@@ -1221,6 +1580,32 @@ export default function ChatScreen({
           </View>
         </TouchableWithoutFeedback>
       </Modal>
+
+      <MuteSheet
+        visible={showMute}
+        mutedLabel={mutedNow}
+        onPick={onPickMute}
+        onClose={() => setShowMute(false)}
+      />
+      <ReactionsSheet
+        visible={!!reactionsMsg}
+        reactions={reactionsMsg?.reactions}
+        initialKey={reactionsFor?.key}
+        myUid={uid}
+        iconFor={(k) => REACTION_ICON[k] ?? 'ellipse'}
+        onRemoveMine={removeMyReaction}
+        onPressPerson={(id) => {
+          setReactionsFor(null);
+          goToUser(id);
+        }}
+        onClose={() => setReactionsFor(null)}
+      />
+
+      <StickerPicker
+        visible={showStickerPicker}
+        onSelect={handleStickerSelected}
+        onClose={() => setShowStickerPicker(false)}
+      />
 
       <GifPicker
         visible={showGifPicker}
@@ -1239,6 +1624,8 @@ export default function ChatScreen({
 
 const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   flex: { flex: 1 },
+  stickerWrap: { alignItems: 'flex-start' },
+  stickerWrapOwn: { alignItems: 'flex-end' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1250,6 +1637,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderBottomColor: Colors.border,
     backgroundColor: Colors.background,
   },
+  headerEmbedded: { paddingTop: Spacing.xs },
   backBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   headerCenter: {
     flex: 1,
@@ -1272,6 +1660,20 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     color: Colors.textMuted,
     fontVariant: ['tabular-nums'],
   },
+  headerRight: { flexDirection: 'row', alignItems: 'center' },
+  pinnedBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.xs + 2,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+    backgroundColor: Colors.backgroundAlt,
+  },
+  pinnedMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  pinnedText: { fontSize: FontSize.sm, fontWeight: FontWeight.semibold, color: Colors.text },
+  pinnedBy: { fontSize: FontSize.xs, color: Colors.textMuted },
   participantsBtn: {
     width: 44,
     height: 44,
@@ -1336,13 +1738,23 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   bubbleContainer: { flexDirection: 'row', alignItems: 'flex-end', gap: Spacing.xs + 2 },
   ownBubbleContainer: { justifyContent: 'flex-end' },
   otherBubbleContainer: { justifyContent: 'flex-start' },
-  bubbleColumn: { maxWidth: '78%' },
+  bubbleColumn: { maxWidth: '78%', alignItems: 'flex-start' },
+  bubbleColumnOwn: { alignItems: 'flex-end' },
+  metaLine: {
+    fontSize: 10,
+    fontWeight: FontWeight.medium,
+    color: Colors.textMuted,
+    textTransform: 'uppercase',
+    letterSpacing: 1,
+    marginBottom: 3,
+    fontVariant: ['tabular-nums'],
+  },
   senderAvatar: {
     width: 32,
     height: 32,
-    borderRadius: Radius.full,
+    borderRadius: Radius.round,
     backgroundColor: Colors.surfaceRaised,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1353,23 +1765,15 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     fontWeight: FontWeight.bold,
     fontSize: FontSize.sm,
   },
-  senderAvatarImg: { width: 32, height: 32, borderRadius: Radius.full },
+  senderAvatarImg: { width: 32, height: 32, borderRadius: Radius.round },
   bubble: { paddingHorizontal: Spacing.sm + 2, paddingVertical: Spacing.xs + 6, borderRadius: Radius.md },
   otherBubble: {
     backgroundColor: Colors.surfaceRaised,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
     borderBottomLeftRadius: 0,
   },
   ownBubble: { backgroundColor: Colors.primary, borderBottomRightRadius: 0 },
-  senderName: {
-    fontFamily: Fonts.bodyBold,
-    fontSize: FontSize.xs,
-    color: Colors.textMuted,
-    fontWeight: FontWeight.bold,
-    marginBottom: 3,
-    letterSpacing: 0.2,
-  },
   bubbleText: {
     fontFamily: Fonts.body,
     fontSize: FontSize.md,
@@ -1384,16 +1788,8 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     fontWeight: FontWeight.bold,
     textDecorationLine: 'underline',
   },
-  timestamp: {
-    fontFamily: Fonts.body,
-    fontSize: FontSize.xs,
-    color: Colors.textMuted,
-    marginTop: 5,
-    alignSelf: 'flex-end',
-    fontVariant: ['tabular-nums'],
-  },
-  ownTimestamp: { color: 'rgba(255,255,255,0.72)' },
   chatImage: { width: 220, height: 220, borderRadius: Radius.md, marginVertical: 2 },
+  chatImageBare: { width: 220, height: 220, borderRadius: Radius.md, borderWidth: 1, borderColor: Colors.border },
   // Quoted reply strip inside a bubble
   replyStrip: {
     borderLeftWidth: 3,
@@ -1420,7 +1816,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     alignSelf: 'stretch',
     paddingHorizontal: Spacing.md,
     borderRadius: Radius.md,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.borderStrong,
   },
   replyBtnText: {
@@ -1458,6 +1854,15 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     marginHorizontal: Spacing.xs,
   },
   reactionsRowOwn: { justifyContent: 'flex-end' },
+  footnote: { fontFamily: Fonts.body, fontSize: FontSize.xs, color: Colors.textMuted, marginTop: 2 },
+  footnoteOwn: { alignSelf: 'flex-end' },
+  jumpLatest: {
+    position: 'absolute', right: Spacing.md, bottom: 84, zIndex: 20,
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    paddingHorizontal: 12, height: 36, minWidth: 36, justifyContent: 'center',
+    backgroundColor: Colors.primary, borderRadius: Radius.round,
+  },
+  jumpLatestText: { color: Colors.background, fontSize: FontSize.xs, fontWeight: FontWeight.heavy },
   reactionPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1466,7 +1871,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     paddingVertical: 4,
     borderRadius: Radius.full,
     backgroundColor: Colors.surfaceRaised,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
   },
   reactionPillActive: { backgroundColor: Colors.primaryDim, borderColor: Colors.primaryBorder },
@@ -1497,9 +1902,9 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   mentionAvatar: {
     width: 36,
     height: 36,
-    borderRadius: Radius.full,
+    borderRadius: Radius.round,
     backgroundColor: Colors.background,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1538,7 +1943,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     height: 72,
     borderRadius: Radius.full,
     backgroundColor: Colors.surfaceRaised,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1560,7 +1965,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   },
   pickerCard: {
     backgroundColor: Colors.backgroundAlt,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.borderStrong,
     borderRadius: Radius.md,
     padding: Spacing.md,
@@ -1588,7 +1993,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     height: 44,
     borderRadius: Radius.md,
     backgroundColor: Colors.surfaceRaised,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1606,7 +2011,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.xs + 4,
     borderRadius: Radius.md,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.borderStrong,
     backgroundColor: Colors.errorDim,
   },

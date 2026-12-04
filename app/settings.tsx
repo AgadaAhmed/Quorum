@@ -14,16 +14,20 @@ import { useRouter } from 'expo-router';
 import { useToast } from '../components/Toast';
 import { signOut, deleteUser, sendPasswordResetEmail } from 'firebase/auth';
 import { doc, onSnapshot, updateDoc, deleteDoc } from 'firebase/firestore';
+import { subscribePrivateProfile } from '../lib/privateProfile';
 import * as Haptics from 'expo-haptics';
 import { auth, db } from '../lib/firebase';
 import ThemePicker from '../components/ThemePicker';
-import Tutorial from '../components/tutorial/Tutorial';
 import ScreenWrapper from '../components/ScreenWrapper';
 import { FontSize, FontWeight, Spacing, Radius, Fonts, type ThemePalette } from '../lib/theme';
 import { useTheme, useThemedStyles } from '../lib/ThemeContext';
 import { Ionicons } from '@expo/vector-icons';
 import { SUPPORT_EMAIL, PRIVACY_URL, TERMS_URL, supportMailto } from '../lib/support';
 import { getPushDiagnostics, registerPushToken, type PushDiagnostics } from '../lib/push';
+import DateTimePicker from '@react-native-community/datetimepicker';
+import { DEFAULT_QUIET, fromHhmm, quietFrom, toHhmm, type QuietHours } from '../lib/quietCore';
+import { saveQuietHours } from '../lib/quiet';
+import { calendarClashesOn, setCalendarClashes } from '../lib/calendarBusy';
 
 type IconName = keyof typeof Ionicons.glyphMap;
 
@@ -33,11 +37,37 @@ const APP_VERSION = 'Quorum v1.0.0';
 const FLEX_1 = { flex: 1 } as const;
 const HEADER_SPACER = { width: 36 } as const;
 
+// Push categories people can turn off one by one (users/{uid}.notificationPrefs;
+// absent = on). The Cloud Functions check these before sending.
+type NotifCategory = 'messages' | 'votes' | 'nudges' | 'reminders' | 'waitlist' | 'oneMoreYes' | 'free' | 'weekly' | 'ideas'
+  | 'recap' | 'chipIn' | 'weather' | 'lifts' | 'birthdays' | 'drops';
+const NOTIF_CATEGORIES: { key: NotifCategory; label: string; description: string; icon: IconName }[] = [
+  { key: 'messages', label: 'Chat messages', description: 'Direct messages and plan group chats', icon: 'chatbubbles-outline' },
+  { key: 'votes', label: 'Votes on your plans', description: 'When someone in a plan says they’re in', icon: 'thumbs-up-outline' },
+  { key: 'reminders', label: 'Plan reminders', description: 'The day before at 18:00, and 2 hours before', icon: 'alarm-outline' },
+  { key: 'nudges', label: 'Nudges from friends', description: 'When someone in a plan is waiting on your answer', icon: 'hand-left-outline' },
+  { key: 'oneMoreYes', label: '"1 more yes" alerts', description: 'When a plan you’re in is one yes away', icon: 'flash-outline' },
+  { key: 'waitlist', label: 'Waitlist spots', description: 'When a spot opens and you move in', icon: 'hourglass-outline' },
+  { key: 'free', label: 'Friends free too', description: 'When friends are free the same night or weekend as you', icon: 'sunny-outline' },
+  { key: 'weekly', label: 'Thursday weekend nudge', description: '“What’s the weekend plan?” on Thursday evenings', icon: 'calendar-outline' },
+  { key: 'ideas', label: 'Ideas taking off', description: 'When enough friends would go to an idea', icon: 'bulb-outline' },
+  { key: 'recap', label: 'Recaps & photos', description: '“Did it happen?”, new photos in the album, squad streaks', icon: 'images-outline' },
+  { key: 'chipIn', label: 'Chip in', description: 'When a host sets up chip in or reminds you to pay', icon: 'cash-outline' },
+  { key: 'weather', label: 'Weather heads-ups', description: 'The afternoon before, when rain’s likely for a plan you’re in', icon: 'rainy-outline' },
+  { key: 'lifts', label: 'Lifts', description: 'When someone takes a seat in your car, or your lift changes', icon: 'car-outline' },
+  { key: 'birthdays', label: 'Friends’ birthdays', description: 'Two weeks before a friend’s birthday, so you can plan something', icon: 'gift-outline' },
+  { key: 'drops', label: 'Moment drops', description: '“2 minutes to snap it”, once during a plan you’re at', icon: 'camera-outline' },
+];
+
 export default function SettingsScreen() {
   const router = useRouter();
   const { showToast } = useToast();
 
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+  const [notifPrefs, setNotifPrefs] = useState<Record<NotifCategory, boolean>>({
+    messages: true, votes: true, nudges: true, reminders: true, waitlist: true, oneMoreYes: true,
+    free: true, weekly: true, ideas: true, recap: true, chipIn: true, weather: true, lifts: true, birthdays: true, drops: true,
+  });
   const [showInSearch, setShowInSearch] = useState(true);
   const [showLocation, setShowLocation] = useState(true);
   const [allowDMs, setAllowDMs] = useState(true);
@@ -46,7 +76,16 @@ export default function SettingsScreen() {
   const [pushDiag, setPushDiag] = useState<PushDiagnostics | null>(null);
   const [hasToken, setHasToken] = useState(false);
   const [reRegistering, setReRegistering] = useState(false);
-  const [showTutorial, setShowTutorial] = useState(false);
+  const [quiet, setQuiet] = useState<QuietHours>(DEFAULT_QUIET);
+  const [pickingQuiet, setPickingQuiet] = useState<'from' | 'to' | null>(null);
+  const [calendarOn, setCalendarOn] = useState(false);
+  useEffect(() => { calendarClashesOn().then(setCalendarOn); }, []);
+  const onToggleCalendar = useCallback(async (v: boolean) => {
+    Haptics.selectionAsync();
+    const r = await setCalendarClashes(v);
+    if (r === 'denied') showToast('Allow calendar access for Quorum in your phone settings', 'error');
+    setCalendarOn(r === 'on');
+  }, [showToast]);
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
 
@@ -65,13 +104,37 @@ export default function SettingsScreen() {
     const unsub = onSnapshot(doc(db, 'users', uid), (snap) => {
       const data = snap.data();
       setNotificationsEnabled(data?.notificationsEnabled !== false);
+      const prefs = data?.notificationPrefs || {};
+      setNotifPrefs({
+        messages: prefs.messages !== false,
+        votes: prefs.votes !== false,
+        nudges: prefs.nudges !== false,
+        reminders: prefs.reminders !== false,
+        waitlist: prefs.waitlist !== false,
+        oneMoreYes: prefs.oneMoreYes !== false,
+        free: prefs.free !== false,
+        weekly: prefs.weekly !== false,
+        ideas: prefs.ideas !== false,
+        recap: prefs.recap !== false,
+        chipIn: prefs.chipIn !== false,
+        weather: prefs.weather !== false,
+        lifts: prefs.lifts !== false,
+        birthdays: prefs.birthdays !== false,
+        drops: prefs.drops !== false,
+      });
       setShowInSearch(data?.showInSearch !== false);
       setShowLocation(data?.showLocation ?? true);
       setAllowDMs(data?.allowDMs !== false);
       setPrivateProfile(data?.privateProfile ?? false);
-      setHasToken(!!data?.pushToken);
     });
-    return unsub;
+    const unsubPriv = subscribePrivateProfile(uid, (p) => {
+      setHasToken(!!(p.fcmToken || p.pushToken));
+      setQuiet(quietFrom(p.quietHours));
+    });
+    return () => {
+      unsub();
+      unsubPriv();
+    };
   }, [uid]);
 
   // Read current push permission/support for the diagnostic status line.
@@ -126,6 +189,38 @@ export default function SettingsScreen() {
   const onToggleNotifications = useCallback(
     (v: boolean) => updatePref('notificationsEnabled', v, setNotificationsEnabled),
     [updatePref],
+  );
+
+  const onToggleCategory = useCallback(
+    async (key: NotifCategory, value: boolean) => {
+      if (!uid) return;
+      Haptics.selectionAsync();
+      setNotifPrefs((p) => ({ ...p, [key]: value }));
+      try {
+        await updateDoc(doc(db, 'users', uid), { [`notificationPrefs.${key}`]: value });
+      } catch {
+        setNotifPrefs((p) => ({ ...p, [key]: !value }));
+        showToast('Failed to save setting', 'error');
+      }
+    },
+    [uid, showToast],
+  );
+
+  // Quiet hours live in private/info (only you see them); the server holds pushes back.
+  const onQuietChange = useCallback(
+    async (next: QuietHours) => {
+      if (!uid) return;
+      Haptics.selectionAsync();
+      const before = quiet;
+      setQuiet(next);
+      try {
+        await saveQuietHours(uid, next);
+      } catch {
+        setQuiet(before);
+        showToast('Failed to save setting', 'error');
+      }
+    },
+    [uid, quiet, showToast],
   );
 
   const onToggleDMs = useCallback(
@@ -256,7 +351,7 @@ export default function SettingsScreen() {
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {/* Appearance */}
         <Text style={styles.sectionLabel}>Appearance</Text>
-        <View style={styles.section}>
+        <View style={[styles.section, styles.sectionPadded]}>
           <ThemePicker />
         </View>
 
@@ -278,6 +373,73 @@ export default function SettingsScreen() {
             onPress={handleReRegister}
             disabled={reRegistering}
           />
+          {notificationsEnabled && (
+            <>
+              <View style={styles.divider} />
+              <SettingRow
+                label="Quiet hours"
+                description={quiet.on
+                  ? `No notifications ${quiet.from}–${quiet.to}, except SOS and plans happening tonight`
+                  : 'Pause notifications at night, except SOS and plans happening tonight'}
+                value={quiet.on}
+                onValueChange={(v: boolean) => onQuietChange({ ...quiet, on: v })}
+                icon="moon-outline"
+              />
+              {quiet.on && (
+                <View style={styles.quietTimes}>
+                  {(['from', 'to'] as const).map((which) => (
+                    <TouchableOpacity
+                      key={which}
+                      style={styles.quietChip}
+                      onPress={() => setPickingQuiet(which)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${which === 'from' ? 'Quiet from' : 'Quiet until'} ${quiet[which]}. Change`}
+                    >
+                      <Text style={styles.quietChipLabel}>{which === 'from' ? 'FROM' : 'UNTIL'}</Text>
+                      <Text style={styles.quietChipTime}>{quiet[which]}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
+              {pickingQuiet && (
+                <DateTimePicker
+                  value={fromHhmm(quiet[pickingQuiet])}
+                  mode="time"
+                  is24Hour
+                  onChange={(e, d) => {
+                    const which = pickingQuiet;
+                    setPickingQuiet(null);
+                    if (e.type === 'set' && d) onQuietChange({ ...quiet, [which]: toHhmm(d) });
+                  }}
+                />
+              )}
+            </>
+          )}
+          {notificationsEnabled &&
+            NOTIF_CATEGORIES.map((c) => (
+              <React.Fragment key={c.key}>
+                <View style={styles.divider} />
+                <SettingRow
+                  label={c.label}
+                  description={c.description}
+                  value={notifPrefs[c.key]}
+                  onValueChange={(v: boolean) => onToggleCategory(c.key, v)}
+                  icon={c.icon}
+                />
+              </React.Fragment>
+            ))}
+        </View>
+
+        {/* Privacy */}
+        <Text style={styles.sectionLabel}>Privacy</Text>
+        <View style={styles.section}>
+          <SettingRow
+            label="Calendar clashes"
+            description="Mark plans and times that clash with your phone’s calendar. Your calendar never leaves your phone."
+            value={calendarOn}
+            onValueChange={onToggleCalendar}
+            icon="calendar-clear-outline"
+          />
           <View style={styles.divider} />
           <SettingRow
             label="Appear in Search"
@@ -286,11 +448,7 @@ export default function SettingsScreen() {
             onValueChange={onToggleSearch}
             icon="eye-outline"
           />
-        </View>
-
-        {/* Privacy */}
-        <Text style={styles.sectionLabel}>Privacy</Text>
-        <View style={styles.section}>
+          <View style={styles.divider} />
           <SettingRow
             label="Show location on profile"
             description="Display your city publicly"
@@ -316,16 +474,21 @@ export default function SettingsScreen() {
           />
         </View>
 
+        {/* Safety */}
+        <Text style={styles.sectionLabel}>Safety</Text>
+        <View style={styles.section}>
+          <ActionRow
+            icon="shield-outline"
+            label="SOS contacts"
+            description="Up to 3 friends who see your live location if you hold SOS"
+            onPress={() => router.push('/sos-contacts' as any)}
+            emphasize
+          />
+        </View>
+
         {/* Help & About */}
         <Text style={styles.sectionLabel}>Help & About</Text>
         <View style={styles.section}>
-          <ActionRow
-            icon="play-circle-outline"
-            label="Replay tutorial"
-            description="Swipes, holds and the basics"
-            onPress={() => setShowTutorial(true)}
-          />
-          <View style={styles.divider} />
           <ActionRow
             icon="mail-outline"
             label="Contact Support"
@@ -397,7 +560,6 @@ export default function SettingsScreen() {
 
         <Text style={styles.version}>{APP_VERSION}</Text>
       </ScrollView>
-      <Tutorial visible={showTutorial} onDone={() => setShowTutorial(false)} />
     </ScreenWrapper>
   );
 }
@@ -534,6 +696,8 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderColor: Colors.borderStrong,
     overflow: 'hidden',
   },
+  // The theme tiles line up with the rest of the screen's content.
+  sectionPadded: { paddingHorizontal: Spacing.container - Spacing.xs },
   divider: { height: 1, backgroundColor: Colors.border, marginLeft: Spacing.container + Spacing.md + Spacing.sm },
 
   // ── Danger zone (carries caution via weight + accent, not hue) ──────────
@@ -563,6 +727,34 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     paddingHorizontal: Spacing.container,
     marginTop: Spacing.sm,
     lineHeight: 17,
+  },
+
+  // ── Quiet hours times ───────────────────────────────────────────────────
+  quietTimes: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.container,
+    paddingBottom: Spacing.gutter,
+    paddingLeft: Spacing.container + 24 + Spacing.sm,
+  },
+  quietChip: {
+    borderWidth: 2,
+    borderColor: Colors.borderStrong,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.xs,
+    minWidth: 96,
+  },
+  quietChipLabel: {
+    fontFamily: Fonts.bodyBold,
+    fontSize: FontSize.xs,
+    color: Colors.textMuted,
+    letterSpacing: 1.2,
+  },
+  quietChipTime: {
+    fontFamily: Fonts.headingBold,
+    fontSize: FontSize.lg,
+    color: Colors.text,
+    fontVariant: ['tabular-nums'],
   },
 
   // ── Icons ───────────────────────────────────────────────────────────────

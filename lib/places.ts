@@ -1,8 +1,10 @@
 // Client-side Places helpers. Pure logic only in this file's top section;
 // the network wrapper (searchPlaces / placePhotoUrl) follows below.
 
+import type { VenueDetails } from './venueCore';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from './firebase';
+import type { LatLng } from './geo';
 
 export interface PlaceReview {
   author: string;
@@ -11,10 +13,14 @@ export interface PlaceReview {
   relativeTime: string;
 }
 
-export interface Place {
+/** Price, hours, access and booking come from lib/venueCore's VenueDetails (Phase 5). */
+export interface Place extends VenueDetails {
   placeId: string;
   name: string;
   address: string;
+  area?: string;         // suburb, from Google's address components (region tags)
+  city?: string;
+  region?: string;
   lat: number;
   lng: number;
   category: string;      // mapped app category ('' if none)
@@ -22,6 +28,7 @@ export interface Place {
   userRatingCount?: number; // how many Google ratings back the score
   reviews?: PlaceReview[];  // up to 3 recent reviews from Google
   photoRef?: string;     // Google photo resource name, resolved via the proxy
+  thumbUrl?: string;     // small ready-to-use photo (search-as-you-type results only)
   featured?: boolean;    // Feature B hook — always false in Plan A
   source: 'google';
 }
@@ -45,25 +52,110 @@ export function titleForTime(venueName: string, when: Date): string {
 
 /** Map Google Places (New) type strings to Quorum's plan categories.
  *  Returns '' when nothing matches (plan category then left blank). */
+const GAMES = ['video_arcade', 'amusement_center', 'bowling_alley', 'go_karting_venue', 'miniature_golf_course',
+  'indoor_golf_course', 'paintball_center', 'adventure_sports_center', 'indoor_playground', 'ice_skating_rink'];
 export function mapGoogleTypesToCategory(types: string[] = []): string {
   const t = new Set(types || []);
-  if (t.has('bar') || t.has('night_club')) return 'Party';
+  const any = (list: string[]) => list.some((x) => t.has(x));
+  if (t.has('movie_theater')) return 'Movies';
+  if (any(GAMES)) return 'Gaming';
+  if (any(['live_music_venue', 'concert_hall', 'philharmonic_hall', 'opera_house'])) return 'Music';
+  if (any(['bar', 'night_club', 'pub', 'karaoke', 'comedy_club', 'wine_bar', 'cocktail_bar'])) return 'Party';
   if (t.has('restaurant') || t.has('cafe') || t.has('bakery') || t.has('meal_takeaway') || t.has('food')) return 'Food';
   if (t.has('gym') || t.has('stadium') || t.has('sports_complex')) return 'Sports';
-  if (t.has('art_gallery') || t.has('museum')) return 'Art';
-  if (t.has('movie_theater') || t.has('amusement_park') || t.has('bowling_alley')) return 'Party';
+  if (any(['art_gallery', 'museum', 'performing_arts_theater'])) return 'Art';
   if (t.has('library') || t.has('university') || t.has('book_store')) return 'Study';
-  if (t.has('tourist_attraction') || t.has('park') || t.has('lodging')) return 'Travel';
+  if (any(['tourist_attraction', 'park', 'zoo', 'aquarium', 'amusement_park', 'water_park', 'lodging'])) return 'Travel';
   return '';
 }
 
-export interface LatLng { lat: number; lng: number; }
+export type { LatLng } from './geo';
 
 // Session cache of venue searches, keyed by rounded location + category (the
 // same ~110m granularity the server cache uses). Re-opening the Places tab, the
 // map, or the Discover carousel at the same spot then skips the function
 // round-trip (and its cold start) entirely. Empty/failed results aren't cached.
 const searchCache = new Map<string, Promise<Place[]>>();
+
+/** Proxy row → Place (adds the app `category`). */
+function toPlace(p: any): Place {
+  return {
+    placeId: p.placeId,
+    name: p.name,
+    address: p.address || '',
+    area: p.area || undefined,
+    city: p.city || undefined,
+    region: p.region || undefined,
+    lat: p.lat,
+    lng: p.lng,
+    category: p.category || mapGoogleTypesToCategory(p.types || []),
+    rating: typeof p.rating === 'number' ? p.rating : undefined,
+    userRatingCount: typeof p.userRatingCount === 'number' ? p.userRatingCount : undefined,
+    reviews: Array.isArray(p.reviews) ? (p.reviews as PlaceReview[]) : undefined,
+    photoRef: p.photoRef || undefined,
+    thumbUrl: p.thumbUrl || undefined,
+    featured: !!p.featured,
+    source: 'google' as const,
+    priceLevel: typeof p.priceLevel === 'number' ? p.priceLevel : null,
+    hours: Array.isArray(p.hours) ? p.hours : null,
+    utcOffset: typeof p.utcOffset === 'number' ? p.utcOffset : null,
+    kids: typeof p.kids === 'boolean' ? p.kids : null,
+    dogs: typeof p.dogs === 'boolean' ? p.dogs : null,
+    wheelchair: typeof p.wheelchair === 'boolean' ? p.wheelchair : null,
+    reservable: typeof p.reservable === 'boolean' ? p.reservable : null,
+    website: typeof p.website === 'string' ? p.website : null,
+    phone: typeof p.phone === 'string' ? p.phone : null,
+    closedDown: p.closedDown === true,
+  };
+}
+
+// Every place loaded this session, so typing in search matches them instantly
+// while the server query is in flight (same as the website).
+const seen = new Map<string, Place>();
+function remember(rows: Place[]) {
+  for (const r of rows) seen.set(r.placeId, { ...seen.get(r.placeId), ...r });
+}
+const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+/** Instant matches from places already loaded (name first, then region/address). */
+export function localMatches(q: string, limit = 5): Place[] {
+  const t = norm(q.trim());
+  if (t.length < 2) return [];
+  const scored: [number, Place][] = [];
+  for (const p of seen.values()) {
+    const name = norm(p.name);
+    const where = norm(`${p.region ?? ''} ${p.address}`);
+    const score = name.startsWith(t) ? 3 : name.split(/\s+/).some((w) => w.startsWith(t)) ? 2 : name.includes(t) ? 1 : where.includes(t) ? 0.5 : 0;
+    if (score) scored.push([score, p]);
+  }
+  return scored.sort((a, b) => b[0] - a[0]).slice(0, limit).map(([, p]) => p);
+}
+
+const queryCache = new Map<string, Promise<Place[]>>();
+/** Search places by name (server-indexed text search, with thumbnails). Never throws. */
+export function queryPlaces(center: LatLng, q: string): Promise<Place[]> {
+  const t = q.toLowerCase().replace(/\s+/g, ' ').trim();
+  if (t.length < 2) return Promise.resolve([]);
+  const r = (n: number) => Math.round(n * 100) / 100;
+  const key = `${r(center.lat)},${r(center.lng)},${t}`;
+  const hit = queryCache.get(key);
+  if (hit) return hit;
+  const pending = (async () => {
+    try {
+      const res: any = await httpsCallable(functions, 'placesQuery')({ lat: center.lat, lng: center.lng, q: t });
+      const rows: Place[] = ((res?.data?.places) || []).map(toPlace);
+      remember(rows);
+      return rows;
+    } catch {
+      return [] as Place[];
+    }
+  })();
+  queryCache.set(key, pending);
+  pending.then((rows) => { if (!rows.length) queryCache.delete(key); });
+  return pending;
+}
+
+export { distanceKm } from './geo';
 
 /** Search venues near a point via the Cloud Function proxy. Maps raw proxy rows
  *  into Place objects (adds the app `category`). Never throws to the UI — returns
@@ -78,21 +170,9 @@ export function searchPlaces(center: LatLng, category = ''): Promise<Place[]> {
     try {
       const call = httpsCallable(functions, 'placesSearch');
       const res: any = await call({ lat: center.lat, lng: center.lng, category });
-      const rows: any[] = (res?.data?.places) || [];
-      return rows.map((p) => ({
-        placeId: p.placeId,
-        name: p.name,
-        address: p.address || '',
-        lat: p.lat,
-        lng: p.lng,
-        category: p.category || mapGoogleTypesToCategory(p.types || []),
-        rating: typeof p.rating === 'number' ? p.rating : undefined,
-        userRatingCount: typeof p.userRatingCount === 'number' ? p.userRatingCount : undefined,
-        reviews: Array.isArray(p.reviews) ? (p.reviews as PlaceReview[]) : undefined,
-        photoRef: p.photoRef || undefined,
-        featured: !!p.featured,
-        source: 'google' as const,
-      }));
+      const rows: Place[] = ((res?.data?.places) || []).map(toPlace);
+      remember(rows);
+      return rows;
     } catch (e) {
       console.warn('searchPlaces failed', e);
       return [];

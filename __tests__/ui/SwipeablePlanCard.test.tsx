@@ -1,3 +1,4 @@
+jest.mock('../../lib/peopleCache', () => ({ usePeople: () => ({}) }));
 import React from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react-native';
 import SwipeablePlanCard from '../../components/home/SwipeablePlanCard';
@@ -52,19 +53,19 @@ describe('SwipeablePlanCard', () => {
   it('shows title, meta, and quorum percentage', () => {
     renderCard();
     expect(screen.getByText('Karaoke Night')).toBeOnTheScreen();
-    expect(screen.getByText('Friday, July 18')).toBeOnTheScreen();
-    expect(screen.getByText('Downtown')).toBeOnTheScreen();
-    // 2 of 4 votes; both the card label and QuorumProgressBar show the percentage
-    expect(screen.getAllByText('50%').length).toBeGreaterThanOrEqual(1);
+    // Date and place share one line, like the website's list rows.
+    expect(screen.getByText('Friday, July 18 · Downtown')).toBeOnTheScreen();
+    // 2 of 4 votes, shown once (by QuorumProgressBar)
+    expect(screen.getByLabelText('50 percent of quorum')).toBeOnTheScreen();
     expect(screen.getByText('MUSIC • ACTIVE')).toBeOnTheScreen();
   });
 
   it('labels the card for participants vs the creator', () => {
     renderCard();
-    expect(screen.getByText('View Details →')).toBeOnTheScreen();
+    expect(screen.getByLabelText('View plan: Karaoke Night')).toBeOnTheScreen();
 
     renderCard({ uid: 'creator1' });
-    expect(screen.getByText('Manage Plan →')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Manage plan: Karaoke Night')).toBeOnTheScreen();
   });
 
   it('reflects confirmed and archived status', () => {

@@ -35,8 +35,10 @@ export default function PlanCover({
 }: Props) {
   const [url, setUrl] = useState<string | null>(null);
   const hasCustom = !!(coverGifUrl || coverImageUrl || coverStillUrl);
-  // GIF covers animate on the big hero, but stay a still frame in list cards.
-  const animated = variant === 'hero';
+  // GIF covers animate wherever they're big enough to see — the hero and the
+  // Home/Discover list cards (they read as a static PNG otherwise). Only tiny
+  // thumbnails stay on the still frame.
+  const animated = variant !== 'thumb';
 
   useEffect(() => {
     let cancelled = false;

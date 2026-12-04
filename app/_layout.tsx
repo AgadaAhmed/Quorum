@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Platform, StyleSheet, Text, View } from 'react-native';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { ThemeProvider, useTheme, useThemeControls, useThemedStyles } from '../lib/ThemeContext';
+import { authRedirect } from '../lib/authRedirect';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -11,12 +12,20 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { THEME_META, type ThemePalette } from '../lib/theme';
 import { ToastProvider } from '../components/Toast';
+import { LiveLocationProvider } from '../lib/liveLocation';
 import ErrorBoundary from '../components/ErrorBoundary';
 import OfflineBanner from '../components/OfflineBanner';
-import QuorumMark from '../components/motion/QuorumMark';
+import AppLogo from '../components/AppLogo';
 import { initErrorReporting } from '../lib/sentry';
 import { RC_API_KEY_IOS, RC_API_KEY_ANDROID } from '../lib/subscription';
 import { registerPushToken } from '../lib/push';
+import { takePendingInvite } from '../lib/pendingInvite';
+// Imported for their side effect too: they define the SOS and "on my way"
+// background-location tasks at startup, which the OS needs before it can
+// deliver locations to them.
+import '../lib/sos';
+import '../lib/onMyWay';
+import SosWatcher from '../components/sos/SosWatcher';
 
 // Initialize crash reporting as early as possible (inert without a DSN).
 initErrorReporting();
@@ -24,6 +33,8 @@ initErrorReporting();
 // Push notifications were removed from Expo Go in SDK 53.
 // Only load expo-notifications in standalone/production builds.
 const isExpoGo = Constants.appOwnership === 'expo';
+// RevenueCat is native-only (on web it throws without a Web Billing key).
+const noPurchases = isExpoGo || Platform.OS === 'web';
 
 if (!isExpoGo) {
   // Dynamic require avoids the module-level side-effect that crashes Expo Go
@@ -54,9 +65,9 @@ function SplashScreen() {
 
   return (
     <View style={splashStyles.container}>
-      {/* Same living mark as the login screen, so launch → sign-in is one continuous object. */}
+      {/* The app icon, same as the login screen, so launch → sign-in is one continuous object. */}
       <Animated.View style={{ transform: [{ scale }], opacity }}>
-        <QuorumMark size={148} />
+        <AppLogo size={128} />
       </Animated.View>
       <Animated.View style={[{ alignItems: 'center', gap: 6 }, { opacity }]}>
         <Text style={splashStyles.appName}>Quorum</Text>
@@ -82,9 +93,10 @@ function RootNavigator() {
   const [profileComplete, setProfileComplete] = useState<boolean | undefined>(undefined);
   const router = useRouter();
   const segments = useSegments();
+  const inviteChecked = useRef(false);
 
   useEffect(() => {
-    if (isExpoGo) return;
+    if (noPurchases) return;
     // Lazy require: react-native-purchases is a native module absent from Expo
     // Go; a top-level import would crash the app on launch there.
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -101,11 +113,11 @@ function RootNavigator() {
         // Identify the user to RevenueCat so its app_user_id == Firebase uid.
         // The revenuecatWebhook keys on app_user_id to write the correct user's
         // subscriptionTier; without this it would use an anonymous id.
-        if (!isExpoGo) {
+        if (!noPurchases) {
           // eslint-disable-next-line @typescript-eslint/no-require-imports
           require('react-native-purchases').default.logIn(u.uid).catch(() => {});
         }
-      } else if (!isExpoGo) {
+      } else if (!noPurchases) {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         require('react-native-purchases').default.logOut().catch(() => {});
       }
@@ -133,40 +145,61 @@ function RootNavigator() {
 
   useEffect(() => {
     if (user === undefined) return;
-    const inAuth = segments[0] === '(auth)';
-    const inTabs = segments[0] === '(tabs)';
-    const onCompleteProfile = inAuth && (segments[1] as string) === 'complete-profile';
-    // These are valid authenticated routes — don't redirect away from them
-    const inModal = ['plan-detail', 'create-plan', 'chat', 'social', 'settings', 'user-profile', 'join', 'customize-profile', 'inbox'].includes(segments[0] as string);
-
-    if (!user) {
-      if (!inAuth) router.replace('/(auth)/login');
-      return;
-    }
-    // Signed in — wait until we know whether a profile doc exists.
-    if (profileComplete === undefined) return;
-    if (!profileComplete) {
-      if (!onCompleteProfile) router.replace('/(auth)/complete-profile' as any);
-      return;
-    }
-    // Signed in with a complete profile.
-    if (inAuth) {
-      router.replace('/(tabs)');
-    } else if (!inTabs && !inModal) {
-      router.replace('/(tabs)');
-    }
+    const to = authRedirect({ signedIn: !!user, profileComplete, segments });
+    if (to) router.replace(to as any);
   }, [user, profileComplete, segments, router]);
+
+  // Finish an invite link that was opened while signed out (the join screen
+  // parked its code). Runs once per sign-in, after the profile is complete,
+  // wherever sign-in navigated to.
+  useEffect(() => {
+    if (!user || profileComplete !== true) {
+      inviteChecked.current = false;
+      return;
+    }
+    if (inviteChecked.current) return;
+    inviteChecked.current = true;
+    takePendingInvite().then((code) => {
+      if (code) router.push(`/join/${code}` as any);
+    });
+  }, [user, profileComplete, router]);
 
   useEffect(() => {
     if (isExpoGo) return;
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const Notifications = require('expo-notifications');
     const sub = Notifications.addNotificationResponseReceivedListener((response: any) => {
-      const data = response.notification.request.content.data || {};
+      // Expo pushes carry the payload in content.data; notifications FCM showed
+      // while the app was closed carry it on the remote message instead.
+      const request = response.notification.request;
+      const contentData = request.content?.data;
+      const data =
+        (contentData && Object.keys(contentData).length ? contentData : request.trigger?.remoteMessage?.data) || {};
       const planId = data.planId as string | undefined;
       const type = data.type as string | undefined;
-      if (type === 'dm' && data.roomId) {
+      if (type === 'sos' && data.alertId) {
+        router.push({ pathname: '/sos-watch', params: { alert: data.alertId } } as any);
+      } else if (type === 'sos_ack' && data.alertId) {
+        router.push({ pathname: '/sos', params: { alert: data.alertId } } as any);
+      } else if (type === 'sos_request' || type === 'sos_contacts') {
+        router.push('/sos-contacts' as any);
+      } else if (type === 'dm' && data.roomId) {
         router.push({ pathname: '/chat', params: { roomId: data.roomId, kind: 'dm' } } as any);
+      } else if (type === 'free_match' || type === 'weekly') {
+        router.push('/planner' as any);
+      } else if (type === 'idea_ready') {
+        router.push({ pathname: '/ideas', params: data.ideaId ? { focus: String(data.ideaId) } : {} } as any);
+      } else if (type === 'plan_reminder_2h' && planId) {
+        // "2 hours to go. Tap if you're on your way." → straight to On my way.
+        router.push({ pathname: '/plan-detail', params: { id: planId, onMyWay: '1' } });
+      } else if (type === 'wrapped') {
+        router.push('/wrapped' as any);
+      } else if (type === 'birthday' && data.birthdayUid) {
+        router.push({ pathname: '/create-plan', params: { surpriseFor: String(data.birthdayUid) } } as any);
+      } else if (type === 'streak' && data.squadId) {
+        router.push({ pathname: '/squad', params: { id: String(data.squadId) } } as any);
+      } else if ((type === 'album' || type === 'memory') && planId) {
+        router.push({ pathname: '/plan-detail', params: { id: planId, tab: 'Moments' } });
       } else if (planId) {
         router.push({ pathname: '/plan-detail', params: { id: planId } });
       } else if (type === 'friend_request' || type === 'friend_accepted') {
@@ -193,8 +226,20 @@ function RootNavigator() {
         <Stack.Screen name="customize-profile" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="inbox" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="join/[code]" options={{ animation: 'slide_from_bottom', presentation: 'modal' }} />
+        <Stack.Screen name="sos" options={{ animation: 'fade', gestureEnabled: false }} />
+        <Stack.Screen name="sos-watch" options={{ animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="sos-contacts" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="planner" options={{ animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="ideas" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="squads" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="squad" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="balances" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="balance" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="history" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="wrapped" options={{ animation: 'slide_from_right' }} />
       </Stack>
       <OfflineBanner />
+      {user && profileComplete ? <SosWatcher uid={user.uid} /> : null}
     </>
   );
 }
@@ -206,7 +251,9 @@ export default function RootLayout() {
         <ThemeProvider>
           <SafeAreaProvider>
             <ToastProvider>
-              <RootNavigator />
+              <LiveLocationProvider>
+                <RootNavigator />
+              </LiveLocationProvider>
             </ToastProvider>
           </SafeAreaProvider>
         </ThemeProvider>

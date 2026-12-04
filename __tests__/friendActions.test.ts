@@ -1,12 +1,14 @@
 // Keep the module import side-effect-free: stub the Firebase app + SDK (whose
 // ESM Jest doesn't transform). We only exercise the pure canSendFriendRequest.
-jest.mock('../lib/firebase', () => ({ db: {} }));
+jest.mock('../lib/firebase', () => ({ db: {}, functions: {} }));
 jest.mock('firebase/firestore', () => ({
+  arrayRemove: jest.fn(),
   arrayUnion: jest.fn(),
   doc: jest.fn(),
   getDoc: jest.fn(),
-  updateDoc: jest.fn(),
+  writeBatch: jest.fn(),
 }));
+jest.mock('firebase/functions', () => ({ httpsCallable: jest.fn() }));
 
 import { canSendFriendRequest } from '../lib/friendActions';
 

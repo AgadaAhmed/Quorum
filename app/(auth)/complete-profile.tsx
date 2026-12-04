@@ -20,8 +20,8 @@ import { Fonts, FontSize, FontWeight, Radius, Spacing, type ThemePalette } from 
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
 import AnimatedButton from '../../components/AnimatedButton';
 import TermsCheckbox from '../../components/TermsCheckbox';
+import { USERNAME_RULE, USERNAME_RE } from '../../lib/username';
 
-const USERNAME_RE = /^[a-zA-Z0-9_]+$/;
 
 // First-time social/phone sign-ins land here: they have a Firebase auth user but
 // no users/{uid} profile doc yet. We collect the same required fields the email
@@ -114,7 +114,7 @@ export default function CompleteProfileScreen() {
       return;
     }
     if (!USERNAME_RE.test(trimmedUsername)) {
-      setError('Username can only contain letters, numbers, and underscores');
+      setError(USERNAME_RULE);
       return;
     }
     if (!country) {
@@ -144,7 +144,8 @@ export default function CompleteProfileScreen() {
         displayName: trimmedDisplayName,
         username: trimmedUsername,
         usernameLower: trimmedUsername.toLowerCase(),
-        email: current.email || '',
+        // No email here: this doc is readable by every signed-in user, and
+        // Firebase Auth already holds it.
         country: country?.name || countryCode,
         countryCode,
         city,
@@ -381,7 +382,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     backgroundColor: Colors.background,
     borderRadius: Radius.md,
     padding: Spacing.md,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
     gap: Spacing.sm,
   },
@@ -393,7 +394,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderRadius: Radius.md,
     paddingHorizontal: Spacing.gutter,
     paddingVertical: 14,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: Colors.border,
     minHeight: 56,
   },
@@ -425,7 +426,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   },
   cityDropdown: {
     backgroundColor: Colors.surface,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
     borderRadius: Radius.md,
     overflow: 'hidden',
@@ -467,7 +468,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     borderRadius: Radius.sm,
     paddingHorizontal: Spacing.sm,
     paddingVertical: 10,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.borderStrong,
   },
   errorText: { color: Colors.error, fontSize: FontSize.sm, fontWeight: FontWeight.medium, flex: 1 },

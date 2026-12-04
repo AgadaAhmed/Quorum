@@ -1,11 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
-  Animated,
   FlatList,
   Image,
   RefreshControl,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -33,13 +33,21 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { auth, db } from '../../lib/firebase';
 import ScreenWrapper from '../../components/ScreenWrapper';
 import { useToast } from '../../components/Toast';
-import Tutorial from '../../components/tutorial/Tutorial';
+import Intro from '../../components/Intro';
+import AppLogo from '../../components/AppLogo';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import CategoryPillRow from '../../components/CategoryPill';
 import FriendPlanCard from '../../components/home/FriendPlanCard';
+import FreeNowBar from '../../components/home/FreeNowBar';
+import WrappedBanner from '../../components/home/WrappedBanner';
+import { useNextPlanWidget } from '../../hooks/useNextPlanWidget';
 import PlanCardSkeleton from '../../components/home/PlanCardSkeleton';
 import SwipeablePlanCard from '../../components/home/SwipeablePlanCard';
 import ContextSheet from '../../components/home/ContextSheet';
+import WaitingDeck from '../../components/home/WaitingDeck';
+import EmptyState from '../../components/EmptyState';
+import { subscribeSquads } from '../../lib/hangouts';
+import { planPrefill, type Squad } from '../../lib/hangoutsCore';
 import { FirstRunEmptyState, FilteredEmptyState } from '../../components/home/EmptyStates';
 import {
   FILTER_PILLS,
@@ -48,17 +56,23 @@ import {
   StatusFilter,
   Plan,
   FriendPlan,
+  pickFriendPlans,
   getGreeting,
 } from '../../components/home/shared';
-import { FontSize, FontWeight, Radius, Shadow, Spacing, type ThemePalette } from '../../lib/theme';
+import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
+import { isPastPlan } from '../../lib/planExpiry';
+import { leavePlanFields, setRsvp } from '../../lib/rsvp';
+import { inviteShareMessage } from '../../lib/invite';
+import { awaitingMe, type RsvpChoice } from '../../lib/rsvpCore';
 import { Ionicons } from '@expo/vector-icons';
 import Avatar from '../../components/Avatar';
 import NotificationDot from '../../components/NotificationDot';
 import { useNotificationBadges } from '../../hooks/useNotificationBadges';
 
 const SWIPE_PEEK_KEY = 'quorum.swipePeekDone';
-// Bump when the tutorial changes enough that everyone should see it again.
+// Bump when the intro changes enough that everyone should see it again.
+// (Stored as users.tutorialVersion — the intro replaced the old tutorial.)
 const TUTORIAL_VERSION = 2;
 
 export default function HomeScreen() {
@@ -74,6 +88,7 @@ export default function HomeScreen() {
   const [filter, setFilter] = useState<StatusFilter>('all');
   const [search, setSearch] = useState('');
   const [uid, setUid] = useState(auth.currentUser?.uid || '');
+  useNextPlanWidget(plans, uid);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [friendPlans, setFriendPlans] = useState<FriendPlan[]>([]);
   const [contextPlan, setContextPlan] = useState<Plan | null>(null);
@@ -81,13 +96,13 @@ export default function HomeScreen() {
     auth.currentUser?.displayName || auth.currentUser?.email?.split('@')[0] || ''
   );
 
-  const contextSheetY = useRef(new Animated.Value(300)).current;
   const [photoURL, setPhotoURL] = useState<string | null>(
     auth.currentUser?.photoURL || null
   );
   // GIF/animated avatar fields — Home showed only uploaded avatars before.
   const [avatarGifUrl, setAvatarGifUrl] = useState<string | undefined>();
   const [avatarStillUrl, setAvatarStillUrl] = useState<string | undefined>();
+  const [decorationId, setDecorationId] = useState<string | null>(null);
 
   // ---- Auth (single listener feeds uid + display name + avatar) ----
   useEffect(() => {
@@ -110,6 +125,7 @@ export default function HomeScreen() {
       if (data?.avatarUrl) setPhotoURL(data.avatarUrl);
       setAvatarGifUrl(data?.avatarGifUrl || undefined);
       setAvatarStillUrl(data?.avatarStillUrl || undefined);
+      setDecorationId(data?.decorationId ?? null);
     });
     return unsub;
   }, [uid]);
@@ -120,7 +136,7 @@ export default function HomeScreen() {
     let active = true;
     getDoc(doc(db, 'users', uid))
       .then((snap) => {
-        // Versioned so a new tutorial is shown once to existing users too
+        // Versioned so a new intro is shown once to existing users too
         // (they already have onboardingDone from the old intro slides).
         if (active && snap.exists() && (snap.data()?.tutorialVersion ?? 0) < TUTORIAL_VERSION) {
           setShowOnboarding(true);
@@ -133,7 +149,7 @@ export default function HomeScreen() {
   }, [uid]);
 
   // ---- One-time swipe hint ----
-  // The first time real plans show up (and the tutorial isn't open), the top
+  // The first time real plans show up (and the intro isn't open), the top
   // card slides open to reveal its actions once, then springs back.
   const [peekFirst, setPeekFirst] = useState(false);
   const hasPlans = plans.length > 0;
@@ -197,23 +213,13 @@ export default function HomeScreen() {
             limit(30)
           )
         );
-        const results: FriendPlan[] = [];
-        friendPlanSnap.docs.forEach((d) => {
-          const data = d.data();
-          const participants: string[] = data.participants || [];
-          if (participants.includes(uid)) return;
-          const friendMatch = friendIds.find((fid) => participants.includes(fid));
-          if (friendMatch) {
-            results.push({
-              id: d.id,
-              title: data.title,
-              friendName: nameMap[friendMatch] || 'Friend',
-              status: data.status,
-              category: data.category,
-            });
-          }
-        });
-        if (active) setFriendPlans(results.slice(0, 8));
+        const picks = pickFriendPlans(
+          friendPlanSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+          uid,
+          friendIds,
+          nameMap,
+        );
+        if (active) setFriendPlans(picks);
       } catch {
         if (active) setFriendPlans([]);
       }
@@ -276,7 +282,13 @@ export default function HomeScreen() {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
       try {
         await updateDoc(doc(db, 'plans', planId), { archivedBy: arrayUnion(uid) });
-        showToast('Plan archived');
+        showToast('Plan archived', 'success', {
+          label: 'Undo',
+          onPress: () => {
+            updateDoc(doc(db, 'plans', planId), { archivedBy: arrayRemove(uid) })
+              .catch(() => showToast('Couldn’t undo', 'error'));
+          },
+        });
       } catch {
         showToast('Failed to archive plan', 'error');
       }
@@ -355,10 +367,7 @@ export default function HomeScreen() {
           onPress: async () => {
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
             try {
-              await updateDoc(doc(db, 'plans', item.id), {
-                participants: arrayRemove(uid),
-                votes: arrayRemove(uid),
-              });
+              await updateDoc(doc(db, 'plans', item.id), leavePlanFields(uid));
               showToast('Left plan');
             } catch {
               showToast('Failed to leave plan', 'error');
@@ -371,28 +380,15 @@ export default function HomeScreen() {
   );
 
   // ---- Context sheet ----
-  const showContextMenu = useCallback(
-    (plan: Plan) => {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-      setContextPlan(plan);
-      contextSheetY.setValue(300);
-      Animated.spring(contextSheetY, {
-        toValue: 0,
-        tension: 80,
-        friction: 12,
-        useNativeDriver: true,
-      }).start();
-    },
-    [contextSheetY]
-  );
-
-  const hideContextMenu = useCallback(() => {
-    Animated.timing(contextSheetY, {
-      toValue: 300,
-      duration: 200,
-      useNativeDriver: true,
-    }).start(() => setContextPlan(null));
-  }, [contextSheetY]);
+  const showContextMenu = useCallback((plan: Plan) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    setContextPlan(plan);
+  }, []);
+  const hideContextMenu = useCallback(() => setContextPlan(null), []);
+  const handleShareInvite = useCallback((p: Plan) => {
+    if (!p.inviteCode) return;
+    Share.share({ message: inviteShareMessage(p.title, p.inviteCode) }).catch(() => {});
+  }, []);
 
   // ---- Navigation helpers ----
   const openPlan = useCallback(
@@ -406,6 +402,25 @@ export default function HomeScreen() {
   );
   const openCreatePlan = useCallback(() => router.push('/create-plan'), [router]);
 
+  // The squad you planned with most recently (else your newest), for the
+  // empty state's "Plan something with …".
+  const [squads, setSquads] = useState<Squad[]>([]);
+  useEffect(() => (uid ? subscribeSquads(uid, setSquads) : undefined), [uid]);
+  const lastSquad = useMemo(() => {
+    const used = plans.map((p: any) => p.squadId as string | undefined).filter(Boolean);
+    return squads.find((s) => s.id === used[0])
+      ?? squads.find((s) => used.includes(s.id))
+      ?? [...squads].sort((a, b) => b.createdAtMs - a.createdAtMs)[0]
+      ?? null;
+  }, [plans, squads]);
+  const planWithSquad = useCallback(() => {
+    if (!lastSquad) { openCreatePlan(); return; }
+    router.push({
+      pathname: '/create-plan',
+      params: planPrefill({ invite: lastSquad.members.filter((m) => m !== uid), inviteLabel: `${lastSquad.name} squad`, squadId: lastSquad.id }),
+    } as any);
+  }, [lastSquad, uid, router, openCreatePlan]);
+
   // ---- Filtered + sorted list ----
   const filteredPlans = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -414,6 +429,8 @@ export default function HomeScreen() {
         const archived = p.archivedBy?.includes(uid) === true;
         if (filter === 'archived') return archived;
         if (archived) return false;
+        // Over plans move to History (profile → History); nothing is deleted.
+        if (isPastPlan(p)) return false;
         if (filter === 'all') return true;
         return p.status === filter;
       })
@@ -424,6 +441,8 @@ export default function HomeScreen() {
         return bPinned - aPinned;
       });
   }, [plans, filter, search, uid]);
+
+  const hasPastPlans = useMemo(() => plans.some((p) => isPastPlan(p)), [plans]);
 
   const keyExtractor = useCallback((item: Plan) => item.id, []);
 
@@ -468,63 +487,25 @@ export default function HomeScreen() {
 
   const showFriendCarousel = friendPlans.length > 0 && !search && filter === 'all';
 
-  // ------------------------------------------------------------------------
-  // Render
-  // ------------------------------------------------------------------------
-  return (
-    <ScreenWrapper>
-      <Tutorial visible={showOnboarding} onDone={handleOnboardingDone} />
+  // Plans waiting on your answer: the swipe deck at the top.
+  const waiting = useMemo(() => awaitingMe(plans, uid), [plans, uid]);
+  const handleAnswer = useCallback(async (p: Plan, choice: RsvpChoice) => {
+    try {
+      const { confirmed, next } = await setRsvp(p, uid, choice);
+      showToast(confirmed ? `"${p.title}" is on!` : next === 'in' ? "You're in" : next === 'out' ? "Marked can't make it" : 'Answer cleared');
+    } catch (e) {
+      showToast("Couldn't save that", 'error');
+      throw e;
+    }
+  }, [uid, showToast]);
 
-      {/* Header */}
-      <View style={styles.header}>
-        <View style={styles.headerRow}>
-          <Text style={styles.appTitle}>Quorum</Text>
-          <View style={styles.headerActions}>
-            <TouchableOpacity
-              style={[styles.iconBtn, styles.iconBtnGhost]}
-              onPress={() => router.push('/social' as any)}
-              activeOpacity={0.7}
-              accessibilityRole="button"
-              accessibilityLabel="Friends"
-              hitSlop={HIT_SLOP}
-            >
-              <Ionicons name="people-outline" size={22} color={Colors.textSecondary} />
-              {friendRequests > 0 && <NotificationDot count={friendRequests} style={styles.headerDot} />}
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.iconBtn, styles.iconBtnGhost]}
-              onPress={() => router.push('/inbox' as any)}
-              activeOpacity={0.7}
-              accessibilityRole="button"
-              accessibilityLabel="Messages"
-              hitSlop={HIT_SLOP}
-            >
-              <Ionicons name="chatbubble-ellipses-outline" size={22} color={Colors.textSecondary} />
-              {hasUnreadDMs && <NotificationDot style={styles.headerDot} />}
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.iconBtn, styles.iconBtnGhost]}
-              onPress={() => router.push('/activity')}
-              activeOpacity={0.7}
-              accessibilityRole="button"
-              accessibilityLabel="Notifications"
-              hitSlop={HIT_SLOP}
-            >
-              <Ionicons name="notifications-outline" size={22} color={Colors.textSecondary} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.iconBtn, styles.addBtn]}
-              onPress={openCreatePlan}
-              activeOpacity={0.85}
-              accessibilityRole="button"
-              accessibilityLabel="Create plan"
-              hitSlop={HIT_SLOP}
-            >
-              <Ionicons name="add" size={26} color={Colors.background} />
-            </TouchableOpacity>
-          </View>
-        </View>
-
+  // Everything under the top bar scrolls with the plans (not pinned in place).
+  const listHeader = (
+    <View style={styles.listHeader}>
+      {!search && filter === 'all' && (
+        <WaitingDeck plans={waiting} onAnswer={handleAnswer} onOpen={openPlan} />
+      )}
+      <View style={styles.greetingWrap}>
         {/* Greeting row */}
         <View style={styles.greetingRow}>
           <View style={styles.greetingTextWrap}>
@@ -546,7 +527,7 @@ export default function HomeScreen() {
               uploadUrl={photoURL || undefined}
               gifUrl={avatarGifUrl}
               stillUrl={avatarStillUrl}
-              animated
+              decorationId={decorationId}
               imageStyle={styles.avatarImage}
               fallbackStyle={styles.avatarFallback}
               initialStyle={styles.avatarLetter}
@@ -554,6 +535,12 @@ export default function HomeScreen() {
           </TouchableOpacity>
         </View>
       </View>
+
+      {/* December: your year in plans */}
+      <WrappedBanner />
+
+      {/* Free tonight / this weekend + who else is (→ planner) */}
+      <FreeNowBar />
 
       {/* Filter pills */}
       <View style={styles.pillsWrapper}>
@@ -606,17 +593,74 @@ export default function HomeScreen() {
           </ScrollView>
         </View>
       )}
+    </View>
+  );
 
-      {/* Plan list */}
-      {loading ? (
-        <View style={styles.skeletonWrap}>
-          {SKELETON_KEYS.map((k) => (
-            <PlanCardSkeleton key={k} />
-          ))}
+  // ------------------------------------------------------------------------
+  // Render
+  // ------------------------------------------------------------------------
+  return (
+    <ScreenWrapper>
+      <Intro visible={showOnboarding} onDone={handleOnboardingDone} />
+
+      {/* Header */}
+      <View style={styles.header}>
+        <View style={styles.headerRow}>
+          <View style={styles.brand}>
+            <AppLogo size={30} decorative />
+            <Text style={styles.appTitle}>Quorum</Text>
+          </View>
+          <View style={styles.headerActions}>
+            <TouchableOpacity
+              style={[styles.iconBtn, styles.iconBtnGhost]}
+              onPress={() => router.push('/social' as any)}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Friends"
+              hitSlop={HIT_SLOP}
+            >
+              <Ionicons name="people-outline" size={22} color={Colors.textSecondary} />
+              {friendRequests > 0 && <NotificationDot count={friendRequests} style={styles.headerDot} />}
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.iconBtn, styles.iconBtnGhost]}
+              onPress={() => router.push('/inbox' as any)}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Messages"
+              hitSlop={HIT_SLOP}
+            >
+              <Ionicons name="chatbubble-ellipses-outline" size={22} color={Colors.textSecondary} />
+              {hasUnreadDMs && <NotificationDot style={styles.headerDot} />}
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.iconBtn, styles.iconBtnGhost]}
+              onPress={() => router.push('/activity')}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Notifications"
+              hitSlop={HIT_SLOP}
+            >
+              <Ionicons name="notifications-outline" size={22} color={Colors.textSecondary} />
+            </TouchableOpacity>
+          </View>
         </View>
-      ) : (
+
+      </View>
+
+      {/* Plan list: the greeting, Free?, filters and search scroll away with it */}
         <FlatList
-          data={filteredPlans}
+          data={loading ? NO_PLANS : filteredPlans}
+          ListHeaderComponent={listHeader}
+          ListFooterComponent={
+            !loading && hasPastPlans && filter !== 'archived' ? (
+              <TouchableOpacity style={styles.historyLink} onPress={() => router.push('/history' as any)}
+                accessibilityRole="button" accessibilityLabel="See your past plans">
+                <Ionicons name="time-outline" size={16} color={Colors.textSecondary} />
+                <Text style={styles.historyLinkText}>Past plans are in History</Text>
+              </TouchableOpacity>
+            ) : null
+          }
           keyExtractor={keyExtractor}
           removeClippedSubviews
           keyboardShouldPersistTaps="handled"
@@ -634,21 +678,35 @@ export default function HomeScreen() {
             />
           }
           ListEmptyComponent={
-            filter === 'all' && !search ? (
-              <FirstRunEmptyState onCreate={openCreatePlan} onProfile={() => router.push('/profile')} />
+            loading ? (
+              <View style={styles.skeletonWrap}>
+                {SKELETON_KEYS.map((k) => (
+                  <PlanCardSkeleton key={k} />
+                ))}
+              </View>
+            ) : filter === 'all' && !search ? (
+              lastSquad ? (
+                <EmptyState
+                  icon="calendar-outline"
+                  title="No plans yet"
+                  body="Get something on the go. Your squad's a tap away."
+                  primary={{ label: `Plan something with ${lastSquad.name}`, onPress: planWithSquad }}
+                  secondary={{ label: 'Create a plan', onPress: openCreatePlan }}
+                />
+              ) : (
+                <FirstRunEmptyState onCreate={openCreatePlan} onProfile={() => router.push('/profile')} />
+              )
             ) : (
               <FilteredEmptyState search={search} filter={filter} />
             )
           }
           renderItem={renderPlanItem}
         />
-      )}
 
       {/* Long-press context sheet */}
       <ContextSheet
         plan={contextPlan}
         uid={uid}
-        translateY={contextSheetY}
         isPinned={contextPlan ? isPinnedForMe(contextPlan) : false}
         isArchived={contextPlan ? isArchivedForMe(contextPlan) : false}
         onClose={hideContextMenu}
@@ -660,6 +718,8 @@ export default function HomeScreen() {
         onUnarchive={handleUnarchive}
         onDelete={handleDeletePlan}
         onLeave={handleLeavePlan}
+        onShare={handleShareInvite}
+        onRsvp={(p, c) => { handleAnswer(p, c).catch(() => {}); }}
       />
     </ScreenWrapper>
   );
@@ -669,7 +729,13 @@ export default function HomeScreen() {
 // Styles — Monochrome design system
 // ---------------------------------------------------------------------------
 
+const NO_PLANS: Plan[] = [];
+
 const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
+  // The greeting (now scrolls with the list) keeps the header's side padding.
+  greetingWrap: { paddingHorizontal: Spacing.container, paddingTop: Spacing.md, paddingBottom: Spacing.sm },
+  // Inside the list (which pads its sides for the cards): undo that for the header.
+  listHeader: { marginHorizontal: -Spacing.container },
   // Header
   header: {
     paddingHorizontal: Spacing.container,
@@ -685,6 +751,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: Spacing.md,
   },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs + 2 },
   appTitle: {
     fontSize: FontSize.xl,
     fontWeight: FontWeight.black,
@@ -702,20 +769,15 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     height: 44,
     borderRadius: Radius.md,
     backgroundColor: Colors.surfaceRaised,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  // Ghost variant: secondary action recedes so the black + is the lone primary.
+  // Ghost variant: header icons recede (the tab bar's centre + is the one primary).
   iconBtnGhost: {
     backgroundColor: 'transparent',
     borderColor: 'transparent',
-  },
-  addBtn: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-    ...Shadow.primary,
   },
   // Nudge the notification badge inward from the 44px icon button's corner so it
   // hugs the icon glyph rather than floating in the empty corner.
@@ -738,17 +800,28 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     letterSpacing: -0.8,
     marginTop: 2,
   },
+  // No overflow:'hidden' — a decoration frame extends past the circle; the
+  // photo and fallback are round on their own.
+  historyLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.xs,
+    paddingVertical: Spacing.lg,
+  },
+  historyLinkText: { fontSize: FontSize.sm, fontWeight: FontWeight.semibold, color: Colors.textSecondary, textDecorationLine: 'underline' },
   avatarCircle: {
     width: 50,
     height: 50,
-    borderRadius: Radius.full,
-    overflow: 'hidden',
+    borderRadius: Radius.round,
     borderWidth: 2,
     borderColor: Colors.primaryBorder,
   },
-  avatarImage: { width: '100%', height: '100%' },
+  avatarImage: { width: '100%', height: '100%', borderRadius: Radius.round },
   avatarFallback: {
-    flex: 1,
+    width: '100%',
+    height: '100%',
+    borderRadius: Radius.round,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: Colors.primary,
@@ -768,11 +841,9 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     alignItems: 'center',
     marginHorizontal: Spacing.container,
     marginBottom: Spacing.sm,
-    backgroundColor: Colors.backgroundAlt,
-    borderRadius: Radius.md,
-    borderWidth: 1.5,
-    borderColor: Colors.border,
-    paddingHorizontal: Spacing.md,
+    // An underline, not a box — the site's inputs.
+    borderBottomWidth: 2,
+    borderBottomColor: Colors.border,
     paddingVertical: 2,
     gap: 8,
   },
@@ -805,7 +876,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   },
 
   // Plan list
-  skeletonWrap: { paddingHorizontal: Spacing.container },
+  skeletonWrap: {},
   listContent: {
     paddingHorizontal: Spacing.container,
     paddingBottom: 110,

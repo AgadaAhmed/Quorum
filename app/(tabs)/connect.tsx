@@ -1,28 +1,17 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
-import { useRouter } from 'expo-router';
-import * as Location from 'expo-location';
-import { onAuthStateChanged } from 'firebase/auth';
-import { auth } from '../../lib/firebase';
-import PlacesMap from '../../components/places/PlacesMap';
-import TitlePopup from '../../components/places/TitlePopup';
 import ProfileAvatarButton from '../../components/ProfileAvatarButton';
 import InboxButton from '../../components/InboxButton';
 import ChatScreen from '../chat';
 import FriendsScreen from '../social';
 import ActivityScreen from './activity';
-import { searchPlaces, type LatLng, type Place } from '../../lib/places';
 import { FontSize, FontWeight, Radius, Spacing, type ThemePalette } from '../../lib/theme';
-import { useTheme, useThemedStyles } from '../../lib/ThemeContext';
+import { useThemedStyles } from '../../lib/ThemeContext';
 
-// Johannesburg fallback, matching the Places tab.
-const DEFAULT_CENTER: LatLng = { lat: -26.2041, lng: 28.0473 };
-
-type Segment = 'map' | 'chat' | 'friends' | 'activity';
+type Segment = 'chat' | 'friends' | 'activity';
 const SEGMENTS: { key: Segment; label: string }[] = [
-  { key: 'map', label: 'Map' },
   { key: 'chat', label: 'Chat' },
   { key: 'friends', label: 'Friends' },
   { key: 'activity', label: 'Activity' },
@@ -30,7 +19,6 @@ const SEGMENTS: { key: Segment; label: string }[] = [
 
 /**
  * The Social tab — one home for everything people-facing:
- *  • Map      — venues near you as pins; tap one to start a quorum there
  *  • Chat     — the global room (ChatScreen with no params defaults to 'global')
  *  • Friends  — the friends list / search / requests screen
  *  • Activity — the notification feed (moved here off the bottom bar)
@@ -38,101 +26,24 @@ const SEGMENTS: { key: Segment; label: string }[] = [
  * there's a single implementation of each rather than a parallel copy.
  */
 export default function ConnectScreen() {
-  const router = useRouter();
-  const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
   // The global chat renders inside this tab, above the bottom tab bar. Its
   // KeyboardAvoidingView needs that height as an offset or the keyboard covers
   // the input (the same screen used as a pushed DM route needs no offset).
   const tabBarHeight = useBottomTabBarHeight();
-  const [segment, setSegment] = useState<Segment>('map');
-
-  // Map data (only fetched once the map segment is actually opened).
-  const [center, setCenter] = useState<LatLng | null>(null);
-  const [places, setPlaces] = useState<Place[]>([]);
-  const [venue, setVenue] = useState<Place | null>(null);
-  const [uid, setUid] = useState(auth.currentUser?.uid || '');
-
-  useEffect(() => onAuthStateChanged(auth, (u) => setUid(u?.uid || '')), []);
-
-  useEffect(() => {
-    if (segment !== 'map' || center) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status !== 'granted') {
-          if (!cancelled) setCenter(DEFAULT_CENTER);
-          return;
-        }
-        const pos = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.Balanced,
-        });
-        if (!cancelled) setCenter({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-      } catch {
-        if (!cancelled) setCenter(DEFAULT_CENTER);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [segment, center]);
-
-  useEffect(() => {
-    // The Places proxy requires auth; wait for the session to restore.
-    if (!center || !uid) return;
-    let cancelled = false;
-    searchPlaces(center).then((res) => {
-      if (!cancelled) setPlaces(res);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [center, uid]);
-
-  const goToCreatePlan = useCallback(
-    (place: Place, title: string) => {
-      setVenue(null);
-      router.push({
-        pathname: '/create-plan',
-        params: {
-          title,
-          placeJson: JSON.stringify({
-            placeId: place.placeId,
-            name: place.name,
-            address: place.address,
-            lat: place.lat,
-            lng: place.lng,
-            photoRef: place.photoRef ?? '',
-            category: place.category,
-            source: 'google',
-            featured: false,
-          }),
-        },
-      } as any);
-    },
-    [router]
-  );
+  const [segment, setSegment] = useState<Segment>('chat');
 
   const body = useMemo(() => {
     switch (segment) {
-      case 'chat':
-        return <ChatScreen keyboardVerticalOffset={tabBarHeight} />;
       case 'friends':
         return <FriendsScreen />;
       case 'activity':
         return <ActivityScreen />;
-      case 'map':
+      case 'chat':
       default:
-        return center ? (
-          <PlacesMap center={center} places={places} onPickVenue={setVenue} />
-        ) : (
-          <View style={styles.loading}>
-            <Text style={styles.loadingText}>Finding places near you…</Text>
-          </View>
-        );
+        return <ChatScreen keyboardVerticalOffset={tabBarHeight} embedded />;
     }
-  }, [segment, center, places, styles, tabBarHeight]);
+  }, [segment, tabBarHeight]);
 
   return (
     <View style={styles.fill}>
@@ -167,16 +78,6 @@ export default function ConnectScreen() {
 
       <View style={styles.body}>{body}</View>
 
-      <TitlePopup
-        visible={!!venue}
-        venueName={venue?.name || ''}
-        rating={venue?.rating}
-        reviewCount={venue?.userRatingCount}
-        reviews={venue?.reviews}
-        when={new Date()}
-        onConfirm={(title) => venue && goToCreatePlan(venue, title)}
-        onClose={() => setVenue(null)}
-      />
     </View>
   );
 }
@@ -208,29 +109,28 @@ const makeStyles = (Colors: ThemePalette) =>
     },
     segmentRow: {
       flexDirection: 'row',
-      gap: Spacing.xs,
       paddingHorizontal: Spacing.sm,
-      paddingVertical: Spacing.xs,
       borderBottomWidth: 1,
       borderBottomColor: Colors.border,
     },
+    // Tabs, not boxes: the active one gets an ink underline (the site's tabs).
     segment: {
       flex: 1,
-      minHeight: 38,
+      minHeight: 44,
       alignItems: 'center',
       justifyContent: 'center',
       borderRadius: Radius.md,
-      borderWidth: 1,
-      borderColor: 'transparent',
+      borderBottomWidth: 3,
+      borderBottomColor: 'transparent',
     },
-    segmentActive: { backgroundColor: Colors.surfaceRaised, borderColor: Colors.border },
+    segmentActive: { borderBottomColor: Colors.text },
     segmentText: {
-      fontSize: FontSize.sm,
+      fontSize: 12,
       fontWeight: FontWeight.semibold,
       color: Colors.textMuted,
+      textTransform: 'uppercase',
+      letterSpacing: 1.4,
     },
     segmentTextActive: { color: Colors.text, fontWeight: FontWeight.bold },
     body: { flex: 1 },
-    loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-    loadingText: { color: Colors.textMuted, fontSize: FontSize.sm },
   });

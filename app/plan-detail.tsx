@@ -6,6 +6,7 @@ import {
   ScrollView,
   Share,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   TouchableOpacity,
@@ -13,7 +14,6 @@ import {
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
-import * as Calendar from 'expo-calendar';
 import * as Haptics from 'expo-haptics';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import PlanCover from '../components/PlanCover';
@@ -30,12 +30,13 @@ import {
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth, db, storage } from '../lib/firebase';
-import { inviteShareMessage } from '../lib/invite';
+import { getPrivateProfile } from '../lib/privateProfile';
+import { inviteShareMessage, inviteWebLink } from '../lib/invite';
+import * as Clipboard from 'expo-clipboard';
 import ScreenWrapper from '../components/ScreenWrapper';
 import QuorumBurst, { type QuorumBurstRef } from '../components/motion/QuorumBurst';
 import SkeletonCard from '../components/SkeletonLoader';
 import QuorumProgressBar from '../components/QuorumProgressBar';
-import AnimatedButton from '../components/AnimatedButton';
 import AnimatedCard from '../components/AnimatedCard';
 import { useToast } from '../components/Toast';
 import ReportModal from '../components/ReportModal';
@@ -48,19 +49,37 @@ import { useTheme, useThemedStyles } from '../lib/ThemeContext';
 import { Ionicons } from '@expo/vector-icons';
 import ReactionButton from '../components/plan-detail/ReactionButton';
 import ReactionBar from '../components/plan-detail/ReactionBar';
-import ChecklistRow from '../components/plan-detail/ChecklistRow';
+import ReactionsSheet from '../components/chat/ReactionsSheet';
+import SosSheet from '../components/sos/SosSheet';
+
+import StickerPicker from '../components/StickerPicker';
+import StickerMessage, { type StickerRef } from '../components/chat/StickerMessage';
+import BringList from '../components/plan-detail/BringList';
+import VenueChecks from '../components/plan-detail/VenueChecks';
+import PlaylistCard from '../components/plan-detail/PlaylistCard';
+import QrJoinModal from '../components/plan-detail/QrJoinModal';
+import { shareStoryCard } from '../lib/storyShare';
+import MomentDropBanner from '../components/plan-detail/MomentDropBanner';
+import TicketsCard from '../components/plan-detail/TicketsCard';
+import StopsCard from '../components/plan-detail/StopsCard';
+import AddToPlan, { type ExtraKey } from '../components/plan-detail/AddToPlan';
+import { useBringItems, useTickets } from '../hooks/usePlanExtras';
+import { drivers as liftDrivers } from '../lib/liftsCore';
+import { stopsOf } from '../lib/stopsCore';
+import { useBusy } from '../lib/calendarBusy';
+import { clashLine, clashWith, freeOptionIds } from '../lib/calendarCore';
+import { planDateLabel, planStartMs } from '../lib/mapCore';
 import PollTab from '../components/plan-detail/PollTab';
 import SOSModal from '../components/plan-detail/SOSModal';
 import EditPlanModal from '../components/plan-detail/EditPlanModal';
 import {
   Notifications,
   REACTIONS,
+  REACTION_ICON,
   DetailTab,
   VisibleTab,
   Friend,
-  ChecklistItem,
   CommentEntry,
-  ONE_HOUR_MS,
   ONE_DAY_MS,
   AVATAR_OVERLAP,
   MAX_VISIBLE_AVATARS,
@@ -71,24 +90,68 @@ import { sendFriendRequest, canSendFriendRequest } from '../lib/friendActions';
 import Avatar from '../components/Avatar';
 import OrbitLoader from '../components/motion/OrbitLoader';
 import RollingNumber from '../components/motion/RollingNumber';
+import { openInMaps } from '../lib/openInMaps';
 import FloatUp from '../components/motion/FloatUp';
+import TimeOptionsCard, { type Person } from '../components/plan-detail/TimeOptionsCard';
+import WaitlistCard from '../components/plan-detail/WaitlistCard';
+import GuestsStepper from '../components/plan-detail/GuestsStepper';
+import OnMyWayCard from '../components/plan-detail/OnMyWayCard';
+import CalendarPrompt from '../components/plan-detail/CalendarPrompt';
+import DidItHappenCard from '../components/plan-detail/DidItHappenCard';
+import WeatherChip from '../components/plan-detail/WeatherChip';
+import PickPlaceCard from '../components/plan-detail/PickPlaceCard';
+import LiftsCard from '../components/plan-detail/LiftsCard';
+import SurpriseBanner from '../components/plan-detail/SurpriseBanner';
+import ChipInCard from '../components/plan-detail/ChipInCard';
+import LastTime from '../components/plan-detail/LastTime';
+import {
+  callableCode,
+  canNudge,
+  clearMember,
+  guestCount,
+  isTimeUnlocked,
+  joinWaitlist,
+  joinWouldQueue,
+  leaveWaitlist,
+  lockedOption,
+  lockPlanTime,
+  nudgeFriend,
+  onMyWayAvailable,
+  optionLabel,
+  setAvailability,
+  setPlusOnes,
+  subscribeMembers,
+  waitlistPosition,
+  type PlanMember,
+} from '../lib/coordination';
+import { addOrUpdatePlanEvent, calendarPromptState, dismissCalendarPrompt } from '../lib/planCalendar';
+import { activeTrip, stopTrip } from '../lib/onMyWay';
+import { leavePlanFields, setRsvp } from '../lib/rsvp';
+import { rsvpCounts, rsvpOf, type RsvpChoice } from '../lib/rsvpCore';
+import StickyVoteBar, { VOTE_BAR_SPACE } from '../components/plan-detail/StickyVoteBar';
+import QuorumTakeover from '../components/QuorumTakeover';
+import { hasSeenQuorum, markQuorumSeen } from '../lib/quorumSeen';
+
+const ALL_REACTIONS = '__all__';
 
 export default function PlanDetailScreen() {
   const router = useRouter();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, onMyWay: onMyWayParam, tab: tabParam } = useLocalSearchParams<{ id: string; onMyWay?: string; tab?: string }>();
   const { showToast } = useToast();
   const [plan, setPlan] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [participantNames, setParticipantNames] = useState<Record<string, string>>({});
   const [participantAvatars, setParticipantAvatars] = useState<
-    Record<string, { avatarUrl?: string; avatarGifUrl?: string; avatarStillUrl?: string }>
+    Record<string, { avatarUrl?: string; avatarGifUrl?: string; avatarStillUrl?: string; decorationId?: string | null }>
   >({});
   const [friends, setFriends] = useState<Friend[]>([]);
   const [showInvite, setShowInvite] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
+  // Phase 5: the join QR code, and the tall share card for Status / stories.
+  const [showQr, setShowQr] = useState(false);
+  const [sharingStory, setSharingStory] = useState(false);
   const [voting, setVoting] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
-  const [newChecklistItem, setNewChecklistItem] = useState('');
   const [newComment, setNewComment] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [showReport, setShowReport] = useState(false);
@@ -116,6 +179,17 @@ export default function PlanDetailScreen() {
       setActiveTab('Overview');
     }
   }, [visibleTabs, activeTab]);
+  // Opened from a notification for one tab (e.g. new album photos): switch once
+  // the plan has loaded and the tab exists.
+  const tabParamApplied = useRef(false);
+  useEffect(() => {
+    if (tabParamApplied.current || !tabParam) return;
+    const wanted = visibleTabs.find((t) => t.key === tabParam);
+    if (wanted) {
+      tabParamApplied.current = true;
+      setActiveTab(wanted.key as DetailTab);
+    }
+  }, [tabParam, visibleTabs]);
 
   // Safety features
   const [timerActive, setTimerActive] = useState(false);
@@ -124,14 +198,25 @@ export default function PlanDetailScreen() {
   const [timerCountdown, setTimerCountdown] = useState('');
   const [showSafetyTimer, setShowSafetyTimer] = useState(false);
   const [showSOS, setShowSOS] = useState(false);
+  const [showSosSheet, setShowSosSheet] = useState(false);
   const [emergencyContact, setEmergencyContact] = useState<{ name: string; phone: string } | null>(null);
 
   const burstRef = useRef<QuorumBurstRef>(null);
   // Bumped on each of *your* votes to replay the "+1" rising off the count.
   const [plusOneKey, setPlusOneKey] = useState(0);
   const [reactionBarOpen, setReactionBarOpen] = useState(false);
+  // Who reacted: null = closed, ALL_REACTIONS = the All tab, else one reaction's tab.
+  const [reactionsSheetKey, setReactionsSheetKey] = useState<string | null>(null);
+  const [showStickerPicker, setShowStickerPicker] = useState(false);
 
   const [uid, setUid] = useState(auth.currentUser?.uid || '');
+
+  // Coordination: everyone's record in the plan (times, +1s, on my way).
+  const [members, setMembers] = useState<PlanMember[]>([]);
+  const [timeBusy, setTimeBusy] = useState(false);
+  const [waitBusy, setWaitBusy] = useState(false);
+  const [nudged, setNudged] = useState<Set<string>>(new Set());
+  const [calendarPrompt, setCalendarPrompt] = useState<'add' | 'update' | null>(null);
 
   useEffect(() => {
     return onAuthStateChanged(auth, (u) => setUid(u?.uid || ''));
@@ -140,7 +225,7 @@ export default function PlanDetailScreen() {
   const fetchParticipantNames = useCallback(async (participantIds: string[]) => {
     if (!participantIds.length) return;
     const names: Record<string, string> = {};
-    const avatars: Record<string, { avatarUrl?: string; avatarGifUrl?: string; avatarStillUrl?: string }> = {};
+    const avatars: Record<string, { avatarUrl?: string; avatarGifUrl?: string; avatarStillUrl?: string; decorationId?: string | null }> = {};
     await Promise.all(
       participantIds.map(async (pid) => {
         try {
@@ -151,6 +236,7 @@ export default function PlanDetailScreen() {
             avatarUrl: data?.avatarUrl,
             avatarGifUrl: data?.avatarGifUrl,
             avatarStillUrl: data?.avatarStillUrl,
+            decorationId: data?.decorationId ?? null,
           };
         } catch {
           names[pid] = 'Unknown';
@@ -181,6 +267,24 @@ export default function PlanDetailScreen() {
     return unsub;
   }, [id, fetchParticipantNames]);
 
+  // Member records are readable by the people in the plan only.
+  const inPlan = !!plan && !!uid && (plan.participants?.includes(uid) || plan.createdBy === uid);
+  useEffect(() => {
+    if (!id || !inPlan) { setMembers([]); return; }
+    return subscribeMembers(id, setMembers);
+  }, [id, inPlan]);
+
+  // Calendar: offer it once the plan has a confirmed time, or when that time moves.
+  const confirmedStart = plan?.status === 'confirmed' ? plan?.dateTimestamp : null;
+  useEffect(() => {
+    if (!plan?.id || !inPlan || !confirmedStart) { setCalendarPrompt(null); return; }
+    let live = true;
+    calendarPromptState({ id: plan.id, dateTimestamp: confirmedStart })
+      .then((s) => { if (live) setCalendarPrompt(s); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [plan?.id, inPlan, confirmedStart]);
+
   useEffect(() => {
     if (!uid) return;
     getDoc(doc(db, 'users', uid)).then(async (snap) => {
@@ -210,8 +314,10 @@ export default function PlanDetailScreen() {
         setTimerEndsAt(timer.endsAt);
         setTimerNotifId(timer.notificationId || '');
       }
-      setEmergencyContact(data?.emergencyContact || null);
     });
+    getPrivateProfile(uid)
+      .then((p) => setEmergencyContact(p.emergencyContact || null))
+      .catch(() => {});
   }, [uid]);
 
   useEffect(() => {
@@ -281,60 +387,33 @@ export default function PlanDetailScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plan?.status, plan?.isPublic, plan?.participants, plan?.date, plan?.title, id, uid]);
 
-  const handleVote = async () => {
+  const [takeover, setTakeover] = useState(false);
+  const openTakeover = useCallback(() => {
+    if (plan?.id) markQuorumSeen(plan.id);
+    setTakeover(true);
+  }, [plan?.id]);
+
+  // Everyone else sees "Quorum reached" the first time they open the plan
+  // after it confirms (not the people who said they can't make it).
+  useEffect(() => {
+    if (!plan?.id || plan.status !== 'confirmed' || !uid) return;
+    if (!plan.participants?.includes(uid) || plan.declines?.includes(uid)) return;
+    let live = true;
+    hasSeenQuorum(plan.id).then((seen) => { if (live && !seen) openTakeover(); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plan?.id, plan?.status, uid, openTakeover]);
+
+  const handleRsvp = async (choice: RsvpChoice) => {
     if (!plan || voting) return;
     setVoting(true);
-    const planRef = doc(db, 'plans', plan.id);
-    const hasVoted = plan.votes?.includes(uid);
-    Haptics.impactAsync(hasVoted ? Haptics.ImpactFeedbackStyle.Light : Haptics.ImpactFeedbackStyle.Heavy);
     try {
-      await updateDoc(planRef, { votes: hasVoted ? arrayRemove(uid) : arrayUnion(uid) });
-      if (!hasVoted) setPlusOneKey((k) => k + 1);
-      // Re-read from server to get authoritative vote count before confirming
-      const freshSnap = await getDoc(planRef);
-      const freshVotes: string[] = freshSnap.data()?.votes || [];
-      const freshRequired: number = freshSnap.data()?.requiredVotes || plan.requiredVotes;
-      const freshStatus: string = freshSnap.data()?.status || plan.status;
-      if (!hasVoted && freshVotes.length >= freshRequired && freshStatus !== 'confirmed') {
-        await updateDoc(planRef, { status: 'confirmed' });
-        triggerCelebration();
-        await Notifications.scheduleNotificationAsync({
-          content: {
-            title: 'Quorum Reached!',
-            body: `"${plan.title}" has enough votes — it's confirmed!`,
-            data: { planId: plan.id },
-          },
-          trigger: null,
-        });
-        if (plan.dateTimestamp) {
-          const planDate = new Date(plan.dateTimestamp);
-          const now = Date.now();
-          const oneDayBefore = planDate.getTime() - ONE_DAY_MS;
-          const oneHourBefore = planDate.getTime() - ONE_HOUR_MS;
-          if (oneDayBefore > now) {
-            await Notifications.scheduleNotificationAsync({
-              content: {
-                title: 'Plan Tomorrow!',
-                body: `"${plan.title}" is happening tomorrow. Get ready!`,
-                data: { planId: plan.id },
-              },
-              trigger: { seconds: Math.floor((oneDayBefore - now) / 1000) } as any,
-            });
-          }
-          if (oneHourBefore > now) {
-            await Notifications.scheduleNotificationAsync({
-              content: {
-                title: 'Plan in 1 hour!',
-                body: `"${plan.title}" starts in 1 hour!`,
-                data: { planId: plan.id },
-              },
-              trigger: { seconds: Math.floor((oneHourBefore - now) / 1000) } as any,
-            });
-          }
-        }
-      }
+      const wasIn = rsvpOf(plan, uid) === 'in';
+      const { next, confirmed } = await setRsvp(plan, uid, choice);
+      if (next === 'in' && !wasIn) setPlusOneKey((k) => k + 1);
+      if (confirmed) openTakeover();
     } catch {
-      showToast('Failed to register vote', 'error');
+      showToast(choice === 'in' ? 'Failed to register vote' : "Couldn't save that", 'error');
     } finally {
       setVoting(false);
     }
@@ -415,10 +494,12 @@ export default function PlanDetailScreen() {
         onPress: async () => {
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
           try {
-            await updateDoc(doc(db, 'plans', plan.id), {
-              participants: arrayRemove(uid),
-              votes: arrayRemove(uid),
-            });
+            await updateDoc(doc(db, 'plans', plan.id), leavePlanFields(uid));
+            // My times, +1s and any "on my way" go with me; a spot may open
+            // for the waitlist (the server moves the next person in).
+            const trip = await activeTrip();
+            if (trip?.planId === plan.id) await stopTrip();
+            await clearMember(plan.id, uid);
             router.replace('/(tabs)');
           } catch {
             showToast('Failed to leave plan', 'error');
@@ -439,33 +520,172 @@ export default function PlanDetailScreen() {
     }
   };
 
+  // One calendar entry per plan (with the venue and a link back); a moved
+  // time updates it instead of adding another.
   const handleAddToCalendar = async () => {
     if (!plan?.dateTimestamp) { showToast('No date set for this plan', 'error'); return; }
     try {
-      const { status } = await Calendar.requestCalendarPermissionsAsync();
-      if (status !== 'granted') { showToast('Calendar access denied', 'error'); return; }
-      const calendars = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
-      const writeable = calendars.find((c) => c.allowsModifications);
-      if (!writeable) { showToast('No writable calendar found', 'error'); return; }
-      const startDate = new Date(plan.dateTimestamp);
-      const endDate = new Date(startDate.getTime() + 2 * 60 * 60 * 1000);
-      await Calendar.createEventAsync(writeable.id, {
-        title: plan.title,
-        notes: plan.description || '',
-        location: plan.location || '',
-        startDate,
-        endDate,
-      });
+      const result = await addOrUpdatePlanEvent(plan);
+      if (result === 'denied') { showToast('Calendar access denied', 'error'); return; }
+      if (result === 'no-calendar') { showToast('No writable calendar found', 'error'); return; }
+      if (result === 'no-time') { showToast('No date set for this plan', 'error'); return; }
+      setCalendarPrompt(null);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      showToast('Added to your calendar!');
+      showToast(result === 'updated' ? 'Calendar updated' : 'Added to your calendar!');
     } catch {
       showToast('Failed to add to calendar', 'error');
     }
   };
 
+  const handleDismissCalendar = () => {
+    setCalendarPrompt(null);
+    if (plan?.id) dismissCalendarPrompt(plan.id);
+  };
+
+  // ── Coordination ──
+  const personOf = useCallback((pid: string): Person => ({
+    name: participantNames[pid] || 'Someone',
+    ...(participantAvatars[pid] ?? {}),
+  }), [participantNames, participantAvatars]);
+
+  const handleToggleTime = async (optionId: string) => {
+    if (!plan || !uid) return;
+    const mine = members.find((m) => m.uid === uid)?.availability ?? [];
+    const next = mine.includes(optionId) ? mine.filter((x) => x !== optionId) : [...mine, optionId];
+    Haptics.selectionAsync().catch(() => {});
+    setTimeBusy(true);
+    try {
+      await setAvailability(plan.id, uid, next);
+    } catch {
+      showToast('Couldn\'t save your times', 'error');
+    } finally {
+      setTimeBusy(false);
+    }
+  };
+
+  // Extras (bring list, lifts, playlist, tickets, stops): a card only once it's in
+  // use; the rest sit in one "Add to this plan" row instead of empty cards.
+  const bringItems = useBringItems(plan?.id);
+  const myTickets = useTickets(plan?.id, uid);
+  const [openedExtras, setOpenedExtras] = useState<Partial<Record<ExtraKey, boolean>>>({});
+  const extraStart = planStartMs(plan?.startAt) ?? planStartMs(plan?.dateTimestamp);
+  const extrasLive = !!plan && plan.status !== 'cancelled' && (extraStart == null || extraStart > Date.now() - 6 * 3600_000);
+  const inThisPlan = !!plan && (plan.participants?.includes(uid) || plan.createdBy === uid);
+  const hasExtra: Record<ExtraKey, boolean> = {
+    bring: bringItems.length > 0,
+    playlist: !!plan?.playlist?.url,
+    tickets: myTickets.length > 0,
+    stops: !!plan && stopsOf(plan).length >= 2,
+    lifts: !!plan && (liftDrivers(members, plan.participants || []).length > 0 || members.some((m) => m.uid === uid && !!(m as any).rideWith)),
+  };
+  const showExtra = (k: ExtraKey) => hasExtra[k] || !!openedExtras[k];
+  const addableExtras = (['bring', 'lifts', 'playlist', 'tickets', 'stops'] as ExtraKey[]).filter((k) =>
+    !showExtra(k) && extrasLive && inThisPlan
+    && (k !== 'stops' || plan?.createdBy === uid)
+    && (k !== 'tickets' && k !== 'lifts' ? true : plan?.participants?.includes(uid)));
+
+  // Calendar clashes (on this phone only, when turned on in Settings).
+  const busyBlocks = useBusy();
+  const clashFor = useMemo(
+    () => (busyBlocks ? (startMs: number) => { const c = clashWith(busyBlocks, startMs); return c ? clashLine(c) : null; } : undefined),
+    [busyBlocks],
+  );
+  const handleTickFree = async () => {
+    if (!plan || !uid || !busyBlocks) return;
+    const free = freeOptionIds((plan.timeOptions || []).map((o: any) => ({ id: o.id, startMs: planStartMs(o.start) })), busyBlocks);
+    if (!free.length) return showToast('Your calendar’s busy for all of these', 'info');
+    setTimeBusy(true);
+    try {
+      await setAvailability(plan.id, uid, free);
+      showToast(`Ticked ${free.length} ${free.length === 1 ? 'time' : 'times'}. Change any you like`);
+    } catch {
+      showToast('Couldn\'t save your times', 'error');
+    } finally {
+      setTimeBusy(false);
+    }
+  };
+
+  const handleLockTime = (optionId: string, label: string) => {
+    if (!plan) return;
+    Alert.alert(`Lock ${label}?`, 'Everyone in the plan is told it\'s on. People who can\'t make it stay in the plan.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Lock it',
+        onPress: async () => {
+          setTimeBusy(true);
+          try {
+            await lockPlanTime(plan.id, optionId);
+            triggerCelebration();
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+            showToast(`Locked: ${label}`);
+          } catch (e: any) {
+            showToast(e?.message || 'Couldn\'t lock that time', 'error');
+          } finally {
+            setTimeBusy(false);
+          }
+        },
+      },
+    ]);
+  };
+
+  const handleJoinWaitlist = async () => {
+    if (!plan) return;
+    setWaitBusy(true);
+    try {
+      const r = await joinWaitlist(plan.id);
+      if (r.waitlisted) showToast(`You're #${r.position} on the waitlist`);
+      else showToast(`Joined "${plan.title}"`);
+    } catch (e: any) {
+      showToast(e?.message || 'Couldn\'t join the waitlist', 'error');
+    } finally {
+      setWaitBusy(false);
+    }
+  };
+
+  const handleLeaveWaitlist = async () => {
+    if (!plan) return;
+    setWaitBusy(true);
+    try {
+      await leaveWaitlist(plan.id);
+      showToast('You left the waitlist');
+      router.replace('/(tabs)');
+    } catch {
+      showToast('Couldn\'t leave the waitlist', 'error');
+    } finally {
+      setWaitBusy(false);
+    }
+  };
+
+  const handleNudge = async (pid: string, name: string) => {
+    if (!plan) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    setNudged((prev) => new Set(prev).add(pid));
+    try {
+      await nudgeFriend(plan.id, pid);
+      showToast(`Nudged ${name}`);
+    } catch (e) {
+      if (callableCode(e) === 'resource-exhausted') {
+        showToast(`You already nudged ${name} today`);
+      } else {
+        setNudged((prev) => { const next = new Set(prev); next.delete(pid); return next; });
+        showToast('Couldn\'t nudge them', 'error');
+      }
+    }
+  };
+
+  const handlePlusOnes = async (n: number) => {
+    if (!plan || !uid) return;
+    Haptics.selectionAsync().catch(() => {});
+    try {
+      await setPlusOnes(plan.id, uid, n);
+    } catch {
+      showToast('Couldn\'t save that', 'error');
+    }
+  };
+
   const handleShare = async () => {
     if (!plan) return;
-    const text = `Check out this plan on Quorum!\n\nPlan: ${plan.title}${plan.description ? `\n${plan.description}` : ''}${plan.date ? `\nDate: ${plan.date}` : ''}${plan.location ? `\nLocation: ${plan.location}` : ''}\n\nVotes: ${plan.votes?.length || 0}/${plan.requiredVotes}`;
+    const text = `Check out this plan on Quorum!\n\nPlan: ${plan.title}${plan.description ? `\n${plan.description}` : ''}${planDateLabel(plan.date, plan.dateTimestamp) ? `\nDate: ${planDateLabel(plan.date, plan.dateTimestamp)}` : ''}${plan.location ? `\nLocation: ${plan.location}` : ''}\n\nVotes: ${plan.votes?.length || 0}/${plan.requiredVotes}`;
     try {
       await Sharing.shareAsync('data:text/plain;base64,' + btoa(text), { mimeType: 'text/plain', dialogTitle: 'Share Plan' });
     } catch {
@@ -532,8 +752,31 @@ export default function PlanDetailScreen() {
   const handleTellFriend = () => {
     if (!plan) return;
     Share.share({
-      message: `I'm going to "${plan.title}"${plan.date ? ` on ${plan.date}` : ''}${plan.location ? ` at ${plan.location}` : ''}. If you don't hear from me after, check on me! (Sent from Quorum)`,
+      message: `I'm going to "${plan.title}"${planDateLabel(plan.date, plan.dateTimestamp) ? ` on ${planDateLabel(plan.date, plan.dateTimestamp)}` : ''}${plan.location ? ` at ${plan.location}` : ''}. If you don't hear from me after, check on me! (Sent from Quorum)`,
     }).catch(() => {});
+  };
+
+  const copyText = (text: string, done: string) => {
+    Clipboard.setStringAsync(text).then(
+      () => {
+        Haptics.selectionAsync().catch(() => {});
+        showToast(done);
+      },
+      () => showToast('Couldn’t copy', 'error'),
+    );
+  };
+
+  // The tall card for WhatsApp Status / Instagram: the invite, or the recap once it happened.
+  const handleShareStory = async () => {
+    if (!plan?.inviteCode || sharingStory) return;
+    setSharingStory(true);
+    try {
+      await shareStoryCard(plan.inviteCode, plan.happened === 'yes');
+    } catch {
+      showToast('Couldn’t share the card. Try again.', 'error');
+    } finally {
+      setSharingStory(false);
+    }
   };
 
   const handleShareCode = () => {
@@ -547,18 +790,10 @@ export default function PlanDetailScreen() {
     if (!plan || !hostRating || submittingRating) return;
     setSubmittingRating(true);
     try {
+      // The host's average is updated server-side (onPlanUpdate) — clients
+      // can't write another user's profile.
       await updateDoc(doc(db, 'plans', plan.id), {
         [`hostRatings.${uid}`]: hostRating,
-      });
-      const hostSnap = await getDoc(doc(db, 'users', plan.createdBy));
-      const hostData = hostSnap.data();
-      const currentAvg = hostData?.averageRating || 0;
-      const currentCount = hostData?.totalRatings || 0;
-      const newCount = currentCount + 1;
-      const newAvg = (currentAvg * currentCount + hostRating) / newCount;
-      await updateDoc(doc(db, 'users', plan.createdBy), {
-        averageRating: Math.round(newAvg * 10) / 10,
-        totalRatings: newCount,
       });
       showToast('Thanks for rating!');
     } catch {
@@ -567,46 +802,6 @@ export default function PlanDetailScreen() {
       setSubmittingRating(false);
     }
   };
-
-  const handleAddChecklistItem = async () => {
-    if (!newChecklistItem.trim() || !plan) return;
-    Haptics.selectionAsync();
-    const itemId = `${uid}_${Date.now()}`;
-    const text = newChecklistItem.trim().slice(0, 200);
-    setNewChecklistItem('');
-    try {
-      await updateDoc(doc(db, 'plans', plan.id), {
-        [`checklist.${itemId}`]: { text, completedBy: null, addedBy: uid },
-      });
-    } catch {
-      setNewChecklistItem(text);
-      showToast('Failed to add item', 'error');
-    }
-  };
-
-  const handleToggleChecklistItem = useCallback(async (itemId: string, completedBy: string | null) => {
-    if (!plan) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    try {
-      await updateDoc(doc(db, 'plans', plan.id), {
-        [`checklist.${itemId}.completedBy`]: completedBy ? null : uid,
-      });
-    } catch {
-      showToast('Failed to update item', 'error');
-    }
-  }, [plan, uid, showToast]);
-
-  const handleDeleteChecklistItem = useCallback(async (itemId: string) => {
-    if (!plan) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    try {
-      await updateDoc(doc(db, 'plans', plan.id), {
-        [`checklist.${itemId}`]: deleteField(),
-      });
-    } catch {
-      showToast('Failed to delete item', 'error');
-    }
-  }, [plan, showToast]);
 
   const handleAddComment = async () => {
     if (!newComment.trim() || !plan) return;
@@ -627,6 +822,27 @@ export default function PlanDetailScreen() {
     } catch {
       setNewComment(text);
       showToast('Failed to add comment', 'error');
+    }
+  };
+
+  const handleStickerComment = async (sticker: StickerRef) => {
+    setShowStickerPicker(false);
+    if (!plan) return;
+    Haptics.selectionAsync();
+    const commentId = `${uid}_${Date.now()}`;
+    const myName = participantNames[uid] || auth.currentUser?.email?.split('@')[0] || 'You';
+    try {
+      await updateDoc(doc(db, 'plans', plan.id), {
+        [`comments.${commentId}`]: {
+          text: '',
+          sticker,
+          authorId: uid,
+          authorName: myName.slice(0, 50),
+          timestamp: Date.now(),
+        },
+      });
+    } catch {
+      showToast('Failed to add sticker', 'error');
     }
   };
 
@@ -658,7 +874,6 @@ export default function PlanDetailScreen() {
     showToast('Stay safe!');
   };
 
-  const hasVoted = plan?.votes?.includes(uid);
   const voteCount = plan?.votes?.length || 0;
   const required = plan?.requiredVotes || 3;
   const isCreator = plan?.createdBy === uid;
@@ -668,6 +883,18 @@ export default function PlanDetailScreen() {
     [friends, plan?.participants]
   );
   const isParticipant = plan?.participants?.includes(uid) === true;
+  const isHost = !!plan && (plan.createdBy === uid || (plan.admins || []).includes(uid));
+  const timeOpen = isTimeUnlocked(plan);
+  const rsvpTally = rsvpCounts(plan ?? {});
+  const myRsvp = rsvpOf(plan ?? {}, uid);
+  const showVoteBar = isParticipant && !timeOpen;
+  const locked = plan?.lockedOptionId ? lockedOption(plan) : null;
+  const myWaitPos = plan ? waitlistPosition(plan, uid) : null;
+  // Not in the plan but queued, or looking at a full public plan.
+  const showWaitlist = !!plan && !isParticipant && (myWaitPos != null || (plan.isPublic && joinWouldQueue(plan)));
+  const guests = guestCount(members, plan?.participants || []);
+  const myPlusOnes = members.find((m) => m.uid === uid)?.plusOnes ?? 0;
+  const showOnMyWay = !!plan && onMyWayAvailable(plan, uid);
   const friendIds = useMemo(() => friends.map((f) => f.id), [friends]);
   const scamFlagged = useMemo(
     () => hasScamKeywords((plan?.title || '') + ' ' + (plan?.description || '')),
@@ -675,15 +902,6 @@ export default function PlanDetailScreen() {
   );
   const planDateMs = plan?.date ? new Date(plan.date).getTime() : NaN;
   const planDateNotPassed = !isNaN(planDateMs) && planDateMs > Date.now();
-
-  const checklistEntries = useMemo(() => {
-    const map: Record<string, ChecklistItem> = plan?.checklist || {};
-    return Object.entries(map).map(([cid, item]) => ({ id: cid, ...item }));
-  }, [plan?.checklist]);
-  const checklistDoneCount = useMemo(
-    () => checklistEntries.filter((i) => !!i.completedBy).length,
-    [checklistEntries]
-  );
 
   const commentEntries = useMemo(() => {
     const map: Record<string, CommentEntry> = plan?.comments || {};
@@ -787,18 +1005,43 @@ export default function PlanDetailScreen() {
         )}
         {plan.description ? <Text style={styles.planDesc}>{plan.description}</Text> : null}
         <View style={styles.metaGrid}>
-          {plan.date && (
+          {!!planDateLabel(plan.date, plan.dateTimestamp) && (
             <View style={styles.metaItem}>
               <Ionicons name="calendar-outline" size={14} color={Colors.textMuted} />
-              <Text style={styles.metaText}>{plan.date}</Text>
+              <Text style={styles.metaText}>{planDateLabel(plan.date, plan.dateTimestamp)}</Text>
             </View>
           )}
           {plan.location && (
-            <View style={styles.metaItem}>
+            // Tap to open in the maps app — the exact venue when the plan has one.
+            <TouchableOpacity
+              style={styles.metaItem}
+              onPress={() =>
+                openInMaps(
+                  plan.place
+                    ? { name: plan.place.name, address: plan.location, placeId: plan.place.placeId, lat: plan.place.lat, lng: plan.place.lng }
+                    : { address: plan.location },
+                ).then((ok) => { if (!ok) showToast('Could not open maps', 'error'); })
+              }
+              accessibilityRole="link"
+              accessibilityLabel={`Open ${plan.location} in maps`}
+            >
               <Ionicons name="location-outline" size={14} color={Colors.textMuted} />
-              <Text style={styles.metaText}>{plan.location}</Text>
-            </View>
+              <Text style={[styles.metaText, styles.metaLink]}>{plan.location}</Text>
+              <Ionicons name="open-outline" size={12} color={Colors.textMuted} />
+            </TouchableOpacity>
           )}
+          <WeatherChip plan={plan} />
+          <VenueChecks plan={plan} />
+          {(() => {
+            const start = planStartMs(plan.startAt) ?? planStartMs(plan.dateTimestamp);
+            const c = clashFor && start != null && start > Date.now() ? clashFor(start) : null;
+            return c ? (
+              <View style={styles.clashRow} accessible accessibilityLabel={`Heads up: ${c}`}>
+                <Ionicons name="calendar-clear-outline" size={14} color={Colors.text} />
+                <Text style={styles.clashText}>{c}</Text>
+              </View>
+            ) : null;
+          })()}
           <View style={styles.metaItem}>
             <Ionicons name={plan.isPublic ? 'globe-outline' : 'lock-closed-outline'} size={14} color={Colors.textMuted} />
             <Text style={styles.metaText}>{plan.isPublic ? 'Public' : 'Private'}</Text>
@@ -860,22 +1103,24 @@ export default function PlanDetailScreen() {
                 count={plan.reactions?.[emoji]?.length || 0}
                 reacted={!!plan.reactions?.[emoji]?.includes(uid)}
                 onPress={handleReact}
+                onLongPress={(k) => setReactionsSheetKey(k)}
               />
             ))}
+            <TouchableOpacity
+              onPress={() => setReactionsSheetKey(ALL_REACTIONS)}
+              hitSlop={HIT_SLOP}
+              accessibilityRole="button"
+              accessibilityLabel="See who reacted"
+            >
+              <Text style={styles.whoReacted}>Who reacted</Text>
+            </TouchableOpacity>
           </View>
         ) : (
           <Text style={styles.reactHint}>Press and hold this card to react</Text>
         )}
 
-        {/* LAST TIME... */}
-        <View style={styles.lastTimeSection}>
-          <Text style={styles.lastTimeLabelText}>LAST TIME...</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.lastTimeScroll}>
-            {[1, 2, 3].map((i) => (
-              <View key={i} style={styles.lastTimePhoto} />
-            ))}
-          </ScrollView>
-        </View>
+        {/* Last time…: photos from the squad's last plan that happened */}
+        <LastTime uid={uid} squadId={plan.squadId} planId={plan.id} />
 
         {/* Quorum Details Box */}
         <View style={styles.detailsBox}>
@@ -977,28 +1222,64 @@ export default function PlanDetailScreen() {
               <Text style={styles.inviteCodeLabel}>Invite Code</Text>
               <TouchableOpacity
                 onPress={handleShareCode}
+                onLongPress={() => copyText(plan.inviteCode!, 'Code copied')}
                 style={styles.inviteCodeBadge}
                 accessibilityRole="button"
                 accessibilityLabel={`Share invite code ${plan.inviteCode}`}
+                accessibilityHint="Press and hold to copy the code"
               >
                 <Text style={styles.inviteCodeText}>{plan.inviteCode}</Text>
                 <Ionicons name="share-outline" size={12} color={Colors.primary} style={styles.iconMl6} />
               </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => copyText(inviteWebLink(plan.inviteCode!), 'Invite link copied')}
+                style={styles.inviteCodeBadge}
+                accessibilityRole="button"
+                accessibilityLabel="Copy the invite link"
+              >
+                <Ionicons name="link-outline" size={12} color={Colors.primary} />
+                <Text style={[styles.inviteCodeText, styles.iconMl6]}>Copy link</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => setShowQr(true)}
+                style={styles.inviteCodeBadge}
+                accessibilityRole="button"
+                accessibilityLabel="Show a QR code to join"
+              >
+                <Ionicons name="qr-code-outline" size={12} color={Colors.primary} />
+                <Text style={[styles.inviteCodeText, styles.iconMl6]}>QR</Text>
+              </TouchableOpacity>
+              {!plan.surpriseFor && (
+                <TouchableOpacity
+                  onPress={handleShareStory}
+                  disabled={sharingStory}
+                  style={[styles.inviteCodeBadge, sharingStory && styles.dim]}
+                  accessibilityRole="button"
+                  accessibilityLabel={plan.happened === 'yes' ? 'Share the recap to your Status or story' : 'Share the plan to your Status or story'}
+                >
+                  <Ionicons name="phone-portrait-outline" size={12} color={Colors.primary} />
+                  <Text style={[styles.inviteCodeText, styles.iconMl6]}>{plan.happened === 'yes' ? 'Share recap' : 'Status'}</Text>
+                </TouchableOpacity>
+              )}
             </View>
           </View>
         )}
 
-        {/* Calendar export (confirmed plans only) */}
+        {/* Calendar: a one-tap prompt once it's on (or when its time moves), else the button */}
         {plan.status === 'confirmed' && plan.dateTimestamp && (
-          <TouchableOpacity
-            style={[styles.calendarBtn, styles.btnRow]}
-            onPress={handleAddToCalendar}
-            accessibilityRole="button"
-            accessibilityLabel="Add to calendar"
-          >
-            <Ionicons name="calendar-outline" size={14} color={Colors.success} style={styles.iconMr4} />
-            <Text style={styles.calendarBtnText}>Add to Calendar</Text>
-          </TouchableOpacity>
+          calendarPrompt ? (
+            <CalendarPrompt mode={calendarPrompt} onAdd={handleAddToCalendar} onDismiss={handleDismissCalendar} />
+          ) : (
+            <TouchableOpacity
+              style={[styles.calendarBtn, styles.btnRow]}
+              onPress={handleAddToCalendar}
+              accessibilityRole="button"
+              accessibilityLabel="Add to calendar"
+            >
+              <Ionicons name="calendar-outline" size={14} color={Colors.success} style={styles.iconMr4} />
+              <Text style={styles.calendarBtnText}>Add to Calendar</Text>
+            </TouchableOpacity>
+          )
         )}
 
         {/* Safety Timer (confirmed plans only) */}
@@ -1030,6 +1311,43 @@ export default function PlanDetailScreen() {
         )}
       </AnimatedCard>
 
+      {/* After the plan: "Did it happen?", then the recap */}
+      <SurpriseBanner forUid={plan.surpriseFor} isHost={isHost} />
+      <DidItHappenCard plan={plan} uid={uid} members={members} onAddPhotos={() => setActiveTab('Moments')} />
+      <PickPlaceCard plan={plan} uid={uid} members={members} isHost={isHost} />
+
+      {/* Waitlist: your place in the queue, or a way in to a full public plan */}
+      {showWaitlist && (
+        <AnimatedCard index={1} style={{ marginBottom: Spacing.md }}>
+          <WaitlistCard
+            position={myWaitPos}
+            onJoin={handleJoinWaitlist}
+            onLeave={handleLeaveWaitlist}
+            busy={waitBusy}
+          />
+        </AnimatedCard>
+      )}
+
+      {/* Find a time: tick the times you can make (replaces the vote until one locks) */}
+      {timeOpen ? (
+        <AnimatedCard index={1} style={{ marginBottom: Spacing.md }}>
+          <TimeOptionsCard
+            plan={plan}
+            uid={uid}
+            members={members}
+            isParticipant={isParticipant}
+            isHost={isHost}
+            personOf={personOf}
+            onToggle={handleToggleTime}
+            onLock={handleLockTime}
+            onJoin={plan.isPublic && !isParticipant && !showWaitlist ? handleJoinWaitlist : undefined}
+            busy={timeBusy || waitBusy}
+            clashFor={clashFor}
+            onTickFree={busyBlocks ? handleTickFree : undefined}
+          />
+        </AnimatedCard>
+      ) : (
+      <>
       {/* Quorum & Vote */}
       <AnimatedCard index={1} style={{ marginBottom: Spacing.md }}>
         <View style={styles.quorumHeader}>
@@ -1045,19 +1363,14 @@ export default function PlanDetailScreen() {
         </View>
         <Text style={styles.quorumSub}>
           {plan.status === 'confirmed'
-            ? 'Quorum reached — this plan is confirmed'
+            ? locked
+              ? `Time locked: ${optionLabel(locked.start)}`
+              : 'Quorum reached — this plan is confirmed'
             : `${Math.max(0, required - voteCount)} more ${Math.max(0, required - voteCount) === 1 ? 'vote' : 'votes'} to confirm`}
         </Text>
         <View style={styles.quorumBarWrap}>
           <QuorumProgressBar votes={voteCount} required={required} />
         </View>
-        <AnimatedButton
-          label={hasVoted ? "You're In — Withdraw" : "I'm In"}
-          onPress={handleVote}
-          variant={hasVoted ? 'secondary' : 'primary'}
-          loading={voting}
-          disabled={voting}
-        />
         {/* Host rating prompt */}
         {plan.status === 'confirmed' &&
           plan.dateTimestamp &&
@@ -1086,15 +1399,56 @@ export default function PlanDetailScreen() {
             </View>
           )}
       </AnimatedCard>
+      </>
+      )}
+
+      {/* On my way: live ETAs around the start time */}
+      {showOnMyWay && (
+        <AnimatedCard index={2} style={{ marginBottom: Spacing.md }}>
+          <OnMyWayCard
+            plan={plan}
+            uid={uid}
+            members={members}
+            personOf={personOf}
+            highlight={onMyWayParam === '1'}
+          />
+        </AnimatedCard>
+      )}
+
+      {/* Chip in: shares, who's paid (the host sets it up) */}
+      {isParticipant && (
+        <ChipInCard
+          plan={plan}
+          uid={uid}
+          members={members}
+          nameOf={(u) => participantNames[u] || 'Someone'}
+          hostName={creatorName || 'the host'}
+        />
+      )}
+
+      {/* Lifts: seats in each other's cars, or an Uber / Bolt to the venue (once someone's on it) */}
+      {isParticipant && showExtra('lifts') && (
+        <LiftsCard plan={plan} uid={uid} members={members} nameOf={(u) => participantNames[u] || 'Someone'} />
+      )}
 
       {/* Participants */}
       <AnimatedCard index={2} style={{ marginBottom: Spacing.md }}>
         <Text style={styles.liveActivityLabel}>LIVE ACTIVITY</Text>
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>
-            Participants ({plan.participants?.length || 0}{plan.maxParticipants ? `/${plan.maxParticipants}` : ''})
-            {plan.maxParticipants && plan.participants?.length >= plan.maxParticipants ? ' · Full' : ''}
-          </Text>
+          <View style={styles.flex1}>
+            <Text style={styles.sectionTitle}>
+              Participants ({plan.participants?.length || 0}{plan.maxParticipants ? `/${plan.maxParticipants}` : ''})
+              {plan.maxParticipants && plan.participants?.length >= plan.maxParticipants ? ' · Full' : ''}
+            </Text>
+            {(guests > 0 || (plan.waitlist?.length || 0) > 0) && (
+              <Text style={styles.headcount}>
+                {[
+                  guests > 0 ? `+${guests} ${guests === 1 ? 'guest' : 'guests'}` : null,
+                  (plan.waitlist?.length || 0) > 0 ? `${plan.waitlist.length} on the waitlist` : null,
+                ].filter(Boolean).join(' · ')}
+              </Text>
+            )}
+          </View>
           {isCreator && (!plan.maxParticipants || plan.participants?.length < plan.maxParticipants) && (
             <TouchableOpacity
               onPress={() => setShowInvite(!showInvite)}
@@ -1130,6 +1484,7 @@ export default function PlanDetailScreen() {
                     uploadUrl={av?.avatarUrl}
                     gifUrl={av?.avatarGifUrl}
                     stillUrl={av?.avatarStillUrl}
+                    decorationId={av?.decorationId ?? null}
                     imageStyle={avatarStyle}
                     fallbackStyle={avatarStyle}
                     initialStyle={styles.whoIsInInitial}
@@ -1150,6 +1505,7 @@ export default function PlanDetailScreen() {
         {plan.participants?.map((pid: string) => {
           const name = participantNames[pid] || 'Loading...';
           const hasVotedP = plan.votes?.includes(pid);
+          const theirGuests = members.find((m) => m.uid === pid)?.plusOnes ?? 0;
           return (
             <View key={pid} style={styles.participantRow}>
               <TouchableOpacity
@@ -1164,16 +1520,32 @@ export default function PlanDetailScreen() {
                   uploadUrl={participantAvatars[pid]?.avatarUrl}
                   gifUrl={participantAvatars[pid]?.avatarGifUrl}
                   stillUrl={participantAvatars[pid]?.avatarStillUrl}
+                  decorationId={participantAvatars[pid]?.decorationId ?? null}
                   animated
                   imageStyle={styles.participantAvatar}
                   fallbackStyle={styles.participantAvatar}
                   initialStyle={styles.avatarInitial}
                 />
-                <Text style={styles.participantName}>{name}{pid === uid ? ' (You)' : ''}</Text>
+                <Text style={styles.participantName}>
+                  {name}{pid === uid ? ' (You)' : ''}
+                  {theirGuests > 0 ? <Text style={styles.guestNote}>{`  +${theirGuests}`}</Text> : null}
+                </Text>
               </TouchableOpacity>
               {hasVotedP && (
                 <View style={styles.votedBadge}><Text style={styles.votedText}>Voted</Text></View>
               )}
+              {canNudge(plan, members, uid, pid, nudged) && (
+                <TouchableOpacity
+                  style={styles.nudgeBtn}
+                  onPress={() => handleNudge(pid, name)}
+                  hitSlop={HIT_SLOP}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Nudge ${name}`}
+                >
+                  <Ionicons name="notifications-outline" size={15} color={Colors.text} />
+                </TouchableOpacity>
+              )}
+              {nudged.has(pid) && <Text style={styles.requestedText}>Nudged</Text>}
               {canSendFriendRequest(pid, uid, friendIds, sentFriendReqs) && (
                 <TouchableOpacity
                   style={styles.addFriendBtn}
@@ -1219,6 +1591,10 @@ export default function PlanDetailScreen() {
         {showInvite && nonParticipantFriends.length === 0 && (
           <Text style={styles.noFriendsText}>All your friends are already in this plan!</Text>
         )}
+
+        {isParticipant && plan.status !== 'cancelled' && (
+          <GuestsStepper value={myPlusOnes} onChange={handlePlusOnes} />
+        )}
       </AnimatedCard>
 
       {/* Photos */}
@@ -1258,58 +1634,41 @@ export default function PlanDetailScreen() {
         </AnimatedCard>
       )}
 
-      {/* Checklist */}
-      <AnimatedCard index={4} style={{ marginBottom: Spacing.md }}>
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Checklist</Text>
-          {checklistEntries.length > 0 && (
-            <Text style={styles.countLabel}>
-              {checklistDoneCount}/{checklistEntries.length} done
-            </Text>
-          )}
-        </View>
-
-        <View style={styles.checklistInputRow}>
-          <TextInput
-            style={styles.checklistInput}
-            value={newChecklistItem}
-            onChangeText={setNewChecklistItem}
-            placeholder="Add an item..."
-            placeholderTextColor={Colors.textMuted}
-            onSubmitEditing={handleAddChecklistItem}
-            returnKeyType="done"
-            maxLength={200}
+      {/* Extras in use: a night out with stops, the playlist, tickets, the bring list */}
+      {(isParticipant || isCreator) && showExtra('stops') && (
+        <AnimatedCard index={4} style={{ marginBottom: Spacing.md }}>
+          <StopsCard plan={plan} isHost={isCreator} autoPick={!!openedExtras.stops && !hasExtra.stops} />
+        </AnimatedCard>
+      )}
+      {(isParticipant || isCreator) && showExtra('playlist') && (
+        <AnimatedCard index={4} style={{ marginBottom: Spacing.md }}>
+          <PlaylistCard planId={plan.id} playlist={plan.playlist} uid={uid} isHost={isCreator} startAdding={!!openedExtras.playlist && !hasExtra.playlist} />
+        </AnimatedCard>
+      )}
+      {isParticipant && showExtra('tickets') && (
+        <AnimatedCard index={4} style={{ marginBottom: Spacing.md }}>
+          <TicketsCard
+            planId={plan.id}
+            uid={uid}
+            participants={plan.participants || []}
+            nameOf={(id) => participantNames[id] || 'Someone'}
+            tickets={myTickets}
           />
-          <TouchableOpacity
-            onPress={handleAddChecklistItem}
-            style={[styles.checklistAddBtn, !newChecklistItem.trim() && styles.dim]}
-            disabled={!newChecklistItem.trim()}
-            accessibilityRole="button"
-            accessibilityLabel="Add checklist item"
-          >
-            <Ionicons name="add" size={22} color={Colors.text} />
-          </TouchableOpacity>
-        </View>
-
-        {checklistEntries.length === 0 ? (
-          <View style={styles.checklistEmpty}>
-            <Ionicons name="checkbox-outline" size={32} color={Colors.textMuted} style={styles.mb6} />
-            <Text style={styles.checklistEmptyText}>No items yet. Add something above!</Text>
-          </View>
-        ) : (
-          checklistEntries.map((item, idx) => (
-            <ChecklistRow
-              key={item.id}
-              item={item}
-              isLast={idx === checklistEntries.length - 1}
-              completerName={item.completedBy ? (participantNames[item.completedBy] || 'Someone') : null}
-              canDelete={item.addedBy === uid || isCreator}
-              onToggle={handleToggleChecklistItem}
-              onDelete={handleDeleteChecklistItem}
-            />
-          ))
-        )}
-      </AnimatedCard>
+        </AnimatedCard>
+      )}
+      {(isParticipant || isCreator) && showExtra('bring') && (
+        <AnimatedCard index={4} style={{ marginBottom: Spacing.md }}>
+          <BringList
+            planId={plan.id}
+            uid={uid}
+            isHost={isCreator}
+            nameOf={(id) => participantNames[id] || 'Someone'}
+            items={bringItems}
+          />
+        </AnimatedCard>
+      )}
+      {/* The rest, in one row instead of a stack of empty cards */}
+      <AddToPlan keys={addableExtras} onPick={(k) => setOpenedExtras((o) => ({ ...o, [k]: true }))} />
 
       {/* Comments */}
       <AnimatedCard index={5} style={{ marginBottom: Spacing.md }}>
@@ -1338,7 +1697,11 @@ export default function PlanDetailScreen() {
                   <Text style={styles.commentAuthor}>{isOwn ? 'You' : comment.authorName}</Text>
                   <Text style={styles.commentTime}>{formatTimeAgo(comment.timestamp)}</Text>
                 </View>
-                <Text style={styles.commentText}>{comment.text}</Text>
+                {comment.sticker ? (
+                  <StickerMessage sticker={comment.sticker} size={96} />
+                ) : (
+                  <Text style={styles.commentText}>{comment.text}</Text>
+                )}
               </View>
               {canDelete && (
                 <TouchableOpacity
@@ -1362,6 +1725,15 @@ export default function PlanDetailScreen() {
         )}
 
         <View style={[styles.checklistInputRow, styles.commentInputRow]}>
+          <TouchableOpacity
+            onPress={() => setShowStickerPicker(true)}
+            hitSlop={HIT_SLOP}
+            accessibilityRole="button"
+            accessibilityLabel="Add a sticker"
+            style={styles.commentStickerBtn}
+          >
+            <Ionicons name="happy-outline" size={20} color={Colors.textSecondary} />
+          </TouchableOpacity>
           <TextInput
             style={styles.checklistInput}
             value={newComment}
@@ -1441,13 +1813,37 @@ export default function PlanDetailScreen() {
         </View>
       );
     }
-    return <MomentsGallery planId={plan.id} isParticipant={isParticipant} />;
+    return (
+      <>
+        {isCreator && !plan.dropSentAt ? (
+          <View style={styles.dropToggle}>
+            <View style={styles.flex1}>
+              <Text style={styles.dropToggleTitle}>Moment drop</Text>
+              <Text style={styles.dropToggleSub}>Once during the plan, everyone going gets 2 minutes to snap it.</Text>
+            </View>
+            <Switch
+              value={plan.noDrop !== true}
+              onValueChange={(on) => updateDoc(doc(db, 'plans', plan.id), { noDrop: !on }).catch(() => showToast('Couldn’t change that', 'error'))}
+              trackColor={{ false: Colors.surfaceBright, true: Colors.primary }}
+              thumbColor={Colors.background}
+              accessibilityLabel="Moment drop during the plan"
+            />
+          </View>
+        ) : null}
+        <MomentsGallery
+          planId={plan.id}
+          isParticipant={isParticipant}
+          dropId={plan.dropId ?? null}
+          dropSentAtMs={planStartMs(plan.dropSentAt)}
+        />
+      </>
+    );
   };
 
   return (
     <ScreenWrapper>
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, showVoteBar && { paddingBottom: VOTE_BAR_SPACE + 40 }]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -1536,6 +1932,11 @@ export default function PlanDetailScreen() {
           );
         })()}
 
+        {/* Moment drop: "2 minutes to snap it" while it's on, then "add yours (late)". */}
+        <View style={styles.dropWrap}>
+          <MomentDropBanner plan={plan} uid={uid} onSnapped={() => setActiveTab('Moments')} />
+        </View>
+
         {/* Tab bar */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabsBar}>
           {visibleTabs.map((t) => (
@@ -1563,6 +1964,9 @@ export default function PlanDetailScreen() {
       </ScrollView>
 
       {/* Edit Modal */}
+      {plan.inviteCode ? (
+        <QrJoinModal visible={showQr} code={plan.inviteCode} title={plan.title || 'Join the plan'} onClose={() => setShowQr(false)} />
+      ) : null}
       <EditPlanModal
         visible={showEdit}
         onClose={() => setShowEdit(false)}
@@ -1572,6 +1976,54 @@ export default function PlanDetailScreen() {
 
       {/* Quorum reached: the voters converge on the plan (monochrome, no confetti) */}
       <QuorumBurst ref={burstRef} />
+      {showVoteBar && (
+        <StickyVoteBar
+          counts={rsvpTally}
+          mine={myRsvp}
+          confirmed={plan.status === 'confirmed'}
+          busy={voting}
+          onChoose={handleRsvp}
+          onAddToCalendar={plan.dateTimestamp ? handleAddToCalendar : undefined}
+        />
+      )}
+      <QuorumTakeover
+        visible={takeover}
+        title={plan.title}
+        when={planDateLabel(plan.date, plan.dateTimestamp)}
+        where={plan.location}
+        cover={{
+          category: plan.category,
+          seed: plan.id,
+          photoRef: plan.place?.photoRef,
+          coverGifUrl: plan.coverGifUrl,
+          coverStillUrl: plan.coverStillUrl,
+          coverImageUrl: plan.coverImageUrl,
+        }}
+        going={plan.votes ?? []}
+        onAddToCalendar={plan.dateTimestamp ? () => { setTakeover(false); handleAddToCalendar(); } : undefined}
+        onOpenChat={() => { setTakeover(false); router.push({ pathname: '/chat', params: { planId: plan.id, planTitle: plan.title } }); }}
+        onClose={() => setTakeover(false)}
+      />
+
+      <StickerPicker
+        visible={showStickerPicker}
+        onSelect={handleStickerComment}
+        onClose={() => setShowStickerPicker(false)}
+      />
+
+      <ReactionsSheet
+        visible={reactionsSheetKey !== null}
+        reactions={plan?.reactions}
+        initialKey={reactionsSheetKey === ALL_REACTIONS ? null : reactionsSheetKey}
+        myUid={uid}
+        iconFor={(k) => REACTION_ICON[k] ?? 'ellipse'}
+        onRemoveMine={(k) => handleReact(k)}
+        onPressPerson={(id) => {
+          setReactionsSheetKey(null);
+          router.push({ pathname: '/user-profile', params: { userId: id } } as any);
+        }}
+        onClose={() => setReactionsSheetKey(null)}
+      />
 
       <ReactionBar
         visible={reactionBarOpen}
@@ -1611,7 +2063,13 @@ export default function PlanDetailScreen() {
         onClose={() => setShowSOS(false)}
         plan={plan}
         emergencyContact={emergencyContact}
+        onOpenSos={() => {
+          // One modal at a time: close this sheet, then open the hold-to-SOS one.
+          setShowSOS(false);
+          setTimeout(() => setShowSosSheet(true), 250);
+        }}
       />
+      <SosSheet visible={showSosSheet} onClose={() => setShowSosSheet(false)} />
     </ScreenWrapper>
   );
 }
@@ -1636,7 +2094,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   notFoundIconWrap: {
     width: 72,
     height: 72,
-    borderRadius: 36,
+    borderRadius: 0,
     backgroundColor: Colors.surfaceRaised,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1680,7 +2138,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     padding: 16, zIndex: 10,
   },
   floatBtn: {
-    width: 44, height: 44, borderRadius: 22,
+    width: 44, height: 44, borderRadius: 0,
     backgroundColor: 'rgba(0,0,0,0.5)',
     alignItems: 'center', justifyContent: 'center',
     borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)',
@@ -1700,6 +2158,15 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   participantTouchable: { flexDirection: 'row', alignItems: 'center', flex: 1, gap: 10 },
   btnRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   // Tabs
+  dropWrap: { paddingHorizontal: Spacing.md },
+  clashRow: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: Spacing.sm },
+  clashText: { color: Colors.text, fontSize: FontSize.sm, fontWeight: FontWeight.heavy },
+  dropToggle: {
+    flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, marginHorizontal: Spacing.md, marginBottom: Spacing.sm,
+    padding: Spacing.sm, borderWidth: 1.5, borderColor: Colors.border, borderRadius: Radius.md,
+  },
+  dropToggleTitle: { color: Colors.text, fontSize: FontSize.md, fontWeight: FontWeight.heavy },
+  dropToggleSub: { color: Colors.textSecondary, fontSize: FontSize.xs, marginTop: 2 },
   tabsBar: {
     flexDirection: 'row',
     borderBottomWidth: 1,
@@ -1745,7 +2212,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     paddingVertical: 4,
     borderRadius: Radius.full,
     backgroundColor: Colors.surfaceRaised,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
   },
   categoryTagText: {
@@ -1758,33 +2225,38 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   planDesc: { fontSize: FontSize.md, color: Colors.textSecondary, marginBottom: Spacing.sm, lineHeight: 24 },
   metaGrid: { gap: 8, marginBottom: 12 },
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  metaLink: { textDecorationLine: 'underline', flexShrink: 1 },
   metaText: { fontSize: FontSize.md, color: Colors.textSecondary },
-  reactionsRow: { flexDirection: 'row', gap: 8, marginBottom: 12, flexWrap: 'wrap' },
+  reactionsRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap' },
   reactHint: { fontSize: FontSize.xs, color: Colors.textMuted, marginBottom: 12 },
+  whoReacted: {
+    fontSize: FontSize.xs, color: Colors.textSecondary, fontWeight: FontWeight.semibold,
+    textDecorationLine: 'underline', paddingHorizontal: 4,
+  },
   creatorActions: { flexDirection: 'row', gap: 8, marginTop: 4, flexWrap: 'wrap' },
   editBtn: {
     flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: Radius.md,
-    backgroundColor: Colors.surfaceRaised, borderWidth: 1, borderColor: Colors.border,
+    backgroundColor: Colors.surfaceRaised, borderWidth: 2, borderColor: Colors.border,
   },
   editBtnText: { color: Colors.text, fontWeight: '600', fontSize: FontSize.sm },
   archiveBtn: {
     flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: Radius.md,
-    backgroundColor: Colors.goldDim, borderWidth: 1, borderColor: Colors.goldBorder,
+    backgroundColor: Colors.goldDim, borderWidth: 2, borderColor: Colors.goldBorder,
   },
   archiveBtnText: { color: Colors.gold, fontWeight: '600', fontSize: FontSize.sm },
   deleteBtn: {
     flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: Radius.md,
-    backgroundColor: Colors.tertiaryDim, borderWidth: 1, borderColor: Colors.tertiaryBorder,
+    backgroundColor: Colors.tertiaryDim, borderWidth: 2, borderColor: Colors.tertiaryBorder,
   },
   deleteBtnText: { color: Colors.error, fontWeight: '600', fontSize: FontSize.sm },
   leaveBtn: {
     flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: Radius.md,
-    borderWidth: 1, borderColor: Colors.border,
+    borderWidth: 2, borderColor: Colors.border,
   },
   leaveBtnText: { color: Colors.textMuted, fontWeight: '600', fontSize: FontSize.sm },
   calendarBtn: {
     marginTop: 8, paddingVertical: 12, alignItems: 'center', borderRadius: Radius.md,
-    backgroundColor: Colors.successDim, borderWidth: 1, borderColor: Colors.secondaryBorder,
+    backgroundColor: Colors.successDim, borderWidth: 2, borderColor: Colors.secondaryBorder,
     flexDirection: 'row', justifyContent: 'center',
   },
   calendarBtnText: { color: Colors.success, fontWeight: '700', fontSize: FontSize.sm },
@@ -1827,7 +2299,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   inviteToggle: { color: Colors.primary, fontWeight: '700', fontSize: FontSize.sm },
   chatCard: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, minHeight: 48 },
   chatCardIcon: {
-    width: 44, height: 44, borderRadius: 22,
+    width: 44, height: 44, borderRadius: 0,
     backgroundColor: Colors.surfaceRaised,
     alignItems: 'center', justifyContent: 'center',
   },
@@ -1852,11 +2324,22 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: Radius.md,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
     backgroundColor: Colors.surfaceRaised,
   },
   addFriendText: { color: Colors.text, fontSize: FontSize.xs, fontWeight: '700' },
+  headcount: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: FontWeight.semibold, marginTop: -6, marginBottom: 10 },
+  guestNote: { color: Colors.textMuted, fontSize: FontSize.sm, fontWeight: FontWeight.bold },
+  nudgeBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: Radius.md,
+    borderWidth: 2,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   requestedText: { color: Colors.textMuted, fontSize: FontSize.xs, fontWeight: '600' },
   inviteSection: { marginTop: 12, borderTopWidth: 1, borderTopColor: Colors.border, paddingTop: 12 },
   inviteSectionTitle: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '700', marginBottom: 8 },
@@ -1869,7 +2352,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   inviteBtnText: { color: Colors.primary, fontWeight: '700', fontSize: FontSize.sm },
   noFriendsText: { color: Colors.textSecondary, fontSize: FontSize.sm, marginTop: 8, textAlign: 'center' },
   inviteCodeSection: { marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: Colors.border },
-  inviteCodeRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  inviteCodeRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   inviteCodeLabel: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '600', flex: 1 },
   inviteCodeBadge: {
     flexDirection: 'row', alignItems: 'center',
@@ -1882,7 +2365,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   photoEmptyText: { color: Colors.textMuted, fontSize: FontSize.sm, textAlign: 'center', lineHeight: 20 },
   checklistInputRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },
   checklistInput: {
-    flex: 1, backgroundColor: Colors.background, borderWidth: 1, borderColor: Colors.border,
+    flex: 1, backgroundColor: Colors.background, borderWidth: 2, borderColor: Colors.border,
     borderRadius: Radius.md, paddingHorizontal: Spacing.md, paddingVertical: 10,
     color: Colors.text, fontSize: FontSize.md,
   },
@@ -1906,6 +2389,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   commentTime: { fontSize: FontSize.xs, color: Colors.textMuted },
   commentText: { fontSize: FontSize.md, color: Colors.textSecondary, lineHeight: 20 },
   commentInputRow: { marginTop: 12, marginBottom: 0 },
+  commentStickerBtn: { justifyContent: 'center', paddingRight: 8 },
   commentsEmpty: { alignItems: 'center', paddingVertical: 16 },
   commentsEmptyText: { color: Colors.textMuted, fontSize: FontSize.sm },
   ratingCard: {
@@ -1949,7 +2433,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 12,
     borderRadius: Radius.full,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
     backgroundColor: Colors.background,
     alignSelf: 'flex-start',
@@ -1999,7 +2483,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     marginTop: 8,
     paddingVertical: 10,
     borderRadius: Radius.md,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
     backgroundColor: Colors.background,
   },
@@ -2057,7 +2541,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: Radius.md,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
   },
   pendingBadgeText: {
@@ -2069,7 +2553,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
   detailsBox: {
     backgroundColor: Colors.surfaceRaised,
     borderRadius: Radius.md,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
     marginTop: Spacing.md,
     marginBottom: Spacing.sm,
@@ -2182,7 +2666,7 @@ const makeStyles = (Colors: ThemePalette) => StyleSheet.create({
     height: 90,
     borderRadius: Radius.md,
     backgroundColor: Colors.surfaceRaised,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: Colors.border,
   },
   liveActivityLabel: {

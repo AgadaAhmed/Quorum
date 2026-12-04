@@ -6,6 +6,8 @@ import { Ionicons } from '@expo/vector-icons';
 import VenueStatsLine from './VenueStatsLine';
 import { placePhotoUrl, type LatLng, type Place } from '../../lib/places';
 import { mapStyleFor } from '../../lib/mapStyle';
+import { openInMaps } from '../../lib/openInMaps';
+import VenueReviewsSheet from './VenueReviewsSheet';
 import { FontSize, FontWeight, Radius, Spacing, THEME_META, type ThemePalette } from '../../lib/theme';
 import { useTheme, useThemeControls, useThemedStyles } from '../../lib/ThemeContext';
 
@@ -30,6 +32,7 @@ export default function PlacesMap({ center, places, onPickVenue, actionLabel = '
   const dark = THEME_META[themeName].dark;
   const [selected, setSelected] = useState<Place | null>(null);
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [showReviews, setShowReviews] = useState(false);
 
   // Resolve a larger photo for the selected venue's popup.
   useEffect(() => {
@@ -91,7 +94,12 @@ export default function PlacesMap({ center, places, onPickVenue, actionLabel = '
         showsUserLocation
         showsMyLocationButton={false}
         toolbarEnabled={false}
-        onPress={() => setSelected(null)}
+        // On Android a pin tap ALSO fires the map's onPress with action
+        // 'marker-press' — ignoring it is what keeps the venue preview open.
+        onPress={(e: { nativeEvent?: { action?: string } }) => {
+          if (e?.nativeEvent?.action === 'marker-press') return;
+          setSelected(null);
+        }}
       >
         {places.map((p) => (
           // Native pin (no custom child view). Custom marker views render as
@@ -104,20 +112,21 @@ export default function PlacesMap({ center, places, onPickVenue, actionLabel = '
             onPress={() => setSelected(p)}
             pinColor="#222222"
             title={p.name}
-            description={[
-              p.category,
-              typeof p.rating === 'number'
-                ? `★ ${p.rating.toFixed(1)}${p.userRatingCount ? ` (${p.userRatingCount})` : ''}`
-                : null,
-            ]
-              .filter(Boolean)
-              .join('  ·  ')}
           />
         ))}
       </MapView>
 
       {selected ? (
         <View style={styles.previewWrap}>
+          <TouchableOpacity
+            style={styles.closeBtn}
+            onPress={() => setSelected(null)}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Close venue preview"
+          >
+            <Ionicons name="close" size={18} color={Colors.onDark} />
+          </TouchableOpacity>
           {photoUrl ? (
             <ExpoImage
               source={{ uri: photoUrl }}
@@ -134,19 +143,52 @@ export default function PlacesMap({ center, places, onPickVenue, actionLabel = '
             </View>
           )}
           <Text style={styles.previewName} numberOfLines={1}>{selected.name}</Text>
-          {selected.category || typeof selected.rating === 'number' ? (
-            <Text style={styles.previewMeta} numberOfLines={1}>
-              {[
-                selected.category || null,
-                typeof selected.rating === 'number'
-                  ? `★ ${selected.rating.toFixed(1)}${selected.userRatingCount ? ` (${selected.userRatingCount})` : ''}`
-                  : null,
-              ]
-                .filter(Boolean)
-                .join('  ·  ')}
+          {typeof selected.rating === 'number' ? (
+            <View style={styles.ratingRow} accessible accessibilityLabel={`Rated ${selected.rating.toFixed(1)} out of 5`}>
+              {[1, 2, 3, 4, 5].map((n) => (
+                <Ionicons
+                  key={n}
+                  name={selected.rating! >= n ? 'star' : selected.rating! >= n - 0.5 ? 'star-half' : 'star-outline'}
+                  size={14}
+                  color={Colors.text}
+                />
+              ))}
+              <Text style={styles.ratingText}>
+                {selected.rating.toFixed(1)}
+                {selected.userRatingCount ? ` (${selected.userRatingCount})` : ''}
+                {selected.category ? `  ·  ${selected.category}` : ''}
+              </Text>
+            </View>
+          ) : selected.category ? (
+            <Text style={styles.previewMeta} numberOfLines={1}>{selected.category}</Text>
+          ) : null}
+          {selected.address ? (
+            // Tap the address to open it in the maps app.
+            <TouchableOpacity
+              style={styles.addressRow}
+              onPress={() => openInMaps(selected)}
+              accessibilityRole="link"
+              accessibilityLabel={`Open ${selected.address} in maps`}
+            >
+              <Ionicons name="navigate-outline" size={13} color={Colors.text} />
+              <Text style={styles.addressText} numberOfLines={2}>{selected.address}</Text>
+            </TouchableOpacity>
+          ) : null}
+          {selected.reviews?.[0]?.text ? (
+            <Text style={styles.reviewText} numberOfLines={2}>
+              “{selected.reviews[0].text}” — {selected.reviews[0].author}
             </Text>
           ) : null}
           <VenueStatsLine placeId={selected.placeId} />
+          <TouchableOpacity
+            style={styles.reviewsBtn}
+            onPress={() => setShowReviews(true)}
+            accessibilityRole="button"
+            accessibilityLabel={`Reviews for ${selected.name}`}
+          >
+            <Ionicons name="chatbubbles-outline" size={15} color={Colors.text} />
+            <Text style={styles.reviewsBtnText}>Reviews</Text>
+          </TouchableOpacity>
           <TouchableOpacity
             style={styles.startBtn}
             onPress={() => onPickVenue(selected)}
@@ -159,6 +201,7 @@ export default function PlacesMap({ center, places, onPickVenue, actionLabel = '
           </TouchableOpacity>
         </View>
       ) : null}
+      <VenueReviewsSheet place={selected} visible={showReviews && !!selected} onClose={() => setShowReviews(false)} />
     </View>
   );
 }
@@ -169,7 +212,7 @@ const makeStyles = (Colors: ThemePalette) =>
     pin: {
       width: 30,
       height: 30,
-      borderRadius: 15,
+      borderRadius: 0,
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: Colors.background,
@@ -184,7 +227,7 @@ const makeStyles = (Colors: ThemePalette) =>
       bottom: Spacing.sm,
       backgroundColor: Colors.background,
       borderRadius: Radius.md,
-      borderWidth: 1,
+      borderWidth: 2,
       borderColor: Colors.border,
       padding: Spacing.sm,
     },
@@ -199,6 +242,40 @@ const makeStyles = (Colors: ThemePalette) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
+    reviewsBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      marginTop: Spacing.xs,
+      paddingVertical: 9,
+      borderRadius: Radius.md,
+      borderWidth: 2,
+      borderColor: Colors.border,
+    },
+    reviewsBtnText: { fontSize: FontSize.sm, fontWeight: FontWeight.semibold, color: Colors.text },
+    closeBtn: {
+      position: 'absolute',
+      top: Spacing.sm + 6,
+      right: Spacing.sm + 6,
+      zIndex: 2,
+      width: 28,
+      height: 28,
+      borderRadius: 0,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: Colors.overlay,
+    },
+    ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 2, marginTop: 3 },
+    ratingText: { marginLeft: 6, fontSize: FontSize.xs, color: Colors.textMuted },
+    addressRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 5, marginTop: 6 },
+    addressText: {
+      flex: 1,
+      fontSize: FontSize.xs,
+      color: Colors.text,
+      textDecorationLine: 'underline',
+    },
+    reviewText: { marginTop: 6, fontSize: FontSize.xs, color: Colors.textSecondary, fontStyle: 'italic' },
     previewName: {
       fontSize: FontSize.md,
       fontWeight: FontWeight.bold,

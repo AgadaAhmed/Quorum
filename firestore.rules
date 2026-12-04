@@ -15,16 +15,58 @@ service cloud.firestore {
       return ['subscriptionTier', 'subscriptionExpiresAt', 'subscriptionUpdatedAt'];
     }
 
+    // Usernames: 3–20 letters/numbers/underscores, starting with a letter (no
+    // all-number names). Checked only when the username is set or changed, so
+    // existing accounts keep theirs. Keep in sync with lib/username.ts.
+    function validUsername(data) {
+      return !('username' in data) || data.username == null || data.username == ''
+        || (data.username is string && data.username.matches('^[a-zA-Z][a-zA-Z0-9_]{2,19}$'));
+    }
+    function usernameUnchanged() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['username']);
+    }
+
     match /users/{uid} {
-      // Any signed-in user can read profiles (needed for friend lookups, chat, user-profile screen)
+      // The only change another user may make to `friends`: take their own uid
+      // out (unfriend). Adding yourself to someone's friends would hand you
+      // their live location, so accepting a request goes through the
+      // acceptFriendRequest function, which checks they really asked.
+      function onlySelfInFriendsDiff() {
+        let before = resource.data.get('friends', []).toSet();
+        let after = request.resource.data.get('friends', []).toSet();
+        return after.difference(before).size() == 0
+          && before.difference(after).hasOnly([request.auth.uid]);
+      }
+
+      // Any signed-in user can read profiles (needed for friend lookups, chat,
+      // user-profile screen). Private fields (email, push token, emergency
+      // contact) live in users/{uid}/private/* instead — see below.
       allow read: if isAuth();
+
+      // Owner-only private data. onUserWrite moves those fields here if an
+      // older client still writes them onto the public doc.
+      match /private/{docId} {
+        allow read, write: if isAuth() && request.auth.uid == uid;
+      }
+
+      // In-app notification list (messages, votes, reminders…), written by
+      // Cloud Functions. The owner reads it, marks items read (count back to
+      // 0) and clears them; nobody else touches it.
+      match /notifications/{notificationId} {
+        allow read, delete: if isAuth() && request.auth.uid == uid;
+        allow update: if isAuth() && request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'count'])
+          && request.resource.data.read == true
+          && request.resource.data.count == 0;
+      }
 
       // Owner creates their own doc, but cannot self-assign a paid tier on create.
       allow create: if isAuth() && request.auth.uid == uid
         && (!('subscriptionTier' in request.resource.data)
             || request.resource.data.subscriptionTier == 'free')
         && (!('subscriptionExpiresAt' in request.resource.data)
-            || request.resource.data.subscriptionExpiresAt == null);
+            || request.resource.data.subscriptionExpiresAt == null)
+        && validUsername(request.resource.data);
 
       allow update: if isAuth() && (
         // Owner may edit their own profile, but NOT the entitlement fields.
@@ -32,15 +74,20 @@ service cloud.firestore {
           request.auth.uid == uid &&
           !request.resource.data.diff(resource.data)
             .affectedKeys()
-            .hasAny(lockedEntitlementFields())
+            .hasAny(lockedEntitlementFields()) &&
+          (usernameUnchanged() || validUsername(request.resource.data))
         ) ||
         // Anyone else may only touch social fields (friend-request flow), and
-        // still never the entitlement fields.
+        // still never the entitlement fields or the block list. Someone this
+        // user has blocked can't write here at all, and `friends` may only lose
+        // the caller's own uid.
         (
           request.auth.uid != uid &&
+          !(request.auth.uid in resource.data.get('blockedUsers', [])) &&
           request.resource.data.diff(resource.data)
             .affectedKeys()
-            .hasOnly(['friendRequests', 'friends', 'blockedUsers', 'planInvites'])
+            .hasOnly(['friendRequests', 'friends', 'planInvites']) &&
+          onlySelfInFriendsDiff()
         )
       );
 
@@ -48,6 +95,17 @@ service cloud.firestore {
     }
 
     // ── Plans ────────────────────────────────────────────────────────────────
+    // Your birthday (day + month), private: only you read or write it. Cloud
+    // Functions use it to tell your friends two weeks before (if you let them).
+    match /birthdays/{uid} {
+      allow read, delete: if isAuth() && request.auth.uid == uid;
+      allow create, update: if isAuth() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['month', 'day', 'tellFriends', 'updatedAt'])
+        && request.resource.data.month is int && request.resource.data.month >= 1 && request.resource.data.month <= 12
+        && request.resource.data.day is int && request.resource.data.day >= 1 && request.resource.data.day <= 31
+        && (!('tellFriends' in request.resource.data) || request.resource.data.tellFriends is bool);
+    }
+
     match /plans/{planId} {
       function uid() { return request.auth.uid; }
       function existing() { return resource.data; }
@@ -80,48 +138,187 @@ service cloud.firestore {
         );
       }
 
-      // Public plans are visible to all signed-in users; private only to participants/creator.
+      // Your own uid toggled in one list (missing list = []).
+      function selfToggled(field) {
+        let before = existing().get(field, []);
+        let after = incoming().get(field, []);
+        return (uid() in after && !(uid() in before)
+                  && after.size() == before.size() + 1 && after.hasAll(before))
+            || (!(uid() in after) && uid() in before
+                  && before.size() == after.size() + 1 && before.hasAll(after));
+      }
+      function untouched(field) { return incoming().get(field, []) == existing().get(field, []); }
+      // In / can't make it: only your own uid moves, never in both lists, and
+      // only people in the plan can say they're out.
+      function rsvpChange() {
+        return (selfToggled('votes') || untouched('votes'))
+          && (selfToggled('declines') || untouched('declines'))
+          && !(uid() in incoming().get('votes', []) && uid() in incoming().get('declines', []))
+          && (untouched('declines') || isParticipant());
+      }
+
+      // ── Coordination (find a time, waitlist, reminders) ──
+      // Fields only Cloud Functions write. timeOptions and timeZone are set once
+      // by the creator at create; after that the server owns them.
+      function serverOnlyKeys() {
+        return ['waitlist', 'timeOptions', 'lockedOptionId', 'timeZone', 'reminders',
+                'oneMoreYesSent', 'startAt', 'confirmedAt',
+                'happened', 'happenedYes', 'happenedNo', 'happenedAt', 'happenedAskedAt',
+                'weatherWarnedAt', 'pickPlace', 'pickPlaceMatch',
+                'dropAt', 'dropSentAt', 'dropId', 'ticketsRemindedAt'];
+      }
+      // Chip in (host only): an amount each or to split, and how to pay — Quorum
+      // never touches the money. Confirmed payments are a uid → true map.
+      function validChipIn(c) {
+        return c == null || (c is map
+          && c.keys().hasOnly(['amount', 'mode', 'payTo', 'note'])
+          && c.amount is number && c.amount > 0 && c.amount <= 100000
+          && c.mode in ['each', 'split']
+          && c.payTo is string && c.payTo.size() <= 200
+          && (!('note' in c) || (c.note is string && c.note.size() <= 200)));
+      }
+      // The plan's playlist (Phase 5): a Spotify, YouTube, Apple Music or Deezer
+      // link anyone in the plan adds, with a title and cover from oEmbed.
+      function validPlaylist(pl) {
+        return pl == null || (pl is map
+          && pl.keys().hasOnly(['url', 'service', 'title', 'image', 'addedBy'])
+          && pl.url is string && pl.url.size() <= 300
+          && pl.url.matches('https://(open[.]spotify[.]com|spotify[.]link|(www[.]|m[.]|music[.])?youtube[.]com|youtu[.]be|music[.]apple[.]com|(www[.]|link[.])?deezer[.]com|deezer[.]page[.]link)/.*')
+          && pl.get('service', '') in ['spotify', 'youtube', 'apple', 'deezer']
+          && (!('title' in pl) || pl.title == null || (pl.title is string && pl.title.size() <= 120))
+          && (!('image' in pl) || pl.image == null || (pl.image is string && pl.image.size() <= 500 && pl.image.matches('https://.*')))
+          && pl.addedBy == request.auth.uid);
+      }
+      // A night out with stops (Phase 5): 2–6 places in order, host-edited, and
+      // which one everyone's at now (the server tells people when it moves on).
+      function validStop(x) {
+        return x is map && x.keys().hasOnly(['name', 'lat', 'lng', 'placeId', 'at'])
+          && x.name is string && x.name.size() >= 1 && x.name.size() <= 80
+          && x.lat is number && x.lng is number
+          && (!('placeId' in x) || x.placeId == null || (x.placeId is string && x.placeId.size() <= 300))
+          && (!('at' in x) || x.at == null || (x.at is string && x.at.size() <= 40));
+      }
+      function validStops(st) {
+        return st == null || (st is list && (st.size() == 0 || (st.size() >= 2 && st.size() <= 6))
+          && (st.size() <= 0 || validStop(st[0]))
+          && (st.size() <= 1 || validStop(st[1]))
+          && (st.size() <= 2 || validStop(st[2]))
+          && (st.size() <= 3 || validStop(st[3]))
+          && (st.size() <= 4 || validStop(st[4]))
+          && (st.size() <= 5 || validStop(st[5])));
+      }
+      // A find-a-time plan before its time locks: the server owns votes and status.
+      function timeUnlocked() {
+        return existing().get('timeOptions', null) != null
+          && existing().get('lockedOptionId', null) == null;
+      }
+      function isWaitlisted() { return uid() in existing().get('waitlist', []); }
+      function cap() { return existing().get('maxParticipants', null); }
+      function hasRoom() { return cap() == null || cap() == 0 || existing().participants.size() < cap(); }
+      // 2–5 options, and only on a plan that starts out pending.
+      function validTimeOptions(d) {
+        return d.get('timeOptions', null) == null
+          || (d.timeOptions is list && d.timeOptions.size() >= 2 && d.timeOptions.size() <= 5
+              && d.status == 'pending');
+      }
+
+      // Public plans are visible to all signed-in users; private only to
+      // participants, the creator and people on its waitlist.
       allow read: if isAuth() && (
         existing().isPublic == true ||
         uid() in existing().participants ||
-        existing().createdBy == uid()
+        existing().createdBy == uid() ||
+        isWaitlisted()
       );
 
+      // Surprise plans (a friend's birthday): never public, and the person it's
+      // for is never in it and can't be added; who it's for never changes.
+      function surpriseOk(d) {
+        return d.get('surpriseFor', null) == null
+          || (d.surpriseFor is string && d.surpriseFor.size() <= 128
+              && d.surpriseFor != d.createdBy
+              && !(d.surpriseFor in d.participants)
+              && d.get('isPublic', false) == false);
+      }
+
       // Creator creates the plan, sets themselves as creator AND seeds participants with self.
+      // A plan's id is also its chat room id, so it may never look like a DM
+      // or the global room (a plan named dm__A__B would open A and B's DM).
       allow create: if isAuth()
+        && !planId.matches('dm__.*') && planId != 'global'
         && incoming().createdBy == uid()
-        && uid() in incoming().participants;
+        && uid() in incoming().participants
+        && surpriseOk(incoming())
+        && !incoming().keys().hasAny(['waitlist', 'lockedOptionId', 'reminders', 'oneMoreYesSent', 'startAt', 'confirmedAt',
+                                      'happened', 'happenedYes', 'happenedNo', 'happenedAt', 'happenedAskedAt',
+                                      'weatherWarnedAt', 'pickPlace', 'pickPlaceMatch',
+                                      'dropAt', 'dropSentAt', 'dropId', 'ticketsRemindedAt'])
+        && validTimeOptions(incoming());
+
+      // Once anyone besides the creator has committed, the goal and deadline
+      // are locked — like a Kickstarter target, they're the deal people
+      // signed up for.
+      function othersCommitted() {
+        return existing().votes.removeAll([existing().createdBy]).size() > 0;
+      }
 
       allow update: if isAuth() && (
-        // 1. Creator may change anything on their own plan.
-        isCreator() ||
+        // 1. Creator edits their own plan's details. Votes, status, the roster
+        //    and ownership go through the narrower paths below, the goal and
+        //    deadline freeze once someone else has voted, the server-run
+        //    fields are off limits, and a find-a-time plan's date waits for
+        //    its lock.
+        (isCreator()
+          && !changedKeys().hasAny(['votes', 'status', 'participants', 'admins', 'createdBy'])
+          && !changedKeys().hasAny(serverOnlyKeys())
+          && !(timeUnlocked() && changedKeys().hasAny(['date', 'dateTimestamp']))
+          && (!changedKeys().hasAny(['chipIn']) || validChipIn(incoming().get('chipIn', null)))
+          && (!changedKeys().hasAny(['chipInConfirmed']) || incoming().chipInConfirmed is map)
+          && (!changedKeys().hasAny(['playlist']) || validPlaylist(incoming().get('playlist', null)))
+          && (!changedKeys().hasAny(['noDrop']) || incoming().noDrop is bool)
+          && (!changedKeys().hasAny(['stops']) || validStops(incoming().get('stops', null)))
+          && (!changedKeys().hasAny(['currentStop']) || (incoming().currentStop is int && incoming().currentStop >= 0
+              && incoming().currentStop < incoming().get('stops', []).size()))
+          && !(othersCommitted() && changedKeys().hasAny(['requiredVotes', 'voteDeadline']))) ||
 
-        // 2. Vote: toggle only your own vote (public plans or plans you're in).
-        (changedKeys().hasOnly(['votes']) && canAccess() && votesSelfToggle()) ||
+        // 2. Vote in / can't make it: toggle only your own uid (public plans or
+        //    plans you're in). Not on a find-a-time plan before its time locks
+        //    (people tick times).
+        (changedKeys().hasOnly(['votes', 'declines']) && canAccess() && rsvpChange() && !timeUnlocked()) ||
 
-        // 3. Confirm the plan once quorum is actually reached.
+        // 3. Confirm the plan once quorum is actually reached (find-a-time
+        //    plans confirm when the server locks a time).
         (changedKeys().hasOnly(['status']) && canAccess()
           && incoming().status == 'confirmed'
-          && existing().votes.size() >= existing().requiredVotes) ||
+          && existing().votes.size() >= existing().requiredVotes
+          && !timeUnlocked()) ||
 
-        // 4. Self-join a PUBLIC plan. Private joins go through the invite-code
-        //    Cloud Function (a non-participant can't even read a private plan).
-        //    Adds only yourself; cannot remove or add anyone else.
-        (changedKeys().hasOnly(['participants'])
+        // 4. Self-join a PUBLIC plan, optionally voting "I'm in" in the same
+        //    write (Discover's Join does both). Private joins go through the
+        //    invite-code Cloud Function (a non-participant can't even read a
+        //    private plan). Adds only yourself; cannot remove or add anyone else.
+        //    Only with a free spot and nobody on the waitlist (full plans queue
+        //    through the joinWaitlist function).
+        (changedKeys().hasOnly(['participants', 'votes'])
           && existing().isPublic == true
           && !(uid() in existing().participants)
           && uid() in incoming().participants
           && incoming().participants.size() == existing().participants.size() + 1
-          && incoming().participants.hasAll(existing().participants)) ||
+          && incoming().participants.hasAll(existing().participants)
+          && hasRoom()
+          && existing().get('waitlist', []).size() == 0
+          && (!changedKeys().hasAny(['votes']) || (votesSelfToggle() && !timeUnlocked()))) ||
 
-        // 5. Leave a plan: remove only yourself from participants (and drop your vote).
-        (changedKeys().hasOnly(['participants', 'votes'])
+        // 5. Leave a plan: remove only yourself from participants (and drop your vote and decline).
+        (changedKeys().hasOnly(['participants', 'votes', 'declines'])
           && isParticipant()
           && !(uid() in incoming().participants)
           && incoming().participants.size() == existing().participants.size() - 1
           && existing().participants.hasAll(incoming().participants)
-          && !(uid() in incoming().votes)
-          && existing().votes.hasAll(incoming().votes)) ||
+          && !(uid() in incoming().get('votes', []))
+          && existing().get('votes', []).hasAll(incoming().get('votes', []))
+          && !(uid() in incoming().get('declines', []))
+          && existing().get('declines', []).hasAll(incoming().get('declines', []))) ||
 
         // 6. Collaborative content — participants only, and never protected fields
         //    (title, isPublic, requiredVotes, inviteCode, createdBy, participants…).
@@ -130,27 +327,180 @@ service cloud.firestore {
           'hostRatings', 'checklist', 'comments'
         ])) ||
 
+        // 6b. The playlist: anyone in the plan sets or clears it (shape-checked).
+        (isParticipant() && changedKeys().hasOnly(['playlist'])
+          && validPlaylist(incoming().get('playlist', null))) ||
+
         // 7. Roster & roles: the creator and admins add/remove participants,
         //    promote/demote admins, and cascade a removed member's vote. Touches
         //    only these fields, and the creator can never be removed from
         //    participants. (Mobile never sets `admins`, so this is creator-only
         //    there and grants nothing new.)
+        //    Votes may only shrink, and only by people no longer in the plan —
+        //    never added or reshuffled.
         (isAdmin()
-          && changedKeys().hasOnly(['participants', 'admins', 'votes'])
-          && existing().createdBy in incoming().participants)
-      );
+          && changedKeys().hasOnly(['participants', 'admins', 'votes', 'declines'])
+          && existing().createdBy in incoming().participants
+          && existing().votes.hasAll(incoming().votes)
+          && !existing().votes.removeAll(incoming().votes).hasAny(incoming().participants)
+          && existing().get('declines', []).hasAll(incoming().get('declines', []))
+          && !existing().get('declines', []).removeAll(incoming().get('declines', [])).hasAny(incoming().participants))
+      ) && surpriseOk(incoming()) && !changedKeys().hasAny(['surpriseFor']);
 
       allow delete: if isAuth() && isCreator();
 
-      // Post-event photos live in a subcollection; only plan participants read/write.
+      // The plan's album. People in the plan see it and add their own photos; a
+      // few picked together carry batchId/batchSize/batchIndex so one push covers
+      // them. Nobody edits a photo; whoever added it, or the host, can take it down.
       match /moments/{momentId} {
         function planParticipant() {
           return isAuth()
             && exists(/databases/$(database)/documents/plans/$(planId))
             && uid() in get(/databases/$(database)/documents/plans/$(planId)).data.participants;
         }
-        allow read, write: if planParticipant();
+        function validMoment(d) {
+          return d.keys().hasOnly(['url', 'uploadedBy', 'createdAt', 'batchId', 'batchSize', 'batchIndex', 'drop'])
+            // A moment-drop photo names this plan's drop (the server set dropId when it went off).
+            && (!('drop' in d) || (d.drop is string && d.drop.size() <= 40
+                && d.drop == get(/databases/$(database)/documents/plans/$(planId)).data.get('dropId', '')))
+            && d.url is string && d.url.size() > 0 && d.url.size() <= 2000
+            && d.uploadedBy == uid()
+            && (!('batchId' in d) || (d.batchId is string && d.batchId.size() <= 64))
+            && (!('batchSize' in d) || (d.batchSize is int && d.batchSize >= 1 && d.batchSize <= 20))
+            && (!('batchIndex' in d) || (d.batchIndex is int && d.batchIndex >= 0 && d.batchIndex < d.get('batchSize', 1)));
+        }
+        allow read: if planParticipant();
+        allow create: if planParticipant() && validMoment(request.resource.data);
+        allow delete: if planParticipant()
+          && (resource.data.uploadedBy == uid()
+            || get(/databases/$(database)/documents/plans/$(planId)).data.createdBy == uid());
       }
+
+      // Tickets (Phase 5): someone in the plan adds a ticket for someone in the
+      // plan (the file sits at tickets/{planId}/{forUid}/… in Storage). Only that
+      // person and whoever added it see it, or can take it down.
+      match /tickets/{ticketId} {
+        function ticketPlan() { return get(/databases/$(database)/documents/plans/$(planId)).data; }
+        allow read, delete: if isAuth()
+          && (resource.data.forUid == request.auth.uid || resource.data.uploadedBy == request.auth.uid);
+        allow create: if isAuth()
+          && exists(/databases/$(database)/documents/plans/$(planId))
+          && request.auth.uid in ticketPlan().participants
+          && request.resource.data.keys().hasOnly(['forUid', 'uploadedBy', 'name', 'path', 'contentType', 'createdAt'])
+          && request.resource.data.uploadedBy == request.auth.uid
+          && request.resource.data.forUid is string
+          && request.resource.data.forUid in ticketPlan().participants
+          && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 80
+          && request.resource.data.path is string && request.resource.data.path.size() <= 300
+          && request.resource.data.path.matches('tickets/' + planId + '/' + request.resource.data.forUid + '/[A-Za-z0-9_.-]+')
+          && (request.resource.data.contentType == 'application/pdf' || request.resource.data.contentType.matches('image/[a-z0-9.+-]+'))
+          && request.resource.data.createdAt == request.time;
+      }
+
+      // The bring list: who's bringing what. People in the plan add things (as
+      // themselves, unclaimed or claimed by them), claim something nobody's
+      // bringing, or let go of their own; the host can free anyone's claim;
+      // whoever added an item, or the host, rewords or removes it.
+      match /bring/{itemId} {
+        function bringPlan() { return get(/databases/$(database)/documents/plans/$(planId)).data; }
+        function inBringPlan() {
+          return isAuth()
+            && exists(/databases/$(database)/documents/plans/$(planId))
+            && (request.auth.uid in bringPlan().participants || bringPlan().createdBy == request.auth.uid);
+        }
+        function bringHost() {
+          return bringPlan().createdBy == request.auth.uid || request.auth.uid in bringPlan().get('admins', []);
+        }
+        function validBringText(t) { return t is string && t.size() >= 1 && t.size() <= 80; }
+        function bringChanged() { return request.resource.data.diff(resource.data).affectedKeys(); }
+        allow read: if inBringPlan();
+        allow create: if inBringPlan()
+          && request.resource.data.keys().hasOnly(['text', 'addedBy', 'bringer', 'createdAt', 'claimedAt'])
+          && validBringText(request.resource.data.text)
+          && request.resource.data.addedBy == request.auth.uid
+          && request.resource.data.createdAt == request.time
+          && (request.resource.data.get('bringer', null) == null || request.resource.data.bringer == request.auth.uid);
+        allow update: if inBringPlan() && (
+          // Claim it: nobody's bringing it → you are.
+          (bringChanged().hasOnly(['bringer', 'claimedAt'])
+            && resource.data.get('bringer', null) == null
+            && request.resource.data.get('bringer', null) == request.auth.uid
+            && request.resource.data.get('claimedAt', null) == request.time)
+          // Let go of yours (the host can free anyone's).
+          || (bringChanged().hasOnly(['bringer', 'claimedAt'])
+            && request.resource.data.get('bringer', null) == null
+            && (resource.data.get('bringer', null) == request.auth.uid || bringHost()))
+          // Reword it: whoever added it, or the host.
+          || (bringChanged().hasOnly(['text'])
+            && validBringText(request.resource.data.text)
+            && (resource.data.addedBy == request.auth.uid || bringHost()))
+        );
+        allow delete: if inBringPlan() && (resource.data.addedBy == request.auth.uid || bringHost());
+      }
+
+      // Each person's own record in a plan: the times they can make, their
+      // +1s, and "on my way" (live position + ETA). Only they write it; the
+      // people in the plan read it. Cloud Functions tally the times.
+      match /members/{memberId} {
+        function planData() { return get(/databases/$(database)/documents/plans/$(planId)).data; }
+        function inPlan() {
+          return isAuth()
+            && exists(/databases/$(database)/documents/plans/$(planId))
+            && (request.auth.uid in planData().participants || planData().createdBy == request.auth.uid);
+        }
+        function validTrip(t) {
+          return t is map
+            && t.keys().hasOnly(['mode', 'lat', 'lng', 'etaMinutes', 'arrived', 'startedAt', 'updatedAt'])
+            && t.mode in ['drive', 'walk', 'transit']
+            && t.lat is number && t.lat >= -90 && t.lat <= 90
+            && t.lng is number && t.lng >= -180 && t.lng <= 180;
+        }
+        function validMember(d) {
+          return d.keys().hasOnly(['availability', 'plusOnes', 'onMyWay', 'happened', 'paid', 'swipes', 'ride', 'rideWith', 'rideWithAt', 'updatedAt'])
+            && (!('happened' in d) || d.happened is bool)
+            && (!('ride' in d) || d.ride == null || (d.ride is map && d.ride.keys().hasOnly(['seats', 'from'])
+                && d.ride.seats is int && d.ride.seats >= 1 && d.ride.seats <= 7
+                && (!('from' in d.ride) || (d.ride.from is string && d.ride.from.size() <= 60))))
+            && (!('swipes' in d) || (d.swipes is map && d.swipes.size() <= 10))
+            && (!('paid' in d) || d.paid is bool)
+            && (!('availability' in d) || (d.availability is list && d.availability.size() <= 5))
+            && (!('plusOnes' in d) || (d.plusOnes is int && d.plusOnes >= 0 && d.plusOnes <= 5))
+            && (!('onMyWay' in d) || d.onMyWay == null || validTrip(d.onMyWay))
+            && d.updatedAt == request.time;
+        }
+        allow read: if inPlan();
+        // A seat in someone's car is claimed through the server (claimSeat), never written here.
+        function sameSeat() {
+          return resource == null
+            ? !request.resource.data.keys().hasAny(['rideWith', 'rideWithAt'])
+            : request.resource.data.get('rideWith', null) == resource.data.get('rideWith', null)
+              && request.resource.data.get('rideWithAt', null) == resource.data.get('rideWithAt', null);
+        }
+        allow create, update: if inPlan()
+          && request.auth.uid == memberId
+          && validMember(request.resource.data)
+          && sameSeat();
+        // Your own record goes when you leave (the plan's roster rule handles the rest).
+        allow delete: if isAuth() && request.auth.uid == memberId;
+      }
+    }
+
+    // ── Quorum venue reviews ────────────────────────────────────────────────
+    // One review per person per venue (doc id = author uid). Readable by anyone
+    // signed in; you can only write or delete your own, with a fixed shape.
+    match /venueReviews/{placeId}/reviews/{authorId} {
+      allow read: if isAuth();
+      allow delete: if isAuth() && request.auth.uid == authorId;
+      allow create, update: if isAuth()
+        && request.auth.uid == authorId
+        && request.resource.data.authorId == authorId
+        && request.resource.data.keys().hasOnly(['rating', 'text', 'authorId', 'authorName', 'createdAt', 'updatedAt'])
+        && request.resource.data.rating is int
+        && request.resource.data.rating >= 1 && request.resource.data.rating <= 5
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 500
+        && request.resource.data.authorName is string
+        && request.resource.data.authorName.size() <= 50;
     }
 
     // ── Reports ──────────────────────────────────────────────────────────────
@@ -170,26 +520,61 @@ service cloud.firestore {
     //  • direct msg — roomId == 'dm__<uidA>__<uidB>'; only the two participants
     match /chats/{roomId} {
       function isPlanParticipant() {
-        return isAuth() &&
+        return isAuth() && !roomId.matches('dm__.*') && roomId != 'global' &&
           exists(/databases/$(database)/documents/plans/$(roomId)) &&
           request.auth.uid in get(/databases/$(database)/documents/plans/$(roomId)).data.participants;
       }
       function isGlobal() { return isAuth() && roomId == 'global'; }
-      // DM room doc: member if the uid is in the doc's participants (existing
-      // read/update) or in the incoming participants (create).
+      function isDmRoom() { return roomId.matches('dm__.*'); }
+      // DM room id is dm__<a>__<b> with a < b (lib/dm.ts). The room's members
+      // come from the id itself, so a third user can never write their way in.
+      function dmPairMatchesId(p) {
+        return p is list && p.size() == 2 && p[0] < p[1]
+          && roomId == 'dm__' + p[0] + '__' + p[1];
+      }
+      // Existing DM room: member if the uid is in the doc's participants.
       function isDmMember() {
-        return isAuth() && roomId.matches('dm__.*') && (
-          (resource != null && request.auth.uid in resource.data.participants) ||
-          (request.resource != null && request.auth.uid in request.resource.data.participants)
-        );
+        return isAuth() && isDmRoom() && resource != null
+          && request.auth.uid in resource.data.participants;
       }
       // DM messages: member if the uid is in the parent room doc's participants.
       function isDmMessageMember() {
-        return isAuth() && roomId.matches('dm__.*') &&
+        return isAuth() && isDmRoom() &&
           request.auth.uid in get(/databases/$(database)/documents/chats/$(roomId)).data.participants;
       }
 
-      allow get, write: if isPlanParticipant() || isGlobal() || isDmMember();
+      // A pinned message (plan chats and DMs, never the global room): anyone in
+      // the chat pins or unpins; a pin says who pinned it, and it's you.
+      function validPin(p) {
+        return p == null || (p is map
+          && p.keys().hasOnly(['id', 'text', 'by', 'byName', 'at'])
+          && p.id is string && p.id.size() > 0 && p.id.size() <= 128
+          && p.text is string && p.text.size() <= 200
+          && p.by == request.auth.uid
+          && p.byName is string && p.byName.size() <= 80
+          && p.at is timestamp);
+      }
+      function pinOk() {
+        let changed = resource == null
+          ? request.resource.data.keys().hasAny(['pinned'])
+          : request.resource.data.diff(resource.data).affectedKeys().hasAny(['pinned']);
+        return !changed || (roomId != 'global' && validPin(request.resource.data.get('pinned', null)));
+      }
+
+      allow get: if isPlanParticipant() || isGlobal() || isDmMember();
+      // Plan & global room docs carry typing state (and plan chats a pin).
+      allow create, update: if (isPlanParticipant() || isGlobal()) && pinOk();
+      allow delete: if isPlanParticipant() || isGlobal();
+      // DM: one of the two people named in the id creates the room…
+      allow create: if isAuth() && isDmRoom()
+        && dmPairMatchesId(request.resource.data.participants)
+        && request.auth.uid in request.resource.data.participants
+        && pinOk();
+      // …and after that members update it (typing, last message, a pin) but
+      // can never change who is in it.
+      allow update: if isDmMember()
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['participants'])
+        && pinOk();
       // The DM inbox + unread dot LIST rooms via where('participants',
       // 'array-contains', uid). The room-id checks above can't be proven for a
       // list query (so it was denied and the inbox only showed cached rooms),
@@ -197,7 +582,19 @@ service cloud.firestore {
       allow list: if isAuth() && request.auth.uid in resource.data.participants;
 
       match /messages/{messageId} {
-        allow read, write: if isPlanParticipant() || isGlobal() || isDmMessageMember();
+        function isRoomMember() {
+          return isPlanParticipant() || isGlobal() || isDmMessageMember();
+        }
+        allow read: if isRoomMember();
+        // You post only as yourself.
+        allow create: if isRoomMember() && request.resource.data.senderId == request.auth.uid;
+        // Anyone in the room may react; only the sender may change anything else.
+        allow update: if isRoomMember() && (
+          resource.data.senderId == request.auth.uid
+          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
+        ) && request.resource.data.senderId == resource.data.senderId;
+        // Only the sender deletes a message.
+        allow delete: if isRoomMember() && resource.data.senderId == request.auth.uid;
       }
     }
 
@@ -209,6 +606,244 @@ service cloud.firestore {
     match /venueStats/{placeId} {
       allow read: if isAuth();
       allow write: if false;
+    }
+
+    // Decoration, sticker & banner catalog. Written only by the Admin SDK
+    // publishing script (scripts/decorations/upload.mjs); every signed-in user may read.
+    match /decorations/{id} {
+      allow read: if isAuth();
+      allow write: if false;
+    }
+    match /stickers/{id} {
+      allow read: if isAuth();
+      allow write: if false;
+    }
+    // Profile banner catalog — same deal as decorations.
+    match /banners/{id} {
+      allow read: if isAuth();
+      allow write: if false;
+    }
+
+    // ── Live location ──────────────────────────────────────────────────────────
+    // Opt-in "friends can see where I am". The owner writes their own doc and
+    // names who may see it in `viewers` (their friends, minus anyone blocked).
+    // Readers list with where('viewers', 'array-contains', me), which the read
+    // rule can prove from the query itself. Turning sharing off deletes the doc.
+    match /liveLocations/{uid} {
+      function validLocation() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['lat', 'lng', 'accuracy', 'speed', 'heading', 'moving', 'updatedAt', 'viewers'])
+          && d.lat is number && d.lat >= -90 && d.lat <= 90
+          && d.lng is number && d.lng >= -180 && d.lng <= 180
+          && d.moving is bool
+          && d.viewers is list && d.viewers.size() <= 1000
+          && !(uid in d.viewers)
+          && d.updatedAt == request.time;
+      }
+      allow read: if isAuth() && (request.auth.uid == uid || request.auth.uid in resource.data.viewers);
+      allow create, update: if isAuth() && request.auth.uid == uid && validLocation();
+      allow delete: if isAuth() && request.auth.uid == uid;
+    }
+
+    // ── Stats (plans that happened, week streaks) ──────────────────────────────
+    // Written only by Cloud Functions; shown on profiles.
+    match /userStats/{uid} {
+      allow read: if isAuth();
+      allow write: if false;
+    }
+
+    // ── Free now ──────────────────────────────────────────────────────────────
+    // "I'm free tonight / this weekend". Like live location: the owner writes
+    // their own doc and names who may see it (friends minus blocked); friends
+    // list with where('viewers', 'array-contains', me). Clearing deletes it.
+    match /freeNow/{uid} {
+      function validFree() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['window', 'note', 'from', 'until', 'timeZone', 'viewers', 'updatedAt'])
+          && d.window in ['tonight', 'weekend']
+          && d.note is string && d.note.size() <= 60
+          && d.from is timestamp && d.until is timestamp
+          && d.from <= d.until
+          && d.until > request.time
+          && d.until < request.time + duration.value(7, 'd')
+          && d.timeZone is string && d.timeZone.size() <= 64
+          && d.viewers is list && d.viewers.size() <= 1000
+          && !(uid in d.viewers)
+          && d.updatedAt == request.time;
+      }
+      allow read: if isAuth() && (request.auth.uid == uid || request.auth.uid in resource.data.viewers);
+      allow create, update: if isAuth() && request.auth.uid == uid && validFree();
+      allow delete: if isAuth() && request.auth.uid == uid;
+    }
+
+    // ── Ideas board ("we should…") ────────────────────────────────────────────
+    // Shared with the creator's friends (audience). Anyone who can see an open
+    // idea toggles only their own "I'd go"; the creator edits the text and the
+    // threshold or archives it. Cloud Functions set promptedAt and "planned".
+    match /ideas/{ideaId} {
+      function idea() { return resource.data; }
+      function nextIdea() { return request.resource.data; }
+      function ideaChanged() { return nextIdea().diff(idea()).affectedKeys(); }
+      function keenSelfToggle() {
+        let before = idea().keen.toSet();
+        let after = nextIdea().keen.toSet();
+        return after.difference(before).union(before.difference(after)).hasOnly([request.auth.uid]);
+      }
+      function validIdeaText(d) {
+        return d.text is string && d.text.size() >= 1 && d.text.size() <= 100
+          && d.threshold is int && d.threshold >= 2 && d.threshold <= 10;
+      }
+      allow read: if isAuth() && request.auth.uid in resource.data.audience;
+      allow create: if isAuth()
+        && nextIdea().createdBy == request.auth.uid
+        && nextIdea().keys().hasOnly(['text', 'createdBy', 'createdByName', 'audience', 'keen', 'threshold', 'status', 'createdAt'])
+        && validIdeaText(nextIdea())
+        && nextIdea().createdByName is string && nextIdea().createdByName.size() <= 50
+        && nextIdea().audience is list && nextIdea().audience.size() <= 1000
+        && request.auth.uid in nextIdea().audience
+        && nextIdea().keen == [request.auth.uid]
+        && nextIdea().status == 'open';
+      allow update: if isAuth() && (
+        (request.auth.uid in idea().audience && idea().status == 'open'
+          && ideaChanged().hasOnly(['keen']) && keenSelfToggle())
+        ||
+        (request.auth.uid == idea().createdBy && idea().status != 'planned'
+          && ideaChanged().hasOnly(['text', 'threshold', 'status'])
+          && validIdeaText(nextIdea())
+          && nextIdea().status in ['open', 'archived'])
+      );
+      allow delete: if isAuth() && request.auth.uid == idea().createdBy;
+    }
+
+    // ── Squads ────────────────────────────────────────────────────────────────
+    // A named group of friends. Members read it; the creator renames and adds
+    // or removes people (never themselves); anyone else may only leave.
+    match /squads/{squadId} {
+      function squad() { return resource.data; }
+      function nextSquad() { return request.resource.data; }
+      function validSquad(d) {
+        return d.name is string && d.name.size() >= 1 && d.name.size() <= 40
+          && d.emoji is string && d.emoji.size() <= 8
+          && d.members is list && d.members.size() >= 1 && d.members.size() <= 50;
+      }
+      allow read: if isAuth() && request.auth.uid in resource.data.members;
+      allow create: if isAuth()
+        && nextSquad().createdBy == request.auth.uid
+        && request.auth.uid in nextSquad().members
+        && nextSquad().keys().hasOnly(['name', 'emoji', 'members', 'createdBy', 'createdAt'])
+        && validSquad(nextSquad());
+      allow update: if isAuth() && (
+        (request.auth.uid == squad().createdBy
+          && nextSquad().diff(squad()).affectedKeys().hasOnly(['name', 'emoji', 'members'])
+          && request.auth.uid in nextSquad().members
+          && validSquad(nextSquad()))
+        ||
+        (request.auth.uid in squad().members && request.auth.uid != squad().createdBy
+          && nextSquad().diff(squad()).affectedKeys().hasOnly(['members'])
+          && !(request.auth.uid in nextSquad().members)
+          && squad().members.toSet().difference(nextSquad().members.toSet()).hasOnly([request.auth.uid])
+          && nextSquad().members.toSet().difference(squad().members.toSet()).size() == 0)
+      );
+      allow delete: if isAuth() && request.auth.uid == squad().createdBy;
+    }
+
+    // ── A squad's weekly plans ────────────────────────────────────────────────
+    // Squad members add them; the one who added it or the squad's creator edits
+    // or deletes it. Cloud Functions make each week's plan (lastCreatedFor).
+    match /recurringPlans/{recId} {
+      function squadData(id) { return get(/databases/$(database)/documents/squads/$(id)).data; }
+      function memberOf(id) {
+        return exists(/databases/$(database)/documents/squads/$(id))
+          && request.auth.uid in squadData(id).members;
+      }
+      function validRecurring(d) {
+        return d.squadId is string
+          && d.title is string && d.title.size() >= 1 && d.title.size() <= 80
+          && d.location is string && d.location.size() <= 150
+          && d.requiredVotes is int && d.requiredVotes >= 2 && d.requiredVotes <= 50
+          && d.weekday is int && d.weekday >= 0 && d.weekday <= 6
+          && d.time is string && d.time.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+          && d.timeZone is string && d.timeZone.size() <= 64
+          && d.leadDays is int && d.leadDays >= 1 && d.leadDays <= 6
+          && d.active is bool;
+      }
+      function canManage() {
+        return request.auth.uid == resource.data.createdBy
+          || request.auth.uid == squadData(resource.data.squadId).createdBy;
+      }
+      allow read: if isAuth() && memberOf(resource.data.squadId);
+      allow create: if isAuth()
+        && request.resource.data.createdBy == request.auth.uid
+        && memberOf(request.resource.data.squadId)
+        && request.resource.data.keys().hasOnly(['squadId', 'title', 'location', 'requiredVotes', 'weekday', 'time', 'timeZone', 'leadDays', 'active', 'createdBy', 'createdAt'])
+        && validRecurring(request.resource.data);
+      allow update: if isAuth() && canManage()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'location', 'requiredVotes', 'weekday', 'time', 'timeZone', 'leadDays', 'active'])
+        && validRecurring(request.resource.data);
+      allow delete: if isAuth() && canManage();
+    }
+
+    // ── SOS contacts ──────────────────────────────────────────────────────────
+    // sosLinks/{ownerId}__{contactId}: the owner asks, the contact accepts or
+    // declines, either can end it. Only the two of them can see it.
+    match /sosLinks/{linkId} {
+      function link() { return resource.data; }
+      function next() { return request.resource.data; }
+      allow read: if isAuth()
+        && (request.auth.uid == link().ownerId || request.auth.uid == link().contactId);
+      allow create: if isAuth()
+        && next().ownerId == request.auth.uid
+        && next().contactId is string
+        && next().contactId != request.auth.uid
+        && linkId == next().ownerId + '__' + next().contactId
+        && next().status == 'pending'
+        && next().keys().hasOnly(['ownerId', 'contactId', 'ownerName', 'contactName', 'status', 'createdAt'])
+        // Someone who blocked you can't be asked.
+        && !(request.auth.uid in get(/databases/$(database)/documents/users/$(next().contactId)).data.get('blockedUsers', []));
+      // Only the contact answers, and only the answer changes.
+      allow update: if isAuth()
+        && request.auth.uid == link().contactId
+        && next().diff(link()).affectedKeys().hasOnly(['status', 'respondedAt'])
+        && next().status in ['accepted', 'declined'];
+      allow delete: if isAuth()
+        && (request.auth.uid == link().ownerId || request.auth.uid == link().contactId);
+    }
+
+    // ── SOS alerts ────────────────────────────────────────────────────────────
+    // Raised by holding the SOS button. Every listed contact must have an
+    // accepted link with the owner. The owner keeps the live location fresh and
+    // ends it; each contact may only mark their own ack (seen / coming).
+    match /sosAlerts/{alertId} {
+      function alert() { return resource.data; }
+      function next() { return request.resource.data; }
+      function acceptedContact(c) {
+        return get(/databases/$(database)/documents/sosLinks/$(request.auth.uid + '__' + c)).data.status == 'accepted';
+      }
+      function validContacts(cs) {
+        return cs is list && cs.size() >= 1 && cs.size() <= 3
+          && acceptedContact(cs[0])
+          && (cs.size() < 2 || acceptedContact(cs[1]))
+          && (cs.size() < 3 || acceptedContact(cs[2]));
+      }
+      allow read: if isAuth()
+        && (request.auth.uid == alert().ownerId || request.auth.uid in alert().contacts);
+      allow create: if isAuth()
+        && next().ownerId == request.auth.uid
+        && next().status == 'active'
+        && validContacts(next().contacts);
+      allow update: if isAuth() && (
+        // The owner: location, status, never the contact list or ownership.
+        (request.auth.uid == alert().ownerId
+          && !next().diff(alert()).affectedKeys().hasAny(['ownerId', 'contacts', 'acks', 'startedAt'])
+          && next().status in ['active', 'resolved'])
+        ||
+        // A contact: only their own ack.
+        (request.auth.uid in alert().contacts
+          && next().diff(alert()).affectedKeys().hasOnly(['acks'])
+          && next().acks.diff(alert().get('acks', {})).affectedKeys().hasOnly([request.auth.uid])
+          && next().acks[request.auth.uid] in ['seen', 'coming'])
+      );
+      allow delete: if false;
     }
   }
 }
